@@ -448,7 +448,7 @@
   .detail-placeholder::after {
     content: "";
     position: absolute;
-    left: 32.5%;
+    left: calc(32.5% - var(--art-shift, 0px));  /* PC: 그림의 가로 가운데를 왼쪽·오른쪽 패널 전체 폭의 가운데(상단 제목과 같은 자리)에 맞춘다. --art-shift 는 JS(centerPlaceholderArt)가 정한다 */
     top: 32.5%;
     width: 35%;
     height: 35%;

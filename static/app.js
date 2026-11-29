@@ -28,7 +28,12 @@ function measureTextWidth(text, font) {
 function computeInitialLeftWidth(leftPanel) {
   const inputStyle = getComputedStyle(searchInput);
   const font = `${inputStyle.fontWeight} ${inputStyle.fontSize} ${inputStyle.fontFamily}`;
-  const textWidth = measureTextWidth(searchInput.placeholder, font);
+  // 왼쪽 패널 너비는 대한민국약전 검색 페이지(kp.js 의 computeInitialLeftWidth)와 같게 맞춘다: 그 페이지의 가장 긴 안내 문구("의약품명을 입력하거나 목록에서 선택하세요.")를
+  // 같은 방식(안내 문구는 글자 1pt 작게 + 안쪽 여백 + 테두리 + 여유 4px)으로 잰 폭. 이 페이지의 안내 문구가 더 길면 그에 맞춘다.
+  const KP_REF_PLACEHOLDER = '의약품명을 입력하거나 목록에서 선택하세요.';
+  const fs = parseFloat(inputStyle.fontSize);
+  const textWidth = Math.max(measureTextWidth(KP_REF_PLACEHOLDER, font) * (fs - 1.33) / fs,
+                             measureTextWidth(searchInput.placeholder, font) * (fs - 1.33) / fs);
   const horizontalPadding = parseFloat(inputStyle.paddingLeft) + parseFloat(inputStyle.paddingRight);
   const horizontalBorder = parseFloat(inputStyle.borderLeftWidth) + parseFloat(inputStyle.borderRightWidth);
   const slack = 4; // 안내 문구 끝이 테두리에 바짝 붙지 않도록 여유를 조금 둔다.
@@ -457,6 +462,24 @@ function fitDetailPlaceholderHeight() {
 }
 window.addEventListener('resize', fitDetailPlaceholderHeight);
 fitDetailPlaceholderHeight();
+
+// PC: 배경 그림의 가로 위치를 상단 제목처럼 왼쪽·오른쪽 패널 전체 가로폭의 가운데에 맞춘다(그림은 오른쪽 칸 안에 있으므로 그 차이만큼 왼쪽으로 옮긴다).
+// 칸이 왼쪽 패널 너비 조절·접기·창 크기 변화로 달라질 때마다 다시 잰다. 그림이 칸 밖으로 나가지 않게 최대 이동량을 둔다. 폰·태블릿 세로 배치(860px 이하)는 옮기지 않는다.
+function centerPlaceholderArt() {
+  const ph = detailPlaceholder;
+  const wrap = ph.closest('.wrap');
+  if (!wrap || ph.classList.contains('hide') || window.matchMedia('(max-width: 860px)').matches) {
+    ph.style.removeProperty('--art-shift');
+    return;
+  }
+  const r = ph.getBoundingClientRect();
+  const wr = wrap.getBoundingClientRect();
+  const shift = Math.min(Math.max(r.left + r.width / 2 - (wr.left + wr.width / 2), 0), r.width * 0.325);
+  ph.style.setProperty('--art-shift', shift.toFixed(1) + 'px');
+}
+window.addEventListener('resize', centerPlaceholderArt);
+if (window.ResizeObserver) new ResizeObserver(centerPlaceholderArt).observe(detailPlaceholder);
+centerPlaceholderArt();
 
 let debounceTimer = null;
 let officialListCache = null;

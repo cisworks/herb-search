@@ -326,6 +326,24 @@ function fitDetailPlaceholderHeight() {
 }
 window.addEventListener('resize', fitDetailPlaceholderHeight);
 
+// PC: 배경 그림의 가로 위치를 상단 제목처럼 왼쪽·오른쪽 패널 전체 가로폭의 가운데에 맞춘다(그림은 오른쪽 칸 안에 있으므로 그 차이만큼 왼쪽으로 옮긴다).
+// 칸이 왼쪽 패널 너비 조절·접기·창 크기 변화로 달라질 때마다 다시 잰다. 그림이 칸 밖으로 나가지 않게 최대 이동량을 둔다. 폰·태블릿 세로 배치(860px 이하)는 옮기지 않는다.
+function centerPlaceholderArt() {
+  const ph = detailPlaceholder;
+  const wrap = ph.closest('.wrap');
+  if (!wrap || ph.classList.contains('hide') || window.matchMedia('(max-width: 860px)').matches) {
+    ph.style.removeProperty('--art-shift');
+    return;
+  }
+  const r = ph.getBoundingClientRect();
+  const wr = wrap.getBoundingClientRect();
+  const shift = Math.min(Math.max(r.left + r.width / 2 - (wr.left + wr.width / 2), 0), r.width * 0.325);
+  ph.style.setProperty('--art-shift', shift.toFixed(1) + 'px');
+}
+window.addEventListener('resize', centerPlaceholderArt);
+if (window.ResizeObserver) new ResizeObserver(centerPlaceholderArt).observe(detailPlaceholder);
+centerPlaceholderArt();
+
 // 의약품등 검색 결과 카드는 목록이 길면 화면 아래끝(창 아래 24px 위)까지 늘어난다(통칙·제제·시험법·정보 탭의 카드와 같다). 그 안에서 스크롤된다.
 function fitDrugResultsHeight() {
   const g = drugResultsBox.querySelector('.result-group');
@@ -907,6 +925,14 @@ function setupSearchInput(tab) {
       else if (wasFocused) openDropdown(c);
     });
   }
+  if (tab === 'text') {
+    // 검색(Enter, 목록에서 고름)을 마친 뒤 검색칸을 다시 누르면, 칸에 든 검색어에 해당하는 추천 문구를 다시 보여 준다
+    input.addEventListener('click', () => {
+      const q = input.value.trim();
+      if (q.replace(/\s+/g, '').length < 2 || textSuggest.isOpen()) return;
+      suggestText(q);
+    });
+  }
   input.addEventListener('input', () => {
     searchDone[tab] = false;
     clearTimeout(timers[tab]);
@@ -926,6 +952,7 @@ function setupSearchInput(tab) {
     if (ev.key !== 'Enter') return;
     ev.preventDefault();
     clearTimeout(timers[tab]);
+    clearTimeout(textSuggestTimer);  // 글자를 치고 바로 Enter 를 눌렀을 때, 아직 요청 전인 추천 문구가 Enter 뒤에 다시 뜨지 않게 한다
     const q = input.value.trim();
     if (!q) return;
     if (c) closeDropdown(c);
@@ -1084,7 +1111,7 @@ function makeSuggest(input, rowHtmlFn, pick) {
 }
 
 // 본문 검색 탭: 입력한 글자로 시작하는 본문 낱말을 많이 나오는 순으로 추천한다(서버 /kp/api/suggest). 고르면 그 낱말로 본문을 찾는다
-const textSuggest = makeSuggest(textInput, it => `<div class="result-item"><span class="rname">${escapeHtml(it.w)}<span class="rcount">${it.n.toLocaleString()}회</span></span></div>`, async (it) => {
+const textSuggest = makeSuggest(textInput, it => `<div class="result-item"><span class="rname">${escapeHtml(it.w)}<span class="rcount" title="본문에서 이 낱말로 쓰인 횟수">본문 ${it.n.toLocaleString()}회</span></span></div>`, async (it) => {
   clearTimeout(timers.text);
   textInput.value = it.w;
   const data = await runTextSearch(it.w);

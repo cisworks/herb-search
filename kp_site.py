@@ -187,6 +187,33 @@ _JOSA_RE = re.compile(r"^([가-힣]{2,}?)(?:에서는|으로써|으로서|으로
 _JOSA1 = ("로부터", "보다", "부터", "까지", "이라", "은", "는", "이", "가", "의", "도", "로", "과", "와", "만")
 
 
+# 입력한 글자 뒤에 붙은 조사·어미("감초로서", "감초에서", "감초가", "감초도" ...): 추천에서 뺀다. 한 글자 조사(은·는·이·가·을·를·의·도·로·과·와·만·에·께)도 뺀다
+# (그래서 "흡광"을 치면 "흡광도"처럼 조사와 같은 글자로 끝나는 낱말도 추천에서 빠진다)
+_JOSA_TAIL_RE = re.compile(
+    r"^(?:으로부터|으로서|으로써|으로|로부터|로서|로써|에서는|에서도|에서의|에서|에게|에는|에도|에만|이라고|이라|라고|까지|부터|보다|처럼|마다|"
+    r"이며|으며|이고|이면|이다|이나|이란|한다|하여|하는|하고|하기|하며|되는|된다|입니다|"
+    r"은|는|이|가|을|를|의|도|로|과|와|만|에|께|들|서)의?$"  # 끝의 "의?": 조사 뒤에 "의"가 더 붙은 것("과의", "으로부터의", "들의", "서의")도
+)
+
+
+# 낱말 맨 끝에 조사·어미가 붙은 것("에페드린의", "크로마토그램상의", "파장에서의", "검액으로부터"). 입력값이 아니라 낱말 자체에 조사가 붙은 것도 추천에서 뺀다.
+# "의"와 여러 글자 조사·어미는 낱말이 그렇게 끝나면 바로 뺀다(어간이 2글자 이상일 때). 다른 한 글자 조사(은·는·이·가·도 ...)는 "농도", "결과", "높이"처럼
+# 낱말의 일부일 수 있어, 그것을 뗀 어간(2글자 이상)이 본문에 낱말로 따로 나올 때만 뺀다.
+_JOSA_END_RE = re.compile(
+    r"(?:으로부터|으로서|으로써|로부터|로서|로써|에서는|에서도|에서의|에서|에게|에는|에도|에만|이라고|라고|까지|부터|보다|처럼|마다|"
+    r"이며|으며|이고|이면|입니다|한다|하여|하는|하고|하기|하며|되는|된다)의?$"
+)
+
+
+def _josa_attached(w, counts):
+    if len(w) >= 3 and w.endswith("의"):
+        return True
+    m = _JOSA_END_RE.search(w)
+    if m and m.start() >= 2:
+        return True
+    return len(w) >= 3 and _JOSA_TAIL_RE.match(w[-1:]) is not None and w[:-1] in counts
+
+
 def ensure_word_index(d):
     """본문 검색칸 추천 문구용 낱말 색인: 본문에 나오는 한글(2글자 이상)·영문 낱말을 세어 정렬해 둔다. 처음 쓸 때 한 번만 만든다."""
     if getattr(d, "words", None) is not None:
@@ -215,6 +242,8 @@ def ensure_word_index(d):
                         break
         d.word_count = counts
         d.words = sorted(counts)
+        # 본문 검색은 항목 제목(한글명·영문명)에서도 찾으므로, 제목에 든 낱말은 추천에서 뺀다(추천 횟수가 본문 횟수뿐이라 검색 결과와 어긋난다)
+        d.title_blob = "\n".join(f"{e['n_ko']}\n{e['n_en']}" for e in d.entries if not e.get("nolink"))
 
 
 @kp.route("/api/suggest")
@@ -231,8 +260,10 @@ def api_suggest():
     i = bisect.bisect_left(words, q)
     found = []
     while i < len(words) and words[i].startswith(q) and len(found) < 5000:
-        if words[i] != q:
-            found.append(words[i])
+        w = words[i]
+        # 입력값에 조사·어미만 붙은 것("감초로서")과, 항목 제목에 든 낱말(제목으로도 찾아져 횟수가 어긋난다)은 추천하지 않는다
+        if w != q and not _JOSA_TAIL_RE.match(w[len(q):]) and not _josa_attached(w, counts) and w not in d.title_blob:
+            found.append(w)
         i += 1
     found.sort(key=lambda w: (-counts[w], len(w), w))
     return jsonify({"words": [{"w": w, "n": counts[w]} for w in found[:8]]})
