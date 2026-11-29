@@ -331,6 +331,29 @@
     border-bottom: 1px solid var(--border);
     white-space: nowrap;
   }
+  /* 생약시험법 카드(확인시험법/함량시험법) 제목 오른쪽 끝의 +/− 버튼: 아이폰·아이패드 등 터치 기기와 좁은 화면에서만 보인다 */
+  .group-toggle { display: none; }
+  @media (pointer: coarse), (hover: none), (max-width: 860px) {
+    .group-label.has-toggle { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .group-toggle {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex: none;
+      width: 26px;
+      height: 26px;
+      padding: 0;
+      border: 1px solid var(--main);
+      border-radius: 4px;
+      background: #fff;
+      color: var(--main-dark);
+      font-size: 0.95rem;
+      font-weight: 700;
+      line-height: 1;
+      cursor: pointer;
+    }
+    .result-group.collapsed .result-item { display: none; }
+  }
   /* 관능검사 사례집 카드 안의 카테고리(기원/약용부위·이물/충해·곰팡이/
      가공방법) 구분 라벨. group-label보다 한 단계 아래 제목이라 sticky는
      쓰지 않는다. */

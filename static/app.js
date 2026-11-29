@@ -855,12 +855,26 @@ async function selectKhpTab(idx) {
   // 카드 목록: 생약시험법은 확인시험법/함량시험법 두 묶음, 나머지는 그 문서 하나
   const groups = doc.groups || [{ label: '생규집', items: [{ id: doc.id, korean_name: tab.label.replace(/^\d+\.\s*/, '') }] }];
   testResultsBox.style.display = 'flex';
+  // 생약시험법의 확인시험법/함량시험법 카드는 제목 오른쪽 끝의 +/− 버튼으로 펼치고 닫는다(아이폰·아이패드 등 터치 기기에서만 보인다)
+  const toggleBtn = doc.groups ? '<button type="button" class="group-toggle" aria-expanded="true" aria-label="목록 접기" title="목록 접기">−</button>' : '';
   testResultsBox.innerHTML = groups.map(g => `
     <div class="result-group">
-      <div class="group-label">${escapeHtml(g.label)} (${g.items.length})</div>
+      <div class="group-label${toggleBtn ? ' has-toggle' : ''}"><span>${escapeHtml(g.label)} (${g.items.length})</span>${toggleBtn}</div>
       ${g.items.map(khpResultRowHtml).join('')}
     </div>
   `).join('');
+  testResultsBox.querySelectorAll('.group-toggle').forEach(btn => {
+    btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      const group = btn.closest('.result-group');
+      const collapsed = group.classList.toggle('collapsed');
+      btn.textContent = collapsed ? '+' : '−';
+      btn.setAttribute('aria-expanded', String(!collapsed));
+      const label = collapsed ? '목록 펼치기' : '목록 접기';
+      btn.setAttribute('aria-label', label);
+      btn.title = label;
+    });
+  });
   testResultsBox.querySelectorAll('.result-item').forEach(el => {
     el.addEventListener('click', () => showDetail(el.dataset.id));
   });

@@ -1982,6 +1982,11 @@ def _rows_to_table_html(table_lines) -> str:
     return f'<table class="orig-table">{"".join(rows_html)}</table>'
 
 
+# 계산식 줄 위아래에 빈 줄을 덧붙일지. 켜 두면(기본) 계산식 앞뒤에 빈 줄 하나씩을 만들어 넣는다. 원문에 이미 계산식 위아래 빈 줄이 들어 있는 글
+# (6. 생약시험법 > 함량시험법)은 finalize_method_section 이 잠시 꺼서, 원문의 빈 줄만 그대로 보이게 한다.
+_FORMULA_GAP = True
+
+
 def _render_rich_html(text: str) -> str:
     """평문 섹션/항목 텍스트를 화면 표시용 HTML로 변환한다.
     - 방정식에서 나온 아래첨자, 화학식 숫자를 <sub> 로 표시한다.
@@ -2094,10 +2099,15 @@ def _render_rich_html(text: str) -> str:
     # 아예 구분자를 넣지 않는다.
     html_parts = []
     prev_kind = None
+    prev_piece = ""
     for kind, piece in out:
         if prev_kind is not None:
             gap_needed = (prev_kind == "formula") != (kind == "formula")
-            if gap_needed:
+            if gap_needed and not _FORMULA_GAP:
+                # 원문에 이미 있는 빈 줄만 보이게 한다. 계산식 앞 글이 빈 줄로 끝나면("...<br>") 그 빈 줄이 보이도록 <br> 하나만 더 둔다
+                # (블록 요소 앞의 <br> 하나는 앞 줄 끝만 닫는다). 계산식 뒤 글이 빈 줄로 시작하면 그 앞의 <br> 가 이미 빈 줄이므로 아무것도 넣지 않는다.
+                sep = "<br>" if kind == "formula" and prev_piece.endswith("<br>") else ""
+            elif gap_needed:
                 sep = "<br>" if prev_kind in ("formula", "table") else "<br><br>"
             elif prev_kind == "formula" and kind == "formula":
                 sep = ""
@@ -2106,6 +2116,7 @@ def _render_rich_html(text: str) -> str:
             html_parts.append(sep)
         html_parts.append(piece)
         prev_kind = kind
+        prev_piece = piece
     if prev_kind == "formula":
         # 마지막 구간이 계산식이면, 뒤에 이어지는 내용이 이 텍스트 안에는
         # 없더라도(예: "조작조건"이 별도 하위 항목으로 분리되어 바로 뒤에
@@ -3485,10 +3496,16 @@ def finalize_method_section(key, text, label):
     """항목 본문을 섹션(label, text, html, items)으로 만든다. key 는 "confirm"/"quant"/"simul"."""
     if key != "confirm":
         text = _plain_peak_area_a(text)
-    section = {"label": label, "text": text, "html": _render_rich_html(text)}
-    items = build_method_items(key, text)
-    if items:
-        _enrich_item_html(items)
-        section["items"] = items
+    global _FORMULA_GAP
+    # 함량시험법(정량법·동시정량법) 원문은 계산식 위아래에 이미 빈 줄이 있어, 빈 줄을 더 넣지 않는다
+    _FORMULA_GAP = key == "confirm"
+    try:
+        section = {"label": label, "text": text, "html": _render_rich_html(text)}
+        items = build_method_items(key, text)
+        if items:
+            _enrich_item_html(items)
+            section["items"] = items
+    finally:
+        _FORMULA_GAP = True
     _clean_plain_fields(section)
     return section
