@@ -27,6 +27,7 @@ from flask import Flask, Response, abort, jsonify, render_template, request, url
 
 import sensory_photos
 from parse_hwpx import finalize_method_section, parse_hwpx, parse_method_hwpx
+import kp_site  # 약전 검색 모듈(파일 위치: kp_site.hwpx_path). 생약시험법은 약전 일반시험법 hwpx 에서 읽는다
 from orig_pdf import ORIG_VER as ORIG_PDF_VER, cut_pdf as cut_orig_pdf
 from parse_sensory_pdf import build_sensory_entries
 from parse_case_pdf import parse_case_pdf
@@ -37,21 +38,27 @@ BASE_DIR = Path(__file__).resolve().parent
 # 생약 검색에 쓰는 원본 파일(hwpx 7개, 같은 이름의 PDF 7개, 관능검사해설서·사례집·유전자기원감별정보집 PDF)은 이 폴더에 둔다. (약전 검색 파일은 kp_site.py 의 KP_DIR)
 HERB_DIR = BASE_DIR / "생약검색"
 
-# 일반시험법 "35. 생약시험법"(3. 생약시험법.hwpx). 생약 상세 화면의 이물/중금속/잔류농약/
-# 이산화황/곰팡이독소/건조감량/회분/산불용성회분 항목이 이 문서의 해당 항목을 보여 준다.
-TEST_METHOD_FILE = "3. 생약시험법.hwpx"
+# 일반시험법 "35. 생약시험법"은 약전 검색 폴더의 "[별표 5] 일반시험법 (제2026-44호).hwpx" 안의 한 항목을 읽는다(test_method_path). 생약 상세 화면의 이물/중금속/
+# 잔류농약/이산화황/곰팡이독소/건조감량/회분/산불용성회분 항목이 그 항목의 해당 부분을 보여 준다.
+
+# 생약 검색 폴더에 있지만 아직 쓰지 않는 hwpx(생규집 총칙·포제법·표준품). 생약 품목으로 읽지 않게 제외한다.
+UNUSED_FILE_NAMES = (
+    "7. [별표 1] 생규집_Ⅰ. 총칙.hwpx",
+    "8. [별표 2] 생규집_Ⅱ. 포제법.hwpx",
+    "9. [별표 7] 생규집_Ⅶ. 표준품·시약·시액.hwpx",
+)
 
 # 생약제제(엑스, 과립, 환, 산 등) 품목집. 생약 품목(ENTRIES)과 섞이지 않게 따로 불러와 "생약제제 검색" 탭에서만 쓴다.
 PREP_FILE_NAMES = (
-    "4. 약전(각조 제2부 생약제제).hwpx",
-    "5. 생규집(각조 제2부).hwpx",
-    "6. 생규집(각조 제3부).hwpx",
+    "3. [별표 4] 약전(각조 제2부 생약제제).hwpx",
+    "4. [별표 4] 생규집_Ⅳ. 각조 제2부.hwpx",
+    "5. [별표 5] 생규집_Ⅴ. 각조 제3부.hwpx",
 )
 PREP_ID_START = 100000  # 생약제제 품목 id 는 생약/관능검사해설서 id 와 겹치지 않게 큰 수부터 매긴다
 
 # 생약제제에 적용하는 확인시험법·함량시험법(생약/생약제제 이름별). 품목집이 아니라 시험법 모음이라 load_entries 에서 빼고,
 # "시험항목 검색"의 확인시험/정량법 목록과, 같은 이름의 공정서 생약 상세("확인시험 (생약제제에 적용)" 등)에 쓴다.
-METHOD_FILE_NAME = "7. 생규집(확인, 함량).hwpx"
+METHOD_FILE_NAME = "6. [별표 6] 생규집_Ⅵ. 생약시험법.hwpx"
 METHOD_ID_START = 200000
 
 
@@ -112,7 +119,7 @@ def _cached_parse(label, path, func, *args, **kwargs):
 def _warn_missing(label, name):
     """서버를 켤 때 필요한 원본 파일(hwpx/pdf)이 폴더에 없으면 콘솔에 알린다. hwpx/pdf 는 .gitignore 에 있어 git 으로
     받아지지 않으므로, 새 컴퓨터에서 서버를 켰을 때 목록이 비는 이유를 바로 알 수 있게 한다.
-    예: [경고] 생약제제 파일이 없습니다: 4. 약전(각조 제2부 생약제제).hwpx"""
+    예: [경고] 생약제제 파일이 없습니다: 3. [별표 4] 약전(각조 제2부 생약제제).hwpx"""
     print(f"[경고] {label} 파일이 없습니다: {name}")
 
 app = Flask(__name__)
@@ -248,16 +255,16 @@ def _resolve_purity_references(entries):
 
 
 def load_entries():
-    # 3. 생약시험법.hwpx 는 생약 품목이 아니라 시험법 본문이라(아래 TEST_METHODS) 제외한다.
+    # 생약제제 품목집(PREP_FILE_NAMES)·확인/함량 시험법(METHOD_FILE_NAME)·아직 안 쓰는 파일(UNUSED_FILE_NAMES)은 생약 품목이 아니라 제외한다.
     # "[별표 N] ... (제2026-44호).hwpx" 는 대한민국약전 전체(통칙·각조·시험법) 문서로 약전 검색(/kp)에서만 쓰므로 제외한다.
     hwpx_files = sorted(
         p
         for p in HERB_DIR.glob("*.hwpx")
-        if p.name not in (TEST_METHOD_FILE, METHOD_FILE_NAME) and p.name not in PREP_FILE_NAMES and not p.name.startswith("[별표")
+        if p.name != METHOD_FILE_NAME and p.name not in PREP_FILE_NAMES and p.name not in UNUSED_FILE_NAMES and not p.name.startswith("[별표")
     )
     entries = []
     if not hwpx_files:
-        _warn_missing("공정서(생약)", "*.hwpx (예: 1. 약전(각조 제2부).hwpx, 2. 생규집(각조 제1부).hwpx)")
+        _warn_missing("공정서(생약)", "*.hwpx (예: 1. [별표 4] 약전(각조 제2부 생약).hwpx, 2. [별표 3] 생규집_Ⅲ. 각조 제1부.hwpx)")
     for f in hwpx_files:
         try:
             file_entries = _cached_parse("hwpx", f, parse_hwpx)
@@ -294,11 +301,11 @@ def load_sensory_entries(start_id):
     찾아 파싱한다("관능검사사례집.pdf"는 형식이 전혀 달라 load_case_entries
     가 따로 처리한다). id는 공정서 항목 다음부터 이어서 매겨, 두 목록을
     하나의 id 공간으로 조회할 수 있게 한다."""
-    # "[별표 N] ... (제2026-44호).pdf"(약전 검색의 '원문' 버튼용)와, 같은 이름의 hwpx 가 있는 PDF("1. 약전(각조 제2부).pdf" 등, 생약 검색의 '원문' 버튼용)는
+    # "[별표 N] ... (제2026-44호).pdf"(약전 검색의 '원문' 버튼용)와, 같은 이름의 hwpx 가 있는 PDF("1. [별표 4] 약전(각조 제2부 생약).pdf" 등, 생약 검색의 '원문' 버튼용)는
     # 공정서 원문 PDF 라 관능검사해설서가 아니다
     pdf_files = sorted(
         p for p in HERB_DIR.glob("*.pdf")
-        if "사례집" not in p.name and not p.name.startswith("[별표") and not p.with_suffix(".hwpx").exists()
+        if "사례집" not in p.name and not p.name.startswith("[별표") and not p.with_suffix(".hwpx").exists() and not re.match(r"^\d+\. ", p.name)
     )
     entries = []
     if not pdf_files:
@@ -540,7 +547,7 @@ def load_prep_entries(start_id):
 
 
 def load_prep_methods(start_id):
-    """"7. 생규집(확인, 함량).hwpx" 를 읽어 (목록용 항목들, 생약 상세에 붙일 섹션 표)를 돌려준다.
+    """"6. [별표 6] 생규집_Ⅵ. 생약시험법.hwpx" 를 읽어 (목록용 항목들, 생약 상세에 붙일 섹션 표)를 돌려준다.
     항목은 생약제제 품목처럼 /api/item 으로 열리고(kind="prep"), 섹션 표는 {종류: {(이름, 한자): [섹션,...]}} 이다."""
     path = HERB_DIR / METHOD_FILE_NAME
     entries = []
@@ -627,10 +634,15 @@ def load_case_entries():
     return entries, [f.name for f in case_files]
 
 
+def test_method_path():
+    """생약시험법을 읽는 hwpx: 약전 검색 폴더의 "[별표 5] 일반시험법 ... .hwpx"(없으면 None)."""
+    return kp_site.hwpx_path(5)
+
+
 def load_test_methods():
-    path = HERB_DIR / TEST_METHOD_FILE
-    if not path.is_file():
-        _warn_missing("생약시험법", TEST_METHOD_FILE)
+    path = test_method_path()
+    if path is None:
+        _warn_missing("생약시험법", "약전검색/[별표 5] 일반시험법 (제2026-44호).hwpx")
         return {}
     try:
         return _cached_parse("testmethods", path, parse_test_methods)
@@ -892,7 +904,7 @@ def exam_case_links(name_only, hanja=""):
 
 
 # ---- 원문(PDF) -----------------------------------------------------------------------------
-# "1. 약전(각조 제2부).pdf" 처럼 hwpx 와 같은 이름의 PDF(한글에서 1단 쓰기로 바꾼 것, 이 폴더에 둔다)에서 한 생약·생약제제 부분만 보이는 PDF 를 만들어 준다.
+# "1. [별표 4] 약전(각조 제2부 생약).pdf" 처럼 hwpx 와 같은 이름의 PDF(한글에서 1단 쓰기로 바꾼 것, 이 폴더에 둔다)에서 한 생약·생약제제 부분만 보이는 PDF 를 만들어 준다.
 # 제목이 놓인 자리(쪽, 세로 위치)는 build_herb_orig.py 가 herb_orig_pos.json 에 적어 둔다. 한 항목은 자기 제목 자리부터 같은 파일의 다음 항목 자리 앞까지다.
 # PDF 자르기는 약전 검색과 같은 orig_pdf.py 를 쓴다.
 HERB_ORIG_POS_FILE = BASE_DIR / "herb_orig_pos.json"
@@ -1306,7 +1318,7 @@ def api_search():
 
 # 이름이 같은 항목(section) 자체가 있는지로 찾는 시험항목
 SECTION_TEST_ITEMS = ("확인시험", "순도시험", "정량법", "엑스함량", "정유함량")
-PREP_METHOD_KIND_BY_ITEM = {"확인시험": "confirm", "정량법": "quant"}  # 생약제제 적용 시험법 종류(7. 생규집(확인, 함량))
+PREP_METHOD_KIND_BY_ITEM = {"확인시험": "confirm", "정량법": "quant"}  # 생약제제 적용 시험법 종류(6. [별표 6] 생규집_Ⅵ. 생약시험법)
 
 
 @app.route("/api/test_item_search")
@@ -1339,7 +1351,7 @@ def api_test_item_search():
                     if any(_text_has_keyword(norm_text, w) for w in needles_raw):
                         matches.append(e)
                         break
-    # 확인시험/정량법은 생약제제에 적용하는 시험법(7. 생규집(확인, 함량))의 이름도 한 목록에 합친다.
+    # 확인시험/정량법은 생약제제에 적용하는 시험법(6. [별표 6] 생규집_Ⅵ. 생약시험법)의 이름도 한 목록에 합친다.
     # 공정서 생약과 이름이 같은 것은 공정서 항목으로 통일하고, 공정서에 없는 이름만 따로 보탠다.
     if len(needles_raw) == 1 and needles_raw[0] in PREP_METHOD_KIND_BY_ITEM:
         kind = PREP_METHOD_KIND_BY_ITEM[needles_raw[0]]
@@ -1449,7 +1461,7 @@ def api_item(item_id):
 
 @app.route("/api/test_method/<key>")
 def api_test_method(key):
-    """3. 생약시험법.hwpx 에서 뽑아 둔 항목 하나(제목과 계층 구조 HTML)."""
+    """[별표 5] 일반시험법 hwpx 의 "35. 생약시험법"에서 뽑아 둔 항목 하나(제목과 계층 구조 HTML)."""
     data = TEST_METHODS.get(key)
     if data is None:
         abort(404)
@@ -1458,11 +1470,11 @@ def api_test_method(key):
 
 @app.route("/api/test_method_image/<name>")
 def api_test_method_image(name):
-    """3. 생약시험법.hwpx 안의 그림(이산화황 장치 그림 등)."""
+    """[별표 5] 일반시험법 hwpx 안의 그림(이산화황 장치 그림 등)."""
     if not re.fullmatch(r"\w+", name):
         abort(404)
-    path = HERB_DIR / TEST_METHOD_FILE
-    found = read_test_method_image(path, name) if path.is_file() else None
+    path = test_method_path()
+    found = read_test_method_image(path, name) if path is not None else None
     if found is None:
         abort(404)
     data, mime = found

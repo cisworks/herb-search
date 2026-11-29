@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
-3. 생약시험법.hwpx(일반시험법 "35. 생약시험법")에서 생약 상세 화면이 연결하는 항목만
-뽑아 계층 구조 HTML로 만드는 모듈.
+일반시험법 "35. 생약시험법"(약전 검색 폴더의 "[별표 5] 일반시험법 (제2026-44호).hwpx" 안의 한 항목. 예전에는 따로 만든
+"3. 생약시험법.hwpx" 를 읽었다)에서 생약 상세 화면이 연결하는 항목만 뽑아 계층 구조 HTML로 만드는 모듈.
 
 이 문서는 항목 구조를 문단 모양(들여쓰기)이 아니라 번호 기호로만 표시한다
 (들여쓰기는 공백 문자). 그래서 문단을 순서대로 읽으면서 앞머리 기호로 깊이를
@@ -309,9 +309,16 @@ def parse_test_methods(path):
     sub_ids = _detect_subscript_charpr_ids(header)
     italic_ids = _detect_italic_charpr_ids(header)
 
-    texts = [
-        _paragraph_text(p, bold_ids, sub_ids, italic_ids) for p in root.findall("hp:p", NS)
-    ]
+    paras = root.findall("hp:p", NS)
+    # 일반시험법 전체 문서면 "35. 생약시험법" 제목 문단부터 다음 시험법("36. ...") 제목 전까지만 쓴다(차례에도 같은 제목이 있어 마지막 것을 쓴다).
+    # 이 항목만 든 문서(예전 "3. 생약시험법.hwpx")는 처음부터 끝까지가 그 항목이다.
+    heads = [re.sub(r"\s+", " ", "".join(p.itertext())).strip() for p in paras]
+    starts = [i for i, t in enumerate(heads) if re.match(r"^35\.\s*생약시험법\s*$", t)]
+    if starts and (starts[-1] > 0 or len(paras) > 2000):
+        lo = starts[-1]
+        hi = next((i for i in range(lo + 1, len(heads)) if re.match(r"^36\.\s*\S", heads[i])), len(paras))
+        paras = paras[lo:hi]
+    texts = [_paragraph_text(p, bold_ids, sub_ids, italic_ids) for p in paras]
     plains = [_plain(t).strip() for t in texts]
 
     # "순도시험" 제목 문단 이후의 가./나./... 최상위 항목 위치를 찾는다.
@@ -418,6 +425,6 @@ def read_test_method_image(path, name):
 if __name__ == "__main__":
     import sys
 
-    result = parse_test_methods(sys.argv[1] if len(sys.argv) > 1 else "3. 생약시험법.hwpx")
+    result = parse_test_methods(sys.argv[1] if len(sys.argv) > 1 else "약전검색/[별표 5] 일반시험법 (제2026-44호).hwpx")
     for k, v in result.items():
         print(k, v["title"], len(v["html"]))

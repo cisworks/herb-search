@@ -3159,7 +3159,7 @@ if __name__ == "__main__":
     print(json.dumps(data, ensure_ascii=False, indent=2))
 
 
-# ---- 7. 생규집(확인, 함량).hwpx -------------------------------------------------
+# ---- 6. [별표 6] 생규집_Ⅵ. 생약시험법.hwpx -------------------------------------------------
 # 생약제제에 적용하는 확인시험법·함량시험법을 생약(또는 생약제제) 이름별로 모아 놓은 문서다.
 #   1) 확인시험법: 이름 줄 다음에 "이 약을 ~" 시험 절차와 "흡착제 : ~" 같은 줄들이 온다.
 #   2) 함량시험법: 가) 생약별 정량법(이름별), 나) 동시정량법((1) 제 1 법 ~, (2) 제 2 법 ~).
@@ -3172,7 +3172,7 @@ def _method_split_names(heading: str):
 
 
 def parse_method_hwpx(path):
-    """"7. 생규집(확인, 함량).hwpx" 를 읽어
+    """"6. [별표 6] 생규집_Ⅵ. 생약시험법.hwpx" 를 읽어
     {"confirm": [{"name", "names", "text"}], "quant": [{"name", "names", "text"}], "simul": [{"name", "text"}]} 를 돌려준다.
     text 는 항목 본문(표/수식/그림 표시 포함)이고, 화면용 html/items 는 finalize_method_section 이 만든다."""
     path = Path(path)
@@ -3292,7 +3292,7 @@ def _method_block_items(key, lines):
 
 
 def build_method_items(key, text):
-    """"7. 생규집(확인, 함량)" 항목 본문(text)을 화면용 계층(items)으로 나눈다. "제1법 ~", "(1) 제 1 법(~)  ~", "(가) 제 1-1 법(~)  ~" 줄은
+    """"6. [별표 6] 생규집_Ⅵ. 생약시험법" 항목 본문(text)을 화면용 계층(items)으로 나눈다. "제1법 ~", "(1) 제 1 법(~)  ~", "(가) 제 1-1 법(~)  ~" 줄은
     각각 하나의 시험법 항목(번호/이름은 굵게, 이어지는 문장은 줄바꿈 없이)이 되고, (가)/(나)는 앞의 (1)/(2) 항목의 하위 항목이 된다."""
     lines = text.split("\n")
     num_starts = [i for i, ln in enumerate(lines) if re.match(r"^\d{1,2}\)\s*\S", ln.strip())]
