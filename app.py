@@ -70,23 +70,34 @@ METHOD_ID_START = 200000
 # hwpx/pdf 를 서버를 켤 때마다 파싱하면 약 45초가 걸린다(관능검사해설서 pdf 약 27초, hwpx 약 14초). 파싱 결과를 .parse_cache/ 에
 # pickle 로 저장해 두고, 원본 파일(크기·수정 시각)과 파서 코드(parse_*.py)가 그대로이면 그 파일을 읽어 쓴다(몇 초).
 # 원본이나 파서가 바뀌면 키가 달라져 자동으로 다시 파싱하고, 같은 파일의 옛 캐시는 지운다. 캐시를 못 쓰거나 깨졌으면 그냥 파싱한다.
+# 파서 코드는 그 파일을 읽는 파서만 키에 넣는다(예: parse_hwpx.py 를 고쳐도 27초 걸리는 관능검사해설서 PDF 캐시는 그대로 쓴다).
 # 강제로 다시 파싱하려면 .parse_cache 폴더를 지우면 된다. 이 폴더는 git 에 올리지 않는다(.gitignore).
 PARSE_CACHE_DIR = BASE_DIR / ".parse_cache"
-_PARSER_FILES = ("parse_hwpx.py", "parse_sensory_pdf.py", "parse_case_pdf.py", "parse_test_methods.py")
+# 캐시 종류(label) -> 그 결과를 만드는 파서 파일들
+_PARSER_FILES_BY_LABEL = {
+    "hwpx": ("parse_hwpx.py",),
+    "prep": ("parse_hwpx.py",),
+    "method": ("parse_hwpx.py",),
+    "khpdoc": ("parse_hwpx.py",),
+    "testmethods": ("parse_test_methods.py", "parse_hwpx.py"),
+    "sensory": ("parse_sensory_pdf.py",),
+    "case": ("parse_case_pdf.py",),
+}
+_parser_sig_cache = {}
 
 
-def _parser_signature():
-    h = hashlib.sha1()
-    h.update(f"py{sys.version_info[:2]}".encode())
-    for name in _PARSER_FILES:
-        try:
-            h.update((BASE_DIR / name).read_bytes())
-        except OSError:
-            h.update(name.encode())
-    return h.hexdigest()
-
-
-_PARSER_SIG = _parser_signature()
+def _parser_signature(label):
+    sig = _parser_sig_cache.get(label)
+    if sig is None:
+        h = hashlib.sha1()
+        h.update(f"py{sys.version_info[:2]}".encode())
+        for name in _PARSER_FILES_BY_LABEL.get(label, tuple(sorted({n for fs in _PARSER_FILES_BY_LABEL.values() for n in fs}))):
+            try:
+                h.update((BASE_DIR / name).read_bytes())
+            except OSError:
+                h.update(name.encode())
+        sig = _parser_sig_cache[label] = h.hexdigest()
+    return sig
 
 
 def _cached_parse(label, path, func, *args, **kwargs):
@@ -95,7 +106,7 @@ def _cached_parse(label, path, func, *args, **kwargs):
     try:
         st = path.stat()
         prefix = hashlib.sha1(f"{path.name}|{label}".encode()).hexdigest()[:10]
-        key = hashlib.sha1(f"{st.st_size}|{st.st_mtime_ns}|{_PARSER_SIG}".encode()).hexdigest()[:16]
+        key = hashlib.sha1(f"{st.st_size}|{st.st_mtime_ns}|{_parser_signature(label)}".encode()).hexdigest()[:16]
         cache_file = PARSE_CACHE_DIR / f"{prefix}-{key}.pkl"
     except OSError:
         return func(path, *args, **kwargs)
