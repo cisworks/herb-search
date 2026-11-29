@@ -2521,3 +2521,15 @@ document.addEventListener('keydown', (ev) => {
 fitLeftPanelHeight();
 fitDetailPlaceholderHeight();
 document.documentElement.classList.remove('ui-pending');
+
+// 본문(설명창, 생약시험법 창) 속 시약·시액 이름(.rg-link)에 마우스를 올리면 약전의 그 시약 설명이 팝업으로 뜬다(공용 코드: ref-popup.js).
+// 링크를 누르거나 팝업의 "약전에서 열기"를 누르면 현재 창이 약전 검색 화면의 그 시약 자리로 바로 이동한다(링크 자체가 그 주소의 일반 링크).
+initRefPopup({
+  scope: '#detail .rg-link, #tmModal .rg-link',
+  async load(link) {
+    const r = await fetchReagentJson(link.dataset.rg);
+    return r && { cat: r.label, title: r.name, html: r.html };
+  },
+  open(link) { window.location.href = link.href; },
+  openLabel: '약전에서 열기',
+});

@@ -9,6 +9,7 @@
   --text: #25292f;
   --sub: #66717f;
   --kp-tbl-line: #7ea3d0;  /* 표 테두리(파란 테마) */
+  --pop-tint: #edf3fb;  /* 링크 미리 보기 팝업(ref-popup.js)의 이름표·버튼 올림 배경(옅은 파랑) */
   --kp-tbl-head: #e4eef9;  /* 표 머리 행 배경(옅은 파랑) */
 }
 
@@ -158,6 +159,7 @@
 .kp-body .section-content > .kp-p:last-child { margin-bottom: 0; }
 .kp-body .ref-link { color: var(--main-dark); }
 
+
 /* 표 */
 .kp-body .kp-tblwrap { max-width: 100%; overflow-x: auto; margin: 8px 0; }
 .kp-body .kp-tbl { border-collapse: collapse; font-size: 0.92em; line-height: 1.5; margin-left: auto; margin-right: auto; }  /* 표는 가운데 정렬(폭이 칸보다 넓으면 왼쪽부터 밀어 볼 수 있다) */
@@ -245,3 +247,11 @@
 .kp-body .kp-center-figs .kp-fig { margin-left: auto; margin-right: auto; }
 .kp-body .kp-center-figs .kp-legendblk .kp-aligntbl { margin-left: 0; }
 .kp-body .kp-center-figs .kp-legendblk, .kp-body .kp-center-figs .kp-legendblk .kp-cp, .kp-body .kp-center-figs .kp-legendblk td { text-align: left; }  /* 덩어리 안의 글과 열은 왼쪽 정렬 그대로 */
+
+/* 시약 이름 링크로 연 시약·시액 항목에서 그 시약 문단을 계속 강조(다른 항목을 열거나 돌아가기를 누를 때까지) */
+/* 글자가 있는 부분에만 배경색(문단 전체 폭이 아니라). 시약 문단은 첫 줄이 왼쪽으로 1em 내어쓰기(margin-left 1em, text-indent -1em) 되어 있어서, 맨 앞 글자가 배경 밖으로 나가지 않게
+   바깥 여백 1em 을 안쪽 여백(padding-left)으로 바꾼다(글자 위치는 그대로) */
+.kp-body .rg-flash { width: fit-content; max-width: 100%; margin-left: 0 !important; padding-left: 1em !important; background: #fff1a8; box-shadow: 0 0 0 3px #fff1a8; border-radius: 2px; }
+
+/* 시약 링크 주소(?rg=)로 들어와 시약 항목이 열릴 때까지는 처음 화면의 배경 그림을 보이지 않게(자리는 그대로) */
+html.rg-pending #detailPlaceholder { visibility: hidden; }

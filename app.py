@@ -1445,6 +1445,38 @@ def api_khp_docs():
     return jsonify(docs)
 
 
+_REAGENT_HTML_KEYS = ("html", "text_html", "bold_html", "rest_html")
+
+
+def _link_reagent_obj(o):
+    """시험 항목 글(sections 와 그 안의 items/children) 속 시약·시액 이름에 약전 시약 설명 링크(rg-link)를 단 복사본을 돌려준다(원본 데이터는 그대로).
+    화면은 *_html 이 있으면 그것을, 없으면 text/bold/rest 를 이스케이프해서 쓰므로, *_html 이 없는 글은 이스케이프한 글에 링크를 달아 *_html 로 넣어 준다."""
+    if isinstance(o, list):
+        return [_link_reagent_obj(x) for x in o]
+    if not isinstance(o, dict):
+        return o
+    out = {}
+    for k, v in o.items():
+        if k in _REAGENT_HTML_KEYS and isinstance(v, str):
+            out[k] = kp_site.link_reagents_outside(v)
+        elif k in ("items", "children") and isinstance(v, list):
+            out[k] = _link_reagent_obj(v)
+        else:
+            out[k] = v
+    for k in ("text", "bold", "rest"):
+        v = o.get(k)
+        if isinstance(v, str) and v and f"{k}_html" not in o:
+            esc = _html_escape(v, quote=False)
+            linked = kp_site.link_reagents_outside(esc)
+            if linked != esc:
+                out[f"{k}_html"] = linked
+    return out
+
+
+def _link_reagent_sections(sections):
+    return _link_reagent_obj(sections)
+
+
 @app.route("/api/item/<int:item_id>")
 def api_item(item_id):
     e = ENTRY_BY_ID.get(item_id)
@@ -1481,7 +1513,7 @@ def api_item(item_id):
                 "latin_name": e["latin_name"],
                 "definition": e["definition"],
                 "definition_parts": e.get("definition_parts", []),
-                "sections": e["sections"],
+                "sections": _link_reagent_sections(e["sections"]),
                 "source_tag": e.get("source_tag", ""),
                 "part": e.get("part", ""),
                 "orig": herb_orig_ver(e),
@@ -1517,7 +1549,7 @@ def api_item(item_id):
             "latin_name": e["latin_name"],
             "definition": e["definition"],
             "definition_parts": e.get("definition_parts", []),
-            "sections": sections,
+            "sections": _link_reagent_sections(sections),
             "source_tag": e.get("source_tag", ""),
             "photo_links": photo_info_links(e["name_only"], e["hanja"]),
             "indication_links": indication_links(e["name_only"], e["hanja"]),
@@ -1541,6 +1573,8 @@ def api_test_method(key):
     data = TEST_METHODS.get(key)
     if data is None:
         abort(404)
+    if isinstance(data.get("html"), str):
+        data = {**data, "html": kp_site.link_reagents_outside(data["html"])}  # 시험법 글 속 시약·시액 이름에 약전 시약 설명 링크
     return jsonify({"key": key, **data})
 
 

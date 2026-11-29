@@ -792,6 +792,16 @@
   .ref-link:hover {
     color: var(--main);
   }
+  /* 본문 속 시약·시액 이름(약전 일반시험법의 시약·시액): 마우스를 올리면 그 시약 설명 팝업이 뜬다. 약전 검색에서는 ref-link 와 함께 쓰인다 */
+  .rg-link {
+    color: var(--main-dark);
+    text-decoration: underline;
+    text-decoration-style: dotted;
+    cursor: pointer;
+  }
+  .rg-link:hover {
+    color: var(--main);
+  }
   /* 생약시험법(3. 생약시험법.hwpx) 연결: "생약시험법" 버튼, 단어 링크, 이물 팝업, 항목 창 */
   .tm-btn {
     display: inline-block;
@@ -1297,3 +1307,34 @@
   @media (pointer: coarse), (hover: none), (max-width: 860px) {
     .wrap { padding-left: 8px; padding-right: 8px; }
   }
+
+/* 본문 링크에 마우스를 올리면 뜨는 미리 보기 팝업(ref-popup.js, 생약 검색·약전 검색 공용) */
+.ref-pop[hidden] { display: none; }
+.ref-pop {
+  position: fixed;
+  z-index: 1300;
+  width: max-content;
+  min-width: 300px;
+  padding: 14px 16px 0;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 8px 28px rgba(20, 40, 70, 0.22);
+  font-size: 0.9rem;
+  color: var(--text);
+}
+.ref-pop-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 24px; }
+.ref-pop-cat { padding: 2px 8px; font-size: 0.75rem; font-weight: 600; color: var(--main-dark); background: var(--pop-tint, #eef4ec); border-radius: 6px; }
+.ref-pop-close { margin-left: auto; padding: 0 2px; font-size: 1.4rem; line-height: 1; color: var(--sub); background: none; border: none; cursor: pointer; }
+.ref-pop-close:hover { color: var(--text); }
+.ref-pop-title { margin-top: 8px; font-size: 1.1rem; font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
+.ref-pop-text { margin-top: 8px; color: #4a5361; line-height: 1.6; overflow-wrap: anywhere; word-break: keep-all; }
+/* 시약·시액 팝업: 설명이 길면 여섯 줄 정도만 보이고 나머지는 스크롤(문단·아래첨자·분수는 본문과 같게) */
+.ref-pop-rich { max-height: 12.5em; overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
+.ref-pop-rich .rp { margin: 0 0 4px; }
+.ref-pop-rich .rp:last-child { margin-bottom: 0; }
+.ref-pop-rich sub, .ref-pop-rich sup { line-height: 0; }
+.ref-pop-rich .kp-eq { display: inline-block; vertical-align: middle; text-indent: 0; }
+.ref-pop-foot { margin: 12px -16px 0; border-top: 1px solid var(--border); }
+.ref-pop-open { display: block; width: 100%; padding: 11px 0; font-family: inherit; font-size: 0.9rem; font-weight: 600; color: var(--main-dark); background: none; border: none; border-radius: 0 0 12px 12px; cursor: pointer; }
+.ref-pop-open:hover { background: var(--pop-tint, #eef4ec); }

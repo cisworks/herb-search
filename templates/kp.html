@@ -9,6 +9,11 @@
    스크립트가 오래 걸리거나 실패해도 2.5초 뒤에는 보이게 한다. */
 document.documentElement.classList.add('ui-pending');
 setTimeout(function () { document.documentElement.classList.remove('ui-pending'); }, 2500);
+/* 생약 검색에서 시약·시액 링크로 들어온 경우(?rg=번호): 처음 화면(배경 그림)이 잠깐 보였다가 시약 항목으로 바뀌지 않게, 항목이 열릴 때까지 배경 그림을 숨긴다(kp.js 가 뗀다). 안 열려도 8초 뒤엔 보이게 한다 */
+if (/[?&]rg=\d/.test(location.search)) {
+  document.documentElement.classList.add('rg-pending');
+  setTimeout(function () { document.documentElement.classList.remove('rg-pending'); }, 8000);
+}
 </script>
 <link rel="stylesheet" href="{{ asset('app.css') }}">
 <link rel="stylesheet" href="{{ asset('kp.css') }}">
@@ -80,6 +85,7 @@ setTimeout(function () { document.documentElement.classList.remove('ui-pending')
 </div>
 
 <script src="{{ asset('panel-scroll.js') }}"></script>
+<script src="{{ asset('ref-popup.js') }}"></script>
 <script src="{{ asset('kp.js') }}"></script>
 </body>
 </html>

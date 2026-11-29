@@ -478,6 +478,208 @@ def _link_words(html_text, words):
     return "".join(parts)
 
 
+# ---- 시약·시액 / 표준액: 한 항목씩 나누어 읽기 --------------------------------------------------
+# 92-2 시약·시액, 92-4 표준액 항목은 "이름(굵게) + 설명" 문단이 줄줄이 이어진 한 덩어리다. 이름 문단(내어쓰기 1em, 굵은 이름)마다 한 시약으로 보고
+# 이름·설명을 따로 들고 있다가, (1) 본문 속 시약 이름에 마우스를 올리면 그 시약 설명을 팝업으로(/api/reagent/<번호>), (2) 시약 항목에서 그 자리로 바로 가게 한다.
+_RG_ENTRIES = {"92-2", "92-4"}
+_RG_START = re.compile(r'<p class="kp-p[^"]*"[^>]*text-indent:-1\.00em"[^>]*><b>(.*?)</b>', re.S)
+# 본문에서 링크를 걸 이름: 이런 말로 끝나는 시약(용액류)만. "에탄올(95)", "염산" 같은 순수 시약 이름은 본문에 너무 자주 나와 걸지 않는다
+_RG_SUFFIXES = ("시액", "시약", "표준액", "표준원액", "완충액", "용액", "지시약")
+# 이름 뒤 ", 분무용" 처럼 붙은 말을 본문에서 쓰는 순서("분무용황산시액", "묽은염산시액", "0.1 mol/L 염산시액", "pH 7.0 인산염완충액")로 바꾼 이름도 건다
+_RG_ADJ = {"묽은", "무수", "알칼리성", "분무용", "산성", "진한", "강", "정제", "보통", "희석한"}
+_RG_NUMQ_RE = re.compile(r"^(?:pH \d+(?:\.\d+)?|[\d.]+ ?(?:mol/L|%))$")
+_rg_lock = threading.Lock()
+
+
+def _rg_plain(s):
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", s).replace("\xa0", " ")).strip()
+
+
+def _rg_key(name):
+    """시약 이름을 견주기 쉽게: 공백 제거, 소문자, 가운뎃점 모양 통일(ㆍ ・ -> ·), 끝의 쉼표·마침표 제거."""
+    k = re.sub(r"\s", "", name.replace("&nbsp;", " ")).lower().replace("ㆍ", "·").replace("・", "·")
+    return k.rstrip(",.")
+
+
+def _rg_popup_html(body):
+    """한 시약의 설명(이름 뒤 부분)을 팝업에 넣을 짧은 HTML 로: 표·그림은 빼고, 문단은 div 로."""
+    body = re.sub(r"<table.*?</table>|<div class=\"kp-tblwrap\">.*?</div>|<img[^>]*>", "", body, flags=re.S)
+    body = re.sub(r"<p[^>]*>", '<div class="rp">', body)
+    body = body.replace("</p>", "</div>")
+    body = re.sub(r"^(?:\s|&nbsp;)+", "", body)
+    return '<div class="rp">' + body if not body.startswith('<div class="rp">') else body
+
+
+class _Reagents:
+    pass
+
+
+_rg = None
+
+
+def _rg_cache_file():
+    """시약 목록 캐시 파일(.parse_cache). 이름에 코드·약전 hwpx 파일들의 크기/수정 시각이 들어가서 파일이나 코드가 바뀌면 새로 만든다(항목 번호가 달라질 수 있으므로)."""
+    h = hashlib.sha1(_SIG.encode())
+    h.update(b"rg1" + Path(__file__).read_bytes())
+    for docno in sorted(parse_kp.DOCS):
+        p = hwpx_path(docno)
+        try:
+            st = p.stat() if p is not None else None
+        except OSError:
+            st = None
+        h.update(f"{docno}:{st.st_size if st else 0}:{int(st.st_mtime) if st else 0}".encode())
+    return CACHE_DIR / f"kp_reagents-{h.hexdigest()[:16]}.pkl"
+
+
+def _build_reagent_data(d):
+    reagents, alias, first = [], {}, {}
+    for e in d.ref:
+        if e["doc"] != 5 or e["no"] not in _RG_ENTRIES:
+            continue
+        h = zlib.decompress(e["html_z"]).decode("utf-8")
+        starts = list(_RG_START.finditer(h))
+        first[e["id"]] = len(reagents)
+        for i, m in enumerate(starts):
+            end = starts[i + 1].start() if i + 1 < len(starts) else len(h)
+            name = _rg_plain(m.group(1))
+            rid = len(reagents)
+            reagents.append({"eid": e["id"], "label": e["ko"], "name": name, "body": h[m.end():end]})
+            base, _, qual = name.partition(", ")
+            if not base.endswith(_RG_SUFFIXES):
+                continue
+            if not qual:
+                forms = [name]
+            elif qual in _RG_ADJ:
+                forms = [qual + base]
+            elif _RG_NUMQ_RE.match(qual):
+                forms = [qual + " " + base]
+            else:
+                forms = []
+            for f in forms:
+                if len(f) >= 4:
+                    alias.setdefault(f, rid)
+    return {"reagents": reagents, "alias": alias, "first": first}
+
+
+def get_reagents(allow_load=True):
+    """시약·시액 목록(한 항목씩 나눈 것)과 본문에서 이름을 찾는 정규식. 약전 전체 데이터를 읽지 않아도 쓸 수 있게 자기 캐시 파일(.parse_cache/kp_reagents-*.pkl)을 둔다:
+    캐시가 있으면 그것만 읽고(생약 검색 화면이 약전 데이터를 읽지 않고도 시약 링크를 달 수 있다), 없으면 약전 데이터를 읽어 만들어 저장한다.
+    allow_load=False 면 이미 메모리에 있는 것만 돌려주고, 없으면 None(캐시 파일 읽기도 하지 않는다)."""
+    global _rg
+    if _rg is not None or not allow_load:
+        return _rg
+    with _rg_lock:
+        if _rg is not None:
+            return _rg
+        path = _rg_cache_file()
+        data = None
+        try:
+            with open(path, "rb") as f:
+                data = pickle.load(f)
+        except Exception:  # noqa: BLE001  (캐시가 없거나 깨짐 -> 새로 만든다)
+            data = None
+        if data is None:
+            data = _build_reagent_data(get_data())
+            try:
+                CACHE_DIR.mkdir(exist_ok=True)
+                tmp = path.with_suffix(".tmp")
+                with open(tmp, "wb") as f:
+                    pickle.dump(data, f, protocol=pickle.HIGHEST_PROTOCOL)
+                os.replace(tmp, path)
+                for old in CACHE_DIR.glob("kp_reagents-*.pkl"):  # 옛 캐시 정리
+                    if old != path:
+                        old.unlink(missing_ok=True)
+            except OSError:
+                pass
+        r = _Reagents()
+        r.reagents = data["reagents"]
+        r.first = data["first"]
+        # 본문에서 쓰는 이름 -> 시약 번호(공백 없이 찾는다: "0.1 mol/L 염산시액" = "0.1mol/L염산시액")
+        r.byname = {}  # 시약 이름(공백 없이, 소문자) -> 시약 번호: "... 참조" 항목의 참조 이름을 그 시약으로 잇는 데 쓴다
+        for n, it in enumerate(r.reagents):
+            r.byname.setdefault(_rg_key(it["name"]), n)
+        r.alias = {re.sub(r"\s", "", a): n for a, n in data["alias"].items()}
+        if data["alias"]:
+            pats = [re.escape(a).replace("\\ ", r"\s?") for a in sorted(data["alias"], key=len, reverse=True)]
+            r.rx = re.compile("(?<![가-힣])(" + "|".join(pats) + ")(?=(?:은|는|이|가|을|를|의|와|과|도|에|으로|로)(?![가-힣])|(?![가-힣]))")
+        else:
+            r.rx = None
+        _rg = r
+        return r
+
+
+# "이온교환수지, 강산성 참조." 처럼 설명이 "... 참조"로만 끝나는 시약: 머리글(굵은 이름)과 "참조" 사이의 이름에 그 시약으로 가는 링크를 단다
+_RG_REF_RE = re.compile(r'(<p id="rg-(\d+)"[^>]*><b>(?:(?!</p>).)*?</b>(?:&nbsp;|\s)*)([^<]+?)(\s*참조\.?\s*)(</p>)', re.S)
+
+
+def _link_reagent_refs(r, html_text):
+    def repl(m):
+        name = m.group(3).replace("&nbsp;", " ").strip()
+        target = r.byname.get(_rg_key(name))
+        if target is None:  # 본문 어순으로 쓴 이름("알칼리성구리시액" = "구리시액, 알칼리성"), "박층크로마토그래프용 X" = "X, 박층크로마토그래프용"
+            target = r.alias.get(re.sub(r"\s", "", name))
+        if target is None and " " in name:
+            head, _, rest = name.partition(" ")
+            target = r.byname.get(_rg_key(f"{rest}, {head}"))
+        if target is None or target == int(m.group(2)):
+            return m.group(0)
+        eid = r.reagents[target]["eid"]
+        return f'{m.group(1)}<a href="#" class="ref-link rg-link" data-id="{eid}" data-rg="{target}">{m.group(3)}</a>{m.group(4)}{m.group(5)}'
+
+    return _RG_REF_RE.sub(repl, html_text)
+
+
+def link_reagents_outside(html_text):
+    """(생약 검색 쪽에서 쓴다) 생약 본문 HTML 속 시약·시액 이름에 링크를 단다. 이 링크는 ref-link 가 아니라 rg-link 로, 마우스를 올리면 약전의 그 시약 설명 팝업이 뜨고
+    누르면 현재 창이 약전 검색 화면(/kp/?rg=번호)의 그 시약 자리로 바로 이동한다."""
+    if not html_text:
+        return html_text
+    r = get_reagents()
+    return _link_reagents(r, html_text, kp_page=False)
+
+
+def _link_reagents(r, html_text, kp_page=True):
+    """본문 글(태그·기존 링크 안쪽 제외)에서 시약·시액 이름에 링크(마우스를 올리면 그 시약 설명 팝업)를 단다."""
+    rx = r.rx
+    if rx is None:
+        return html_text
+    parts = re.split(r"(<[^>]*>)", html_text)
+    depth_a = 0
+    for i, part in enumerate(parts):
+        if part.startswith("<"):
+            if part[:3].lower() == "<a ":
+                depth_a += 1
+            elif part.lower().startswith("</a"):
+                depth_a = max(0, depth_a - 1)
+            continue
+        if depth_a or not part.strip():
+            continue
+
+        def repl(m):
+            rid = r.alias[re.sub(r"\s", "", m.group(1))]
+            if not kp_page:
+                return f'<a href="/kp/?rg={rid}" class="rg-link" data-rg="{rid}">{m.group(1)}</a>'
+            return f'<a href="#" class="ref-link rg-link" data-id="{r.reagents[rid]["eid"]}" data-rg="{rid}">{m.group(1)}</a>'
+
+        parts[i] = rx.sub(repl, part)
+    return "".join(parts)
+
+
+@kp.route("/api/reagent/<int:rid>")
+def api_reagent(rid):
+    r = get_reagents()
+    if not (0 <= rid < len(r.reagents)):
+        abort(404)
+    it = r.reagents[rid]
+    resp = jsonify({"rg": rid, "eid": it["eid"], "label": it["label"], "name": it["name"], "html": _rg_popup_html(it["body"])})
+    resp.headers["Cache-Control"] = "private, no-cache"
+    resp.add_etag()
+    return resp.make_conditional(request)
+
+
+_rg_entry_json = {}  # 시약·시액/표준액 항목(약 1MB)의 완성된 응답 글: 열 때마다 본문을 다시 처리하지 않도록(시약 링크로 들어올 때 빨리 열린다) 처음 한 번만 만든다
+
+
 @kp.route("/api/entry/<int:entry_id>")
 def api_entry(entry_id):
     d = get_data()
@@ -486,8 +688,29 @@ def api_entry(entry_id):
     e = d.entries[entry_id]
     if e.get("nolink"):  # 제목뿐인 항목은 열 내용이 없다
         abort(404)
+    cached = _rg_entry_json.get(entry_id)
+    if cached is not None:
+        resp = Response(cached, mimetype="application/json")
+        resp.headers["Cache-Control"] = "private, no-cache"
+        resp.add_etag()
+        return resp.make_conditional(request)
     body = zlib.decompress(e["html_z"]).decode("utf-8")
-    body = _linkify(d, body, e["id"])
+    rgs = get_reagents()
+    if e["doc"] == 5 and e["no"] in _RG_ENTRIES:
+        # 시약마다 첫 문단에 번호표(id)를 달아 둔다(본문 링크의 "항목 열기"가 그 자리로 바로 가도록). 이 항목들 안에서는 시약 링크를 달지 않는다
+        counter = [rgs.first[e["id"]]]
+
+        def _tag(m):
+            rid = counter[0]
+            counter[0] += 1
+            return m.group(0).replace("<p ", f'<p id="rg-{rid}" ', 1)
+
+        body = _RG_START.sub(_tag, body)
+        body = _link_reagent_refs(rgs, body)
+        body = _linkify(d, body, e["id"])
+    else:
+        body = _linkify(d, body, e["id"])
+        body = _link_reagents(rgs, body)
     if e["doc"] == 5 and e["no"] == "92":  # 92. 표준품, 시약·시액 등 (개요): 하위 항목 92-1 표준품, 92-4 표준액으로도 링크를 건다
         words = {x["ko"]: x["id"] for x in d.ref if x["doc"] == 5 and x["no"] in ("92-1", "92-4")}
         if words:
@@ -497,6 +720,8 @@ def api_entry(entry_id):
     # '원문' 버튼을 보일지(원문 PDF 와 위치표가 있는 항목만): 0 이면 없음, 아니면 자르는 방식 번호(주소 끝에 붙여, 방식이 바뀌면 브라우저가 옛 PDF 를 다시 쓰지 않게 한다)
     out["orig"] = ORIG_VER if orig_range(d, e) is not None else 0
     resp = jsonify(out)
+    if e["doc"] == 5 and e["no"] in _RG_ENTRIES:
+        _rg_entry_json[entry_id] = resp.get_data()
     # 데이터 파일이나 파서가 바뀌면 바로 새 내용이 보이도록, 매번 서버에 "안 바뀜(304)"만 확인한다(ETag)
     resp.headers["Cache-Control"] = "private, no-cache"
     resp.add_etag()

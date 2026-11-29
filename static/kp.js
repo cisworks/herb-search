@@ -769,7 +769,7 @@ async function applyNav(st) {
       }
     }
     if (!st.view) hideDetail();
-    else await showEntry(st.view.id, { hl: st.view.hl || '', back: !!st.view.back, backName: st.view.backName || '' });
+    else await showEntry(st.view.id, { hl: st.view.hl || '', back: !!st.view.back, backName: st.view.backName || '', rg: st.view.rg || '' });
   } finally {
     navState = JSON.parse(JSON.stringify(st));
     navLast = JSON.stringify(navState);
@@ -1196,7 +1196,36 @@ detailBox.addEventListener('click', (e) => {
   if (!link) return;
   e.preventDefault();
   // 본문의 링크로 연 항목에는 이름 앞에 "돌아가기" 버튼이 붙는다(누르면 링크를 누르기 전 항목으로 돌아간다)
-  showEntry(Number(link.dataset.id), { back: true, backName: detailBox.dataset.itemName || '' });
+  // 시약·시액 이름(data-rg)이면 시약·시액 항목을 열고 그 시약 자리로 바로 간다
+  showEntry(Number(link.dataset.id), { back: true, backName: detailBox.dataset.itemName || '', rg: link.dataset.rg || '' });
+});
+
+// 본문 링크(.ref-link: 표준품, 시약·시액, 박층크로마토그래프법 ...)에 마우스를 올리면 그 항목의 미리 보기 팝업이 자동으로 뜬다(공용 코드: ref-popup.js).
+// 시약·시액 이름(data-rg)은 그 시약 한 건의 설명을, 그 밖의 링크는 항목의 분류·제목·본문 앞부분을 보여 준다. "항목 열기"는 링크를 누른 것과 같다.
+// 본문 앞부분: 한두 문장 길이로(표·그림·번호 표시는 빼고 글자만)
+function entrySnippet(html) {
+  const box = document.createElement('div');
+  box.innerHTML = html;
+  box.querySelectorAll('.kp-mk, table, img, script, style').forEach(el => el.remove());
+  const text = (box.textContent || '').replace(/\s+/g, ' ').trim();
+  return text.length > 130 ? text.slice(0, 130).trim() + '…' : text;
+}
+initRefPopup({
+  scope: '#detail .ref-link',
+  clickRoot: detailBox,
+  async load(link) {
+    if (link.dataset.rg) {
+      const r = await fetchReagentJson(link.dataset.rg);
+      return r && { cat: r.label, title: r.name, html: r.html };
+    }
+    const text = await fetchEntry(Number(link.dataset.id));
+    if (!text) return null;
+    const e = JSON.parse(text);
+    return { cat: e.cat, title: e.ko, text: entrySnippet(e.html || '') };
+  },
+  open(link) {
+    showEntry(Number(link.dataset.id), { back: true, backName: detailBox.dataset.itemName || '', rg: link.dataset.rg || '' });
+  },
 });
 
 const entryCache = new Map();
@@ -1263,6 +1292,7 @@ async function showEntry(id, opts = {}) {
   setShownKey(`id:${it.id}`);
   // 링크로 연 경우(opts.back)에는 상태에도 기록해 두어, 뒤로/앞으로 가기로 이 화면이 복원돼도 '돌아가기' 버튼이 그대로 보이게 한다
   const back = opts.back ? { back: true, backName: opts.backName || '' } : {};
+  if (opts.rg) back.rg = opts.rg;  // 시약·시액 항목에서 열 시약 번호(뒤로/앞으로 가기로 복원돼도 그 자리로)
   navSet({ view: { id: it.id, hl: opts.hl || '', ...back } }, opts.replace ? 'replace' : 'push');
   const title = `${it.no && it.kind === 'ref' ? it.no + '. ' : ''}${it.ko}`;
   detailBox.dataset.itemId = it.id;
@@ -1287,7 +1317,18 @@ async function showEntry(id, opts = {}) {
   showDetailBox();
   let target = null;
   if (opts.hl) target = highlightIn(detailBox.querySelector('.kp-body'), opts.hl);
-  if (window.matchMedia('(max-width: 860px)').matches) {
+  let jumped = false;
+  if (opts.rg) {  // 시약 이름 링크로 연 경우: 그 시약 문단을 강조하고, 위에서부터 스크롤해 내려가지 않고 처음부터 화면 가운데에 보이게 한다
+    const row = detailBox.querySelector(`#rg-${CSS.escape(String(opts.rg))}`);
+    if (row) {
+      row.classList.add('rg-flash');
+      row.scrollIntoView({ behavior: 'instant', block: 'center' });
+      jumped = true;
+    }
+  }
+  if (jumped) {
+    // 이미 가운데로 옮겼으니 아래의 맨 위로 스크롤/부드러운 스크롤은 하지 않는다
+  } else if (window.matchMedia('(max-width: 860px)').matches) {
     document.getElementById('detailWrap').scrollIntoView({ behavior: 'smooth', block: 'start' });
   } else {
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1301,3 +1342,16 @@ try { localStorage.removeItem('kpRecent'); } catch (e) { /* 저장소를 못 쓰
 // 처음 크기(왼쪽 칸 너비, 배경 그림 칸 높이)가 모두 정해졌으니 숨겨 둔 본문을 보인다(templates 의 head 스크립트 참조)
 fitAll();
 document.documentElement.classList.remove('ui-pending');
+// 생약 검색 화면의 시약·시액 링크가 여는 주소(/kp/?rg=시약번호): 시약·시액 항목을 열고 그 시약 문단으로 간다
+(async function openReagentFromUrl() {
+  const rg = new URLSearchParams(location.search).get('rg');
+  try {
+    if (!rg || !/^\d+$/.test(rg)) return;
+    const r = await fetchReagentJson(rg);
+    if (!r) return;
+    await showEntry(r.eid, { rg, replace: true });
+    history.replaceState(history.state, '', location.pathname);  // 새로 고침해도 같은 자리로 다시 가지 않도록 주소의 ?rg= 는 지운다
+  } finally {
+    document.documentElement.classList.remove('rg-pending');  // 항목이 열렸으니(또는 못 열었으니) 숨겨 둔 배경 그림을 되돌린다(항목이 열리면 배경 그림은 어차피 숨겨진다)
+  }
+})();
