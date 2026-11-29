@@ -695,6 +695,15 @@
     line-height: 1.7;
     padding-left: 2px;
   }
+  /* 생규집 총칙·포제법·표준품·시약·시액: 문단마다 div 하나(번호 문단의 들여쓰기·내어쓰기는 문단에 직접 지정), 앞에 빈 문단이 있었으면 위를 띄운다 */
+  .khp-ref { color: var(--sub); margin-bottom: 0.6em; }
+  .khp-p { line-height: 1.7; }
+  .khp-p.khp-gap { margin-top: 0.8em; }
+  .khp-split { display: flex; gap: 0.4em; }  /* 머리글 : 설명 -> 설명이 여러 줄이면 다음 줄을 같은 줄의 설명 글자 자리에 맞춘다 */
+  .khp-head { flex: none; white-space: nowrap; font-weight: 700; color: var(--main-dark); }  /* 머리글("1. 정선(淨選) :", "3.")은 굵게 + 진한 초록 */
+  .khp-body { flex: 1 1 0; min-width: 0; }
+  .khp-sub > .khp-head { font-weight: 400; }  /* 번호 문단 밑의 번호 없는 하위 머리글("초황(炒黃) :")은 굵게 하지 않는다 */
+  .khp-title { font-weight: 700; color: var(--main-dark); }  /* "1) 표준품" 같은 소제목의 번호 뒤 이름 */
   .orig-table {
     border-collapse: collapse;
     margin: 8px 0;
@@ -986,9 +995,9 @@
   .tab-btn {
     flex: 1 1 0;
     min-width: 0;
-    padding: 10px 4px;
-    white-space: nowrap;  /* 탭이 셋이라 "시험항목 검 / 색"처럼 한 글자만 다음 줄로 넘어가지 않게 한 줄로 둔다 */
-    font-size: 0.85rem;
+    padding: 10px 2px;
+    white-space: nowrap;  /* 탭이 셋이라 "생약제제 검 / 색"처럼 한 글자만 다음 줄로 넘어가지 않게 한 줄로 둔다 */
+    font-size: 0.76rem;
     font-weight: 600;
     border: 2px solid var(--border);
     background: #fff;
@@ -997,6 +1006,7 @@
     cursor: pointer;
     transition: background 0.15s, border-color 0.15s, color 0.15s;
   }
+  #testTabBtn { flex: 0 0 auto; padding-left: 5px; padding-right: 5px; }  /* "총칙·포제법·생약시험법·표준품등"은 다른 탭 이름보다 길어 글자 폭만큼 잡고, 남는 폭을 다른 두 탭이 나눈다 */
   .tab-btn:hover { border-color: var(--main); color: var(--main-dark); }
   .tab-btn.active {
     background: var(--main);
@@ -1129,13 +1139,15 @@
     .left-panel.collapsed .tab-bar .tab-btn { display: block; }
     .left-panel.collapsed .tab-panel.active { display: block; }
     .tab-bar { flex-wrap: wrap; }
-    /* 탭 버튼('생약 검색', '시험항목 검색', '생약제제 검색') 글자를 검색칸 글자(1.05rem)와 같은 크기로. 가장 긴 라벨(약 5.8em)이
+    /* 탭 버튼('생약 검색', '생약제제 검색') 글자를 검색칸 글자(1.05rem)와 같은 크기로. 가장 긴 라벨(약 5.8em)이
        탭 칸에 안 들어가는 좁은 화면에서는 칸 폭에 맞춰 줄인다(칸 폭 = (화면 폭 - 좌우 여백 16px - 간격 12px) / 3, 안쪽 여백 4px + 테두리 4px) */
     .tab-bar .tab-btn {
       padding-left: 2px;
       padding-right: 2px;
       font-size: min(1.05rem, calc(((100vw - 28px) / 3 - 8px) / 5.9));
     }
+    /* '총칙·포제법·생약시험법·표준품등'은 한 칸에 안 들어가 둘째 줄에 폭 전체로 둔다(첫 줄: 생약 검색 / 생약제제 검색) */
+    .tab-bar #testTabBtn { order: 3; flex: 1 0 100%; padding-left: 2px; padding-right: 2px; }
 
     /* 5) 관능검사해설서 PDF: 브라우저 내장 PDF 뷰어가 약한 모바일을 위해 새 창으로 여는 링크를 위에 둔다 */
     .detail.sensory-mode.show { display: flex; flex-direction: column; }

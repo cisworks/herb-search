@@ -30,9 +30,16 @@ def locate_file(ents, pdf):
     keys = entry_keys(ents)
     pos = {}
     cur = 0
+    # 6. 생약시험법: 확인시험법 항목은 "2) 함량시험법" 제목 앞에서, 함량시험법 항목은 그 뒤에서만 찾는다(앞쪽 이름이 뒤쪽 같은 이름 줄로 잘못 넘어가지 않게)
+    split_at = next((i for i in range(len(lines) - 1, -1, -1) if re.match(r"^2\)함량시험법", lines[i][6])), None) if any(e.get("method_kind") for e in ents) else None
     for idx, e in enumerate(ents):
+        if split_at is not None and e.get("method_kind") == "quant" and cur < split_at:
+            cur = split_at
+        lines_here = lines[:split_at] if (split_at is not None and e.get("method_kind") == "confirm") else lines
         ko = e["korean_name"]
-        cands = [norm(ko)]
+        cands = [norm(ko), norm(ko.replace("·", "․"))]  # 원문 PDF 는 "건강․생강" 처럼 한 점 리더(․)로 쓴 곳이 있다
+        if ko == "동시정량법":  # 원문 제목은 "나) 동시정량법"
+            cands.append(norm("나) 동시정량법"))
         if e.get("name_only") and e.get("hanja"):  # "백전(白前) 석람(石藍), 수약(嗽藥)" 처럼 이명이 붙은 이름은 앞 "이름(한자)"로도 찾는다
             cands.append(norm(f"{e['name_only']}({e['hanja']})"))
         if e.get("name_only") and not e.get("hanja"):
@@ -44,12 +51,12 @@ def locate_file(ents, pdf):
         nen = norm(e.get("english_name") or "")
         hit = None
         for nko in cands:
-            hit = find_from(lines, cur, nko, nen)
+            hit = find_from(lines_here, cur, nko, nen)
             if hit:
                 break
         if not hit and nen:  # 영문명이 PDF 와 조금 다르면 영문명 확인 없이 다시
             for nko in cands:
-                hit = find_from(lines, cur, nko, "")
+                hit = find_from(lines_here, cur, nko, "")
                 if hit:
                     break
         if not hit:
@@ -67,7 +74,7 @@ def locate_file(ents, pdf):
 
 def main():
     groups = {}
-    for e in list(app.ENTRIES) + list(app.PREP_ENTRIES):
+    for e in list(app.ENTRIES) + list(app.PREP_ENTRIES) + list(app.PREP_METHOD_ENTRIES) + list(app.KHP_DOC_ENTRIES.values()):
         groups.setdefault(e["source_file"], []).append(e)
     out = {"version": 1, "files": {}}
     for fname, ents in groups.items():
@@ -76,7 +83,11 @@ def main():
             print(f"[경고] {os.path.basename(pdf)} 가 없습니다.")
             continue
         t0 = time.time()
-        keys, pos, n_pages, top = locate_file(ents, pdf)
+        if len(ents) == 1 and ents[0].get("khp_doc"):  # 총칙·포제법·표준품: 문서 하나가 PDF 전체(첫 쪽 맨 위부터 끝까지)
+            keys, pos, n_pages, top = locate_file(ents, pdf)
+            pos = {0: (1, 0.0)}
+        else:
+            keys, pos, n_pages, top = locate_file(ents, pdf)
         out["files"][fname] = {
             "pdf": os.path.basename(pdf),
             "pages": n_pages,

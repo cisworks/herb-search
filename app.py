@@ -20,13 +20,14 @@ import pickle
 import re
 import sys
 import threading
+from html import escape as _html_escape
 from pathlib import Path
 from urllib.parse import quote, urlencode
 
 from flask import Flask, Response, abort, jsonify, render_template, request, url_for
 
 import sensory_photos
-from parse_hwpx import finalize_method_section, parse_hwpx, parse_method_hwpx
+from parse_hwpx import finalize_method_section, khp_doc_html, parse_hwpx, parse_khp_doc_hwpx, parse_method_hwpx
 import kp_site  # 약전 검색 모듈(파일 위치: kp_site.hwpx_path). 생약시험법은 약전 일반시험법 hwpx 에서 읽는다
 from orig_pdf import ORIG_VER as ORIG_PDF_VER, cut_pdf as cut_orig_pdf
 from parse_sensory_pdf import build_sensory_entries
@@ -41,12 +42,15 @@ HERB_DIR = BASE_DIR / "생약검색"
 # 일반시험법 "35. 생약시험법"은 약전 검색 폴더의 "[별표 5] 일반시험법 (제2026-44호).hwpx" 안의 한 항목을 읽는다(test_method_path). 생약 상세 화면의 이물/중금속/
 # 잔류농약/이산화황/곰팡이독소/건조감량/회분/산불용성회분 항목이 그 항목의 해당 부분을 보여 준다.
 
-# 생약 검색 폴더에 있지만 아직 쓰지 않는 hwpx(생규집 총칙·포제법·표준품). 생약 품목으로 읽지 않게 제외한다.
-UNUSED_FILE_NAMES = (
-    "7. [별표 1] 생규집_Ⅰ. 총칙.hwpx",
-    "8. [별표 2] 생규집_Ⅱ. 포제법.hwpx",
-    "9. [별표 7] 생규집_Ⅶ. 표준품·시약·시액.hwpx",
-)
+# "생약규격집·시험항목" 탭의 생약규격집 목록(1~4번)이 보여 주는 문서. 총칙·포제법·표준품은 문서 전체를 한 편의 글로 보여 주고(load_khp_docs),
+# 생약시험법(METHOD_FILE_NAME)은 확인시험법·함량시험법의 생약 이름별 항목으로 나눠 보여 준다(load_prep_methods).
+# 이 hwpx 들은 생약 품목이 아니라 load_entries 에서 뺀다.
+KHP_DOC_FILES = {
+    "general": "7. [별표 1] 생규집_Ⅰ. 총칙.hwpx",
+    "prep": "8. [별표 2] 생규집_Ⅱ. 포제법.hwpx",
+    "standard": "9. [별표 7] 생규집_Ⅶ. 표준품·시약·시액.hwpx",
+}
+KHP_DOC_ID_START = 300000
 
 # 생약제제(엑스, 과립, 환, 산 등) 품목집. 생약 품목(ENTRIES)과 섞이지 않게 따로 불러와 "생약제제 검색" 탭에서만 쓴다.
 PREP_FILE_NAMES = (
@@ -57,7 +61,7 @@ PREP_FILE_NAMES = (
 PREP_ID_START = 100000  # 생약제제 품목 id 는 생약/관능검사해설서 id 와 겹치지 않게 큰 수부터 매긴다
 
 # 생약제제에 적용하는 확인시험법·함량시험법(생약/생약제제 이름별). 품목집이 아니라 시험법 모음이라 load_entries 에서 빼고,
-# "시험항목 검색"의 확인시험/정량법 목록과, 같은 이름의 공정서 생약 상세("확인시험 (생약제제에 적용)" 등)에 쓴다.
+# "생약규격집·시험항목" 탭의 시험항목 검색(확인시험/정량법 목록)과 3. 생약시험법 목록(확인시험법/함량시험법), 같은 이름의 공정서 생약 상세("확인시험 (생약제제에 적용)" 등)에 쓴다.
 METHOD_FILE_NAME = "6. [별표 6] 생규집_Ⅵ. 생약시험법.hwpx"
 METHOD_ID_START = 200000
 
@@ -255,12 +259,12 @@ def _resolve_purity_references(entries):
 
 
 def load_entries():
-    # 생약제제 품목집(PREP_FILE_NAMES)·확인/함량 시험법(METHOD_FILE_NAME)·아직 안 쓰는 파일(UNUSED_FILE_NAMES)은 생약 품목이 아니라 제외한다.
+    # 생약제제 품목집(PREP_FILE_NAMES)·확인/함량 시험법(METHOD_FILE_NAME)·총칙/포제법/표준품(KHP_DOC_FILES)은 생약 품목이 아니라 제외한다.
     # "[별표 N] ... (제2026-44호).hwpx" 는 대한민국약전 전체(통칙·각조·시험법) 문서로 약전 검색(/kp)에서만 쓰므로 제외한다.
     hwpx_files = sorted(
         p
         for p in HERB_DIR.glob("*.hwpx")
-        if p.name != METHOD_FILE_NAME and p.name not in PREP_FILE_NAMES and p.name not in UNUSED_FILE_NAMES and not p.name.startswith("[별표")
+        if p.name != METHOD_FILE_NAME and p.name not in PREP_FILE_NAMES and p.name not in KHP_DOC_FILES.values() and not p.name.startswith("[별표")
     )
     entries = []
     if not hwpx_files:
@@ -584,6 +588,7 @@ def load_prep_methods(start_id):
                     "definition_parts": [],
                     "sections": [section],
                     "source_tag": "KHP",
+                    "source_file": METHOD_FILE_NAME,  # '원문' 버튼: 같은 이름의 PDF
                     "part": "",
                     "_search_blob": _normalize(display),
                 }
@@ -594,6 +599,47 @@ def load_prep_methods(start_id):
     for i, e in enumerate(entries):
         e["id"] = start_id + i
     return entries, by_herb
+
+
+KHP_DOC_NAMES = {"general": "총칙", "prep": "포제법", "standard": "표준품·시약·시액"}
+
+
+def load_khp_docs(start_id):
+    """생규집 총칙·포제법·표준품·시약·시액 hwpx(KHP_DOC_FILES)를 읽어 문서마다 항목 하나로 만든다({키: 항목}).
+    항목은 생약제제 품목처럼 /api/item 으로 열리고(kind="prep"), 본문 전체가 섹션 하나다."""
+    docs = {}
+    for i, (key, fname) in enumerate(KHP_DOC_FILES.items()):
+        path = HERB_DIR / fname
+        if not path.is_file():
+            _warn_missing("생규집 " + KHP_DOC_NAMES[key], fname)
+            continue
+        try:
+            data = _cached_parse("khpdoc", path, parse_khp_doc_hwpx)
+        except Exception as exc:  # noqa: BLE001
+            print(f"[경고] {path} 파싱 실패: {exc}")
+            continue
+        name = KHP_DOC_NAMES[key]
+        ref_html = f'<div class="khp-ref">{_html_escape(data["ref"])}</div>' if data["ref"] else ""
+        docs[key] = {
+            "id": start_id + i,
+            "kind": "prep",
+            "khp_doc": key,
+            "korean_name": name,
+            "name_primary": name,
+            "name_only": name,
+            "hanja": "",
+            "english_name": "",
+            "latin_name": "",
+            "synonym_name": "",
+            "synonym_html": "",
+            "definition": "",
+            "definition_parts": [],
+            "sections": [{"label": data["title"], "html": ref_html + khp_doc_html(data["paras"]), "text": "\n".join(data["paras"])}],
+            "source_tag": "KHP",
+            "source_file": fname,  # '원문' 버튼: 같은 이름의 PDF(문서 전체)
+            "part": "",
+        }
+    return docs
 
 
 def _split_method_name(part):
@@ -695,6 +741,7 @@ for _e in PREP_ENTRIES:
     _e["_recipe_herbs"] = set()
     _recipe_herb_tokens(_e.get("sections", []), _e["_recipe_herbs"])
 PREP_METHOD_ENTRIES, PREP_METHOD_BY_HERB = load_prep_methods(METHOD_ID_START)
+KHP_DOC_ENTRIES = load_khp_docs(KHP_DOC_ID_START)  # {"general": 총칙, "prep": 포제법, "standard": 표준품·시약·시액}
 
 
 def _fix_private_use(obj):
@@ -710,7 +757,7 @@ def _fix_private_use(obj):
 
 _fix_private_use(SENSORY_ENTRIES)
 _fix_private_use(CASE_ENTRIES)
-ENTRY_BY_ID = {e["id"]: e for e in ENTRIES + SENSORY_ENTRIES + PREP_ENTRIES + PREP_METHOD_ENTRIES}
+ENTRY_BY_ID = {e["id"]: e for e in ENTRIES + SENSORY_ENTRIES + PREP_ENTRIES + PREP_METHOD_ENTRIES + list(KHP_DOC_ENTRIES.values())}
 
 
 # 국가생약정보(nifds.go.kr) 공정서 생약 상세 페이지 대응표.
@@ -953,7 +1000,7 @@ def _herb_orig_index():
             except Exception as exc:  # noqa: BLE001
                 print(f"[알림] {pdf.name} 를 열지 못했습니다: {exc}")
                 continue
-            ents = [e for e in ENTRIES + PREP_ENTRIES if e.get("source_file") == fname]
+            ents = [e for e in ENTRIES + PREP_ENTRIES + PREP_METHOD_ENTRIES + list(KHP_DOC_ENTRIES.values()) if e.get("source_file") == fname]
             by_key = dict(zip(herb_entry_keys(ents), (e["id"] for e in ents)))
             start = {by_key[key]: (page, y) for key, page, y in info["entries"] if key in by_key}
             idx[fname] = {"pdf": pdf, "top": info.get("top", 95), "start": start, "order": sorted(set(start.values()))}
@@ -1367,6 +1414,24 @@ def api_test_item_search():
                 matches.append(pe)
     matches.sort(key=lambda e: e["korean_name"])
     return jsonify([summary(e) for e in matches])
+
+
+@app.route("/api/khp_docs")
+def api_khp_docs():
+    """"생약규격집·시험항목" 탭의 생약규격집 목록: 1. 총칙, 2. 포제법, 3. 생약시험법, 4. 표준품·시약·시액.
+    총칙·포제법·표준품은 문서 전체가 항목 하나(id)이고, 생약시험법은 확인시험법·함량시험법의 생약(생약제제) 이름별 항목들(groups)이다."""
+    docs = []
+    for no, (key, label) in enumerate((("general", "총칙"), ("prep", "포제법"), ("method", "생약시험법"), ("standard", "표준품·시약·시액")), 1):
+        doc = {"key": key, "label": f"{no}. {label}"}
+        if key == "method":
+            doc["groups"] = [
+                {"label": "확인시험법", "items": [summary(e) for e in PREP_METHOD_ENTRIES if e["method_kind"] == "confirm"]},
+                {"label": "함량시험법", "items": [summary(e) for e in PREP_METHOD_ENTRIES if e["method_kind"] == "quant"]},
+            ]
+        elif key in KHP_DOC_ENTRIES:
+            doc["id"] = KHP_DOC_ENTRIES[key]["id"]
+        docs.append(doc)
+    return jsonify(docs)
 
 
 @app.route("/api/item/<int:item_id>")

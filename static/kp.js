@@ -570,7 +570,7 @@ let refSelectedId = null;  // 마지막으로 연 항목(목록을 다시 열 �
 function refTitle(it) { return `${it.no && it.kind === 'ref' ? it.no + '. ' : ''}${it.ko}`; }
 const refIsGroupHead = (it) => it.no && /^\d+$/.test(it.no) && it.group && it.group.startsWith(it.no + '.');
 function refStateKey() { return refParentKey; }
-// 하위 항목 카드는 목록이 길면 화면 아래끝(창 아래 24px 위)까지 늘어난다(생약 검색의 시험항목 검색 결과 카드와 같다). 그 안에서 스크롤된다.
+// 하위 항목 카드는 목록이 길면 화면 아래끝(창 아래 24px 위)까지 늘어난다(생약 검색의 총칙·포제법·생약시험법·표준품등 탭 결과 카드와 같다). 그 안에서 스크롤된다.
 function fitRefResultsHeight() {
   const g = refResultsBox.querySelector('.result-group');
   if (!g || refResultsBox.style.display === 'none') return;

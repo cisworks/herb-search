@@ -3257,6 +3257,151 @@ def parse_method_hwpx(path):
     return out
 
 
+# ---- 생규집 총칙·포제법·표준품․시약․시액 (생약 검색의 '총칙·포제법·생약시험법·표준품등' 탭) -----------------
+# 이 문서들은 품목 목록이 아니라 처음부터 끝까지 한 편의 글이라, 문단 하나하나를 그대로 이어서 보여 준다.
+def parse_khp_doc_hwpx(path):
+    """생규집 "총칙", "포제법", "표준품․시약․시액" hwpx 를 {"title": 문서 제목, "ref": "(제2조제N호 관련)", "paras": [문단 글(서식 표시 포함)...]}
+    로 읽는다. 문서 맨 앞의 "[별표 N]" 쪽 제목 부분은 빼고, 제목이 본문 앞에 한 번 더 나오는 자리 다음부터를 본문으로 본다."""
+    path = Path(path)
+    with zipfile.ZipFile(path, "r") as zf:
+        section_files = sorted(n for n in zf.namelist() if re.match(r"Contents/section\d+\.xml$", n))
+        section_bytes = [zf.read(n) for n in section_files]
+        header_style_ids, subheader_style_ids = set(), set()
+        italic_ids, bold_ids, sub_ids = set(), set(), set()
+        if "Contents/header.xml" in zf.namelist():
+            hx = zf.read("Contents/header.xml")
+            header_style_ids = _detect_named_char_style_ids(hx, "항목명")
+            subheader_style_ids = _detect_named_char_style_ids(hx, "소항목명")
+            italic_ids = _detect_italic_charpr_ids(hx)
+            bold_ids = _detect_bold_charpr_ids(hx)
+            sub_ids = _detect_subscript_charpr_ids(hx)
+    paras = []
+    for xml_bytes in section_bytes:
+        root = _clean_section_xml(ET.fromstring(xml_bytes))
+        for p in root.findall("hp:p", NS):
+            segments, _ = _paragraph_segments(p, header_style_ids, subheader_style_ids, bold_ids, sub_ids, italic_ids, prep=True)
+            # 가운뎃점으로 쓴 "․"(U+2024 한 점 리더)·"‧"(U+2027)는 글꼴에 따라 마침표처럼 보이므로 가운뎃점(·)으로 바꾼다
+            paras.append("".join(t for _, t in segments).rstrip().replace("․", "·").replace("‧", "·"))
+    # 맨 앞: "[별표 N]", 빈 문단들, 제목, "(제2조제N호 관련)", (빈 문단), 제목, 본문...
+    first = next((i for i, t in enumerate(paras) if t.strip() and not re.match(r"^\[별표\s*\d+\]$", t.strip())), 0)
+    title = paras[first].strip() if paras else ""
+    ref = ""
+    body_start = first + 1
+    again = next((i for i in range(first + 1, len(paras)) if paras[i].strip() == title), None)
+    for i in range(first + 1, (again if again is not None else first + 3)):
+        if i < len(paras) and re.match(r"^\(제\d+조.*관련\)$", paras[i].strip()):
+            ref = paras[i].strip()
+    if again is not None:
+        body_start = again + 1
+    return {"title": re.sub(r"\s+", " ", title), "ref": ref, "paras": paras[body_start:]}
+
+
+# 아래첨자 서식이 쉼표·공백까지 덮은 자리("Rb<sub>2,  </sub>진세노시드")는 그 뒤 글자가 아래로 내려가 보이지 않게 쉼표·공백을 밖으로 뺀다
+_KHP_SUB_PUNCT_RE = re.compile(r"<sub>([^<]*?)([,\s]+)</sub>")
+_KHP_MARKER_RE = re.compile(r"^(\d{1,2}\.|\d{1,2}\)|\(\d{1,2}\)|[가-힣]\))\s+(\S.*)$", re.S)  # "1." "1)" "(1)" "가)" + 글
+_KHP_HEAD_RE = re.compile(r"^([^<>]{1,30}?)(\s?[:;])\s+(\S.*)$", re.S)  # 머리글(앞 30자 안) ":" 설명
+_KHP_TERM_RE = re.compile(r"^([^<>]{1,20}?)\s{2,}(\S.*)$", re.S)  # ":" 없이 공백 둘 이상으로 갈라 쓴 "주증(酒蒸)  한약재에 ~"
+
+
+_KHP_BULLETS = "\u2024\u00b7\u2022\u2027\u30fb\uff65\u318d"  # 목록 점(․ · • ‧ ・ ･ ㆍ): 앞 문단에 딸린 줄 머리의 점
+
+
+def _khp_split_head(body, indented):
+    """문단 글(HTML)을 (머리글, 설명)으로 나눈다. 머리글은 "1. 정선(淨選) :" 처럼 ":" 까지, ":" 가 없으면 "3." 같은 번호까지다.
+    들여써서 시작한 문단은 ":" 대신 공백 둘 이상으로 머리글을 갈라 쓴 것("주증(酒蒸)  한약재에 ~")도 머리글로 본다. 나눌 수 없으면 (None, body)."""
+    def balanced(h):  # "5) 증(蒸)" 처럼 번호의 ")" 는 빼고 괄호가 짝이 맞는지
+        h = re.sub(r"^(?:\d{1,2}\)|\(\d{1,2}\)|[가-힣]\))", "", h)
+        return h.count("(") == h.count(")")
+    m = _KHP_HEAD_RE.match(body)
+    if m and balanced(m.group(1)):  # 머리글의 괄호가 닫히지 않으면("문화(文火 : ~") 설명 속 ":" 이다
+        return m.group(1) + m.group(2), m.group(3)
+    m = _KHP_MARKER_RE.match(body)
+    if m:
+        return m.group(1), m.group(2)
+    if indented and body[:1] not in _KHP_BULLETS:
+        m = _KHP_TERM_RE.match(body)
+        if m and balanced(m.group(1)):
+            return m.group(1), m.group(2)
+    return None, body
+
+
+_KHP_INDENT_STEP = 1.5  # 번호 기호 한 단계마다 안쪽으로 들이는 폭(em)
+_KHP_CHILD_EXTRA = 1.0  # 번호 문단 밑의 머리글 줄("초황(炒黃) :")을 번호 뒤 이름 글자보다 더 들이는 폭(em)
+
+
+def _khp_block(cls, head, rest, children=(), pad=0.0):
+    inner = rest + "".join(children)
+    style = f' style="padding-left:{pad:.1f}em"' if pad else ""
+    if head:
+        return f'<div class="{cls} khp-split"{style}><span class="khp-head">{head}</span><div class="khp-body">{inner}</div></div>'
+    return f'<div class="{cls}"{style}>{inner}</div>'
+
+
+def _khp_marker_kind(marker):
+    """번호 기호의 종류(작을수록 큰 단계): "1." 0, "1)" 1, "(1)" 2, "가)" 3."""
+    if marker.endswith("."):
+        return 0
+    if marker.startswith("("):
+        return 2
+    return 1 if marker[:1].isdigit() else 3
+
+
+def khp_doc_html(paras):
+    """parse_khp_doc_hwpx 의 문단들을 화면용 HTML 로 만든다. 문단마다 <div> 하나이고, 앞에 빈 문단이 있었으면 위쪽을 띄운다.
+    계층은 단계별로 들여쓴다: "1." > "1)" > "(1)" > 그 밑의 "초황(炒黃) :" 같은 머리글 줄(번호 없이 번호 문단 바로 뒤에 이어지는 줄).
+    번호 기호는 앞에 나온 더 큰 기호 밑에 들어간다("3." 다음의 "1)", 그 다음의 "(1)"). 번호 문단 밑의 머리글 줄은 그 번호 문단의
+    번호 뒤 이름("청초")보다 더 안쪽에서 시작한다(번호 폭 + 1em 만큼 더 들임).
+    머리글 뒤에 설명이 이어지는 문단은 머리글과 설명을 두 칸으로 나눠, 설명이 여러 줄이면 다음 줄이 같은 줄의 설명 글자가 시작한 자리에
+    맞춰지게 한다. 머리글은 "1. 정선(淨選) :", "(1) 청초(淸炒) :" 처럼 ":" 까지이고, ":" 가 없으면 "3." "1)" 같은 번호까지다.
+    머리글 없이 번호 문단 바로 뒤에 이어지는 줄("․절단생약은 ~", "미터 m ~")은 앞 문단의 설명 칸 안에 넣어, 첫 글자가 그 문단의 설명 글자와
+    같은 자리에서 시작하게 한다."""
+    out = []
+    gap = False
+    stack = []  # 지금까지 나온 번호 기호 종류의 계층
+    num_end = 0.0  # 바로 앞 번호 문단의 번호 뒤 이름이 시작하는 자리(em): 그 밑의 머리글 줄이 이보다 더 들어간다
+    cur = None  # 지금 모으는 문단(번호 문단이나 머리글 줄): {"gap", "head", "rest", "children", "pad"} — 빈 문단이 나오면 닫는다
+    def close():
+        nonlocal cur
+        if cur is not None:
+            out.append(_khp_block("khp-p" + (" khp-gap" if cur["gap"] and out else "") + (" khp-sub" if cur.get("sub") else ""), cur["head"], cur["rest"], cur["children"], cur["pad"]))
+            cur = None
+    for raw in paras:
+        if not raw.strip():
+            close()
+            gap = True
+            continue
+        body = _render_rich_html(raw.strip())
+        body = _KHP_SUB_PUNCT_RE.sub(lambda mm: f"<sub>{mm.group(1)}</sub>{mm.group(2)}" if mm.group(1) else mm.group(2), body)
+        mk = _KHP_MARKER_RE.match(body)
+        head, rest = _khp_split_head(body, raw[:1] in " \u3000\t")
+        if mk and head == mk.group(1):
+            # "1) 표준품", "2) 시약·시액" 처럼 번호 뒤가 짧은 이름 하나뿐인 문단은 소제목이라 번호 뒤 글도 머리글처럼 강조한다
+            plain = re.sub(r"<[^>]+>", "", rest).strip()
+            if len(plain) <= 20 and not plain.endswith((".", "다")):
+                rest = f'<span class="khp-title">{rest}</span>'
+        if mk:
+            kind = _khp_marker_kind(mk.group(1))
+            while stack and stack[-1] >= kind:
+                stack.pop()
+            pad = len(stack) * _KHP_INDENT_STEP
+            stack.append(kind)
+            num_end = pad + len(mk.group(1)) * 0.6 + 0.4  # 번호 글자 폭(em) 어림값
+            close()
+            cur = {"gap": gap, "head": head, "rest": rest, "children": [], "pad": pad}
+        elif head and cur is not None:
+            # 번호 없이 머리글이 있는 줄: 바로 앞 번호 문단(또는 앞 머리글 줄)과 같은 단계 밑으로 한 단계 들어간다
+            close()
+            cur = {"gap": False, "head": head, "rest": rest, "children": [], "pad": num_end + _KHP_CHILD_EXTRA, "sub": True}  # sub: 번호 없는 하위 머리글 줄(굵게 하지 않는다)
+        elif cur is not None:
+            cur["children"].append(_khp_block("khp-c", None, rest))
+        else:
+            close()
+            out.append(_khp_block("khp-p" + (" khp-gap" if gap and out else ""), head, rest))
+        gap = False
+    close()
+    return "".join(out)
+
+
 _METHOD_START_RE = re.compile(r"^(?P<mk>\(\d+\)|\([가-힣]\))?\s*(?P<head>제\s*\d+(?:-\d+)?\s*법)(?P<after>.*)$")
 
 
