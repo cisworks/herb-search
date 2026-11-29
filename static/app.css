@@ -1335,6 +1335,11 @@
 .ref-pop-rich .rp:last-child { margin-bottom: 0; }
 .ref-pop-rich sub, .ref-pop-rich sup { line-height: 0; }
 .ref-pop-rich .kp-eq { display: inline-block; vertical-align: middle; text-indent: 0; }
+.ref-pop-rich table.kp-aligntbl { border-collapse: collapse; margin: 2px 0 4px; }
+.ref-pop-rich .kp-aligntbl td { padding: 0 1.2em 0.1em 0; vertical-align: baseline; line-height: 1.6; white-space: nowrap; }
+.ref-pop-rich .kp-aligntbl td:last-child { padding-right: 0; }
+.ref-pop-rich .kp-aligntbl td.ni { text-align: right; padding-right: 0; }
+.ref-pop-rich .kp-aligntbl td.nf { text-align: left; padding-right: 0.5em; }
 .ref-pop-foot { margin: 12px -16px 0; border-top: 1px solid var(--border); }
 .ref-pop-open { display: block; width: 100%; padding: 11px 0; font-family: inherit; font-size: 0.9rem; font-weight: 600; color: var(--main-dark); background: none; border: none; border-radius: 0 0 12px 12px; cursor: pointer; }
 .ref-pop-open:hover { background: var(--pop-tint, #eef4ec); }

@@ -482,7 +482,8 @@ def _link_words(html_text, words):
 # 92-2 시약·시액, 92-4 표준액 항목은 "이름(굵게) + 설명" 문단이 줄줄이 이어진 한 덩어리다. 이름 문단(내어쓰기 1em, 굵은 이름)마다 한 시약으로 보고
 # 이름·설명을 따로 들고 있다가, (1) 본문 속 시약 이름에 마우스를 올리면 그 시약 설명을 팝업으로(/api/reagent/<번호>), (2) 시약 항목에서 그 자리로 바로 가게 한다.
 _RG_ENTRIES = {"92-2", "92-4"}
-_RG_START = re.compile(r'<p class="kp-p[^"]*"[^>]*text-indent:-1\.00em"[^>]*><b>(.*?)</b>', re.S)
+# 한 시약의 시작 문단: 위 여백(margin-top 0.9em)이 있고 굵은 이름으로 시작하는 문단(대부분 첫 줄 내어쓰기가 있지만 없는 것도 있다). 설명이 이어지는 문단(융점 ..., 조작조건 ...)은 위 여백이 없다
+_RG_START = re.compile(r'<p class="kp-p[^"]*"[^>]*margin-top:0\.9em[^>]*><b>((?:(?!</p>).)*?)</b>', re.S)
 # 본문에서 링크를 걸 이름: 이런 말로 끝나는 시약(용액류)만. "에탄올(95)", "염산" 같은 순수 시약 이름은 본문에 너무 자주 나와 걸지 않는다
 _RG_SUFFIXES = ("시액", "시약", "표준액", "표준원액", "완충액", "용액", "지시약")
 # 이름 뒤 ", 분무용" 처럼 붙은 말을 본문에서 쓰는 순서("분무용황산시액", "묽은염산시액", "0.1 mol/L 염산시액", "pH 7.0 인산염완충액")로 바꾼 이름도 건다
@@ -503,11 +504,14 @@ def _rg_key(name):
 
 def _rg_popup_html(body):
     """한 시약의 설명(이름 뒤 부분)을 팝업에 넣을 짧은 HTML 로: 표·그림은 빼고, 문단은 div 로."""
-    body = re.sub(r"<table.*?</table>|<div class=\"kp-tblwrap\">.*?</div>|<img[^>]*>", "", body, flags=re.S)
+    # 복잡한 표(kp-tbl)와 그림은 빼고, 성분 분량을 줄 맞춰 적은 간단한 표(kp-aligntbl)는 둔다
+    body = re.sub(r"<div class=\"kp-tblwrap\">.*?</div>|<table(?![^>]*kp-aligntbl).*?</table>|<img[^>]*>", "", body, flags=re.S)
     body = re.sub(r"<p[^>]*>", '<div class="rp">', body)
     body = body.replace("</p>", "</div>")
+    body = re.sub(r'<div class="rp">(?:\s|&nbsp;)*</div>', "", body)
     body = re.sub(r"^(?:\s|&nbsp;)+", "", body)
-    return '<div class="rp">' + body if not body.startswith('<div class="rp">') else body
+    body = '<div class="rp">' + body if not body.startswith('<div class="rp">') else body
+    return re.sub(r'<div class="rp">(?:\s|&nbsp;)*</div>', "", body)
 
 
 class _Reagents:
