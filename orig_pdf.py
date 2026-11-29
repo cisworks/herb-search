@@ -6,7 +6,7 @@
 """
 import re
 
-ORIG_VER = 10  # 자르는 방식을 바꾸면 올린다(저장해 둔 옛 PDF 와 브라우저가 기억한 옛 PDF 를 쓰지 않는다)
+ORIG_VER = 9  # 자르는 방식을 바꾸면 올린다(저장해 둔 옛 PDF 와 브라우저가 기억한 옛 PDF 를 쓰지 않는다)
 ORIG_PAD = 2  # 내용 덩어리 위아래에 더 붙이는 여백(pt)
 ORIG_MARGIN = 50  # 새로 만든 쪽의 위 여백(pt). 내용은 쪽 맨 위(이 여백)에서부터 채운다
 ORIG_MARGIN_BOTTOM = 30  # 새로 만든 쪽의 아래 여백(pt)
@@ -64,24 +64,6 @@ def safe_cut(items, min_y, limit_y):
     return best
 
 
-def table_boxes(page, lo, hi):
-    """한 쪽에서 세로 범위 [lo, hi] 와 겹치는 표(선으로 그려진 표)의 (왼쪽, 위, 오른쪽, 아래) 목록(위 순서). 쪽 폭 가까이 되는 표와 서로 겹치는 표는 뺀다."""
-    w = page.rect.width
-    out = []
-    try:
-        found = page.find_tables().tables
-    except Exception:  # noqa: BLE001  표를 못 찾으면 가운데로 옮기지 않는다
-        return out
-    for t in sorted(found, key=lambda t: t.bbox[1]):
-        x0, y0, x1, y1 = t.bbox
-        if y1 <= lo or y0 >= hi or x1 - x0 > w - 100 or x1 - x0 < 20:
-            continue
-        if out and y0 < out[-1][3]:
-            continue
-        out.append((x0, y0, x1, y1))
-    return out
-
-
 def svg_clip_to_viewbox(svg_bytes):
     """SVG 안의 그림 요소 중 viewBox 밖으로 나간 것은 브라우저에서는 가려지지만 PDF 로 바꾸면 그대로 그려지므로, viewBox 로 잘라 둔다."""
     text = svg_bytes.decode("utf-8")
@@ -95,8 +77,8 @@ def svg_clip_to_viewbox(svg_bytes):
     return (text[: tag_end + 1] + clip + text[tag_end + 1 : close] + "</g>" + text[close:]).encode("utf-8")
 
 
-def cut_pdf(pdf_path, start, end, title, fixes=None, top_y=ORIG_TOP, center_tables=False):
-    """원본 PDF 에서 start~end(끝 위치 앞까지) 부분만 이어 붙인 새 PDF 바이트를 만든다. center_tables 가 참이면 쪽 폭보다 좁은 표는 쪽 가운데로 옮겨 놓는다.
+def cut_pdf(pdf_path, start, end, title, fixes=None, top_y=ORIG_TOP):
+    """원본 PDF 에서 start~end(끝 위치 앞까지) 부분만 이어 붙인 새 PDF 바이트를 만든다.
     앞뒤 항목은 지우고, 쪽 위아래의 빈 곳도 뺀 내용 덩어리를 첫 쪽 맨 위에서부터 차례로 채운다. 원본에서 몇 쪽에 걸쳐 있어도 한 쪽에 들어가는 분량이면
     한 쪽으로 보이고, 넘치면 다음 쪽으로 이어진다(글 줄·그림·표를 가로지르지 않는 자리에서 나눈다). 글자·그림은 벡터 그대로다."""
     import pymupdf
@@ -128,13 +110,12 @@ def cut_pdf(pdf_path, start, end, title, fixes=None, top_y=ORIG_TOP, center_tabl
                     if fixes[k]:
                         redraw.setdefault(pg, []).append((k, r))
         # 1) 범위 밖(앞뒤 항목)을 지우고, 쪽마다 남은 내용의 세로 범위(덩어리)를 잡는다
-        strips = []  # (원본 쪽, 위, 아래, 그 쪽의 줄·그림·선 목록, 가로로 옮길 거리, 이 덩어리 뒤에 간격을 둘지)
+        strips = []  # (원본 쪽, 위, 아래, 그 쪽의 줄·그림·선 목록)
         for pg in range(p0, p1 + 1):
             page = src[pg]
             w, h = page.rect.width, page.rect.height
             lo = max(y0 - 1.5, 0) if pg == p0 else 0  # 이 높이 위는 앞 항목 것
             hi = y1 - 1.5 if (pg == p1 and y1 is not None) else h  # 이 높이 아래는 다음 항목 것
-            tables = table_boxes(page, lo, hi) if center_tables else []  # 지우기 전에 찾는다
             if lo > 0:
                 page.add_redact_annot(pymupdf.Rect(0, 0, w, lo), fill=(1, 1, 1))
             if hi < h:
@@ -154,21 +135,7 @@ def cut_pdf(pdf_path, start, end, title, fixes=None, top_y=ORIG_TOP, center_tabl
             top = max(min(a for a, _ in items) - ORIG_PAD, lo)
             bottom = min(max(b for _, b in items) + ORIG_PAD, hi)
             if bottom - top > 1:
-                # 표는 따로 덩어리로 나눠 쪽 가운데로 옮긴다(표 위아래 글은 그대로)
-                segs = []  # (위, 아래, 옮길 거리)
-                cur_top = top
-                for tx0, ty0, tx1, ty1 in tables:
-                    a, b = max(ty0 - 1, cur_top), min(ty1 + 1, bottom)
-                    if b - a < 2:
-                        continue
-                    if a - cur_top > 1:
-                        segs.append((cur_top, a, 0))
-                    segs.append((a, b, w / 2 - (tx0 + tx1) / 2))
-                    cur_top = b
-                if bottom - cur_top > 0.5:
-                    segs.append((cur_top, bottom, 0))
-                for k, (a, b, dx) in enumerate(segs or [(top, bottom, 0)]):
-                    strips.append((pg, a, b, items, dx, k == len(segs) - 1 or not segs))
+                strips.append((pg, top, bottom, items))
         # 2) 쪽 크기는 원본과 같고, 위아래 여백만 두고 덩어리들을 차례로 채운다
         w, h = src[p0].rect.width, src[p0].rect.height
         limit = h - ORIG_MARGIN_BOTTOM
@@ -176,7 +143,7 @@ def cut_pdf(pdf_path, start, end, title, fixes=None, top_y=ORIG_TOP, center_tabl
         try:
             cur_page = out.new_page(width=w, height=h)
             y = ORIG_MARGIN
-            for pg, top, bottom, items, dx, gap_after in strips:
+            for pg, top, bottom, items in strips:
                 cur = top
                 guard = 0
                 while bottom - cur > 0.5 and guard < 200:
@@ -192,14 +159,13 @@ def cut_pdf(pdf_path, start, end, title, fixes=None, top_y=ORIG_TOP, center_tabl
                                 y = ORIG_MARGIN
                                 continue
                             end_y = cur + room  # 한 쪽보다 큰 그림·표는 어쩔 수 없이 그 자리에서 나눈다
-                    cur_page.show_pdf_page(pymupdf.Rect(dx, y, w + dx, y + (end_y - cur)), src, pg, clip=pymupdf.Rect(0, cur, w, end_y))
+                    cur_page.show_pdf_page(pymupdf.Rect(0, y, w, y + (end_y - cur)), src, pg, clip=pymupdf.Rect(0, cur, w, end_y))
                     y += end_y - cur
                     cur = end_y
                     if bottom - cur > 0.5:  # 남았으면 다음 쪽으로
                         cur_page = out.new_page(width=w, height=h)
                         y = ORIG_MARGIN
-                if gap_after:
-                    y += ORIG_GAP
+                y += ORIG_GAP
                 if y > limit - 30:
                     cur_page = out.new_page(width=w, height=h)
                     y = ORIG_MARGIN

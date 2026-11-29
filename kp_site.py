@@ -669,7 +669,7 @@ def api_orig(entry_id):
         except OSError:
             pass
     title = f"{(e['no'] + '. ') if e.get('no') and e['kind'] == 'ref' else ''}{e['ko']} (대한민국약전 원문)"
-    data = _cut_orig_pdf(info["pdf"], start, end, title, fixes, center_tables=True)  # 표는 쪽 가운데로
+    data = _cut_orig_pdf(info["pdf"], start, end, title, fixes)
     try:  # 저장 실패(읽기 전용 폴더 등)는 캐시 없이 계속한다
         ORIG_CACHE_DIR.mkdir(parents=True, exist_ok=True)
         tmp = ORIG_CACHE_DIR / f"{key}.{os.getpid()}.{threading.get_ident()}.tmp"
