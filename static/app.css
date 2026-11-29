@@ -1169,8 +1169,9 @@
       padding-right: 2px;
       font-size: min(1.05rem, calc(((100vw - 28px) / 3 - 8px) / 5.9));
     }
-    /* '총칙·포제법·생약시험법·표준품등'은 한 칸에 안 들어가 둘째 줄에 폭 전체로 둔다(첫 줄: 생약 검색 / 생약제제 검색) */
-    .tab-bar #testTabBtn { order: 3; flex: 1 0 100%; padding-left: 2px; padding-right: 2px; }
+    /* '생약규격집·시험항목 검색'은 길어서 '생약규격집·' 다음에서 줄을 바꾸고(두 줄), 다른 탭과 같은 폭의 칸 하나를 쓴다 */
+    .tab-bar #testTabBtn { flex: 1 1 0; padding-left: 2px; padding-right: 2px; }
+    .tab-bar #testTabBtn .tab-line { display: block; }
 
     /* 5) 관능검사해설서 PDF: 브라우저 내장 PDF 뷰어가 약한 모바일을 위해 새 창으로 여는 링크를 위에 둔다 */
     .detail.sensory-mode.show { display: flex; flex-direction: column; }
