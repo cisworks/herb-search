@@ -20,7 +20,7 @@
 .kp-site .result-item.selected { background: #edf3fb; }
 /* 의약품등 검색칸 전체 목록에서 고른 품목(분류별이든 아니든): 바탕색 #edf3fb(사용자가 지정한 색) + 왼쪽 테마색 띠 + 굵은 이름 */
 .kp-site #drugDropdown .result-item.picked, .kp-site #refDropdown .result-item.picked { background: #edf3fb; box-shadow: inset 3px 0 0 var(--main); }
-.kp-site #drugDropdown .result-item.picked .rname, .kp-site #refDropdown .result-item.picked .rname { font-weight: 700; color: var(--main-dark); }
+.kp-site #drugDropdown .result-item.picked .rname, .kp-site #refDropdown .result-item.picked .rname { font-weight: 400; color: var(--main-dark); }
 .kp-site .definition { background: #edf3fb; }
 .kp-site .case-category-label { background: #f7f9fc; }
 .kp-site .detail-width-tip { border-color: #6f7c8c; }
@@ -83,6 +83,11 @@
 /* 탭 이름 길이에 맞춰 폭을 나눠 쓴다("통칙·제제·시험법·정보"가 가장 길다) */
 .kp-site .tab-bar { align-items: stretch; }
 .kp-site .tab-btn { flex: 1 0 auto; line-height: 1.3; padding-left: 8px; padding-right: 8px; }  /* PC: 글자 길이만큼(한 줄) 폭을 잡고, 남는 폭은 나눠 가진다. 왼쪽 패널은 탭 폭에 맞게 넓어진다 */
+@media (min-width: 861px) {
+  /* 왼쪽 패널을 좁혀도 탭 칸은 제목 글자 폭보다 줄어들지 않는다. 단 '통칙·제제·시험법·정보'는 필요할 때만 '통칙·제제·' 다음에서 두 줄로 줄바꿈된다 */
+  .kp-site .tab-btn { flex: 1 1 auto; }
+  .kp-site #refTabBtn { white-space: normal; }
+}
 @media (max-width: 860px) {
   .kp-site .tab-btn { flex: 1 1 0; white-space: normal; padding: 6px 2px; }  /* 모바일: 좁으면 줄바꿈 */
   .kp-site .tab-bar .tab-btn { font-size: min(0.95rem, calc(((100vw - 28px) / 3.75 - 8px) / 5.2)); }

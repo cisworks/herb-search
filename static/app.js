@@ -54,19 +54,79 @@ function computeInitialLeftWidth(leftPanel) {
   syncLeftWidthVar();
 
   let dragging = false;
+  let moved = false;
   let startX = 0;
   let startWidth = 0;
+  let lastEv = null;
+  // 분할선을 누르면 "100%"(처음 너비 대비 지금 너비), 끄는 동안은 "90%"·"120%"처럼 바뀌는 수치 풍선을 마우스 옆에 보인다
+  const widthTip = createPanelWidthTip();
+  const pctOf = (w) => Math.round((w / baseLeftWidth) * 100);
 
+  // 왼쪽으로 줄일 수 있는 한계: 처음 너비의 50%, 그리고 탭 칸들이 제목 글자 폭보다 좁아지지 않는 폭(둘 중 큰 쪽).
+  // 탭 폭의 한계는 패널을 아주 좁게 만들어 놓고 탭 줄이 차지하는 폭을 재서 구한다(같은 작업 안에서 되돌리므로 화면이 깜빡이지 않는다).
+  let minWidth = baseLeftWidth / 2;
+  function measureMinWidth() {
+    const tabBar = leftPanel.querySelector('.tab-bar');
+    let tabMin = 0;
+    if (tabBar) {
+      // 검색 결과 등으로 패널이 스크롤될 때(.has-scroll)는 css 가 폭을 인라인 width 가 아니라 --lp-w 로 정하므로, 그것도 같이 좁혔다 되돌린다
+      const saved = leftPanel.style.width;
+      const savedVar = leftPanel.style.getPropertyValue('--lp-w');
+      leftPanel.style.width = '1px';
+      leftPanel.style.setProperty('--lp-w', '1px');
+      tabMin = Math.ceil(tabBar.scrollWidth);
+      leftPanel.style.width = saved;
+      if (savedVar) leftPanel.style.setProperty('--lp-w', savedVar); else leftPanel.style.removeProperty('--lp-w');
+    }
+    minWidth = Math.min(baseLeftWidth, Math.max(baseLeftWidth / 2, tabMin));
+  }
   function clampWidth(w) {
-    const min = baseLeftWidth / 2;
+    const min = minWidth;
     const max = Math.max(min, wrapEl.clientWidth * 0.6);
     return Math.min(max, Math.max(min, w));
   }
 
+  // 왼쪽 패널 너비가 바뀌면 줄바꿈 때문에 오른쪽 배경/목록창의 세로
+  // 위치도 바뀔 수 있어, 기존 창 크기 변경 때 쓰던 높이 재계산 함수들을
+  // 그대로 다시 불러 맞춘다.
+  function afterWidthChange() {
+    fitDetailPlaceholderHeight();
+    fitComboDropdownHeight();
+    fitTestItemDropdownHeight();
+    fitTestResultsHeight();
+    positionDetailResizer();
+  }
+
+  // 설명창이 오른쪽 화면 가득(최대 폭)일 때는 분할선을 끌어 오른쪽 화면 폭이 바뀌면 설명창 폭도 그에 맞춰 따라 바뀐다.
+  // (끌어서 정한 설명창 폭은 px 로 고정돼 있어서, 그대로 두면 오른쪽 화면이 좁아질 때 넘치고 넓어질 때 비기 때문.)
+  const detailWrapEl = document.getElementById('detailWrap');
+  function detailIsMax() {
+    if (!detailWrapEl || !detailBox.classList.contains('show')) return false;
+    // 정해 둔 폭(인라인 px)이 오른쪽 화면 폭과 같을 때만 "최대". 실제로 보이는 폭이 아니라 정해 둔 폭으로 따진다:
+    // 오른쪽 화면이 좁아져 설명창이 줄어든 상태(정해 둔 폭 > 보이는 폭)는 최대가 아니므로, 분할선을 되돌리거나 더블클릭하면 정해 둔 폭을 회복한다.
+    const set = /px$/.test(detailBox.style.width) ? parseFloat(detailBox.style.width) : NaN;
+    return Math.abs(set - detailWrapEl.getBoundingClientRect().width) <= 1;
+  }
+  function followDetailMax() {  // 끄는 동안: 오른쪽 화면 폭 그대로(100%)
+    detailBox.style.width = '100%';
+    positionDetailResizer();
+  }
+  function settleDetailMax() {  // 끝난 뒤: 다른 기능이 읽는 px 값으로 확정
+    detailBox.style.width = detailWrapEl.getBoundingClientRect().width + 'px';
+    positionDetailResizer();
+  }
+  let followMax = false;
+
   function onMouseMove(e) {
     if (!dragging) return;
-    leftPanel.style.width = clampWidth(startWidth + (e.clientX - startX)) + 'px';
+    moved = true;
+    lastEv = e;
+    const w = clampWidth(startWidth + (e.clientX - startX));
+    leftPanel.style.width = w + 'px';
     syncLeftWidthVar();
+    if (followMax) followDetailMax();
+    else positionDetailResizer();  // 설명창 폭이 오른쪽 화면에 맞춰 줄거나 되돌아오면 모서리 끌개 위치도 따라간다
+    widthTip.show(pctOf(w), e);
   }
 
   function onMouseUp() {
@@ -75,23 +135,35 @@ function computeInitialLeftWidth(leftPanel) {
     panelResizer.classList.remove('dragging');
     document.body.style.userSelect = '';
     document.body.style.cursor = '';
-    // 왼쪽 패널 너비가 바뀌면 줄바꿈 때문에 오른쪽 배경/목록창의 세로
-    // 위치도 바뀔 수 있어, 기존 창 크기 변경 때 쓰던 높이 재계산 함수들을
-    // 그대로 다시 불러 맞춘다.
-    fitDetailPlaceholderHeight();
-    fitComboDropdownHeight();
-    fitTestItemDropdownHeight();
-    fitTestResultsHeight();
-    positionDetailResizer();
+    if (moved) widthTip.hide();
+    else if (lastEv) widthTip.flash(pctOf(startWidth), lastEv);  // 끌지 않고 눌렀다 놓기만 하면 잠깐 더 보여 준다
+    afterWidthChange();
+    if (followMax) { settleDetailMax(); followMax = false; }
   }
+
+  // 분할선 더블 클릭: 끌어서 바꾼 너비를 처음 크기(100%)로 되돌린다
+  panelResizer.addEventListener('dblclick', (e) => {
+    const wasMax = detailIsMax();
+    leftPanel.style.width = baseLeftWidth + 'px';
+    syncLeftWidthVar();
+    if (wasMax) { followDetailMax(); settleDetailMax(); }
+    afterWidthChange();
+    widthTip.flash(100, e);
+    e.preventDefault();
+  });
 
   panelResizer.addEventListener('mousedown', (e) => {
     dragging = true;
+    moved = false;
+    lastEv = e;
     startX = e.clientX;
     startWidth = parseFloat(leftPanel.style.width) || leftPanel.getBoundingClientRect().width;  // 패널 상자는 스크롤 막대 자리(app.css)만큼 넓어서 getBoundingClientRect 대신 정한 너비를 쓴다
+    measureMinWidth();
+    followMax = detailIsMax();
     panelResizer.classList.add('dragging');
     document.body.style.userSelect = 'none';
     document.body.style.cursor = 'col-resize';
+    widthTip.show(pctOf(startWidth), e);
     e.preventDefault();
   });
   document.addEventListener('mousemove', onMouseMove);
@@ -307,7 +379,7 @@ function positionDetailResizer() {
       // max-width(900px)를 풀기 전에 지금 폭을 먼저 고정한다. 그러지 않으면 최대 폭에 걸려 있던 설명창이 오른쪽
       // 화면 전체 폭으로 순간 넓어졌다가 첫 마우스 이동에서 되돌아와 화면이 깜빡인다.
       detailBox.style.width = rect.width + 'px';
-      detailBox.style.maxWidth = 'none';
+      detailBox.style.maxWidth = '100%';  // 'none' 이 아니라 100%: 분할선을 오른쪽으로 끌어 오른쪽 화면이 설명창보다 좁아지면, 오른쪽 끝은 그대로 두고 왼쪽 끝이 밀려와 설명창이 줄어든다(다시 넓어지면 원래 폭으로 돌아온다)
       detailBox.style.marginLeft = 'auto';
       detailBox.style.marginRight = 'auto';
       // 100% = 기본 너비: CSS 의 max-width(900px) 와 오른쪽 화면 폭 중 작은 쪽(손으로 조절하기 전 설명창 너비)
@@ -340,7 +412,7 @@ function positionDetailResizer() {
       detailBox.style.marginRight = '';
     } else {
       detailBox.style.width = wrapW + 'px';
-      detailBox.style.maxWidth = 'none';
+      detailBox.style.maxWidth = '100%';
       detailBox.style.marginLeft = 'auto';
       detailBox.style.marginRight = 'auto';
     }

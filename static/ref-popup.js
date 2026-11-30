@@ -25,6 +25,28 @@ async function reagentPopupInfo(rid) {
   return r && { cat: r.cat ? `${r.cat} > ${r.label}` : r.label, title: r.name, html: r.html };
 }
 
+// 좌우 패널 분할선(#panelResizer)을 누르거나 끌 때 마우스 옆에 뜨는 "NNN%" 작은 풍선(생약 검색·약전 검색 공용).
+// 100% = 처음 정해진 왼쪽 패널 너비. show(pct, ev): 계속 보임(끄는 동안), hide(): 숨김, flash(pct, ev): 잠깐(0.8초) 보였다가 사라짐(누르기만 했을 때·더블 클릭으로 되돌렸을 때).
+// 모양은 설명창 너비 풍선(.detail-width-tip)과 같다.
+function createPanelWidthTip() {
+  const tip = document.createElement('div');
+  tip.className = 'detail-width-tip';
+  tip.setAttribute('aria-hidden', 'true');
+  document.body.appendChild(tip);
+  let timer = null;
+  function show(pct, ev) {
+    clearTimeout(timer);
+    tip.textContent = `${pct}%`;
+    tip.style.display = 'block';
+    const w = tip.offsetWidth, h = tip.offsetHeight;  // 포인터의 오른쪽 위에 띄운다(화면 밖으로는 나가지 않게)
+    tip.style.left = Math.min(window.innerWidth - w - 4, Math.max(4, ev.clientX + 14)) + 'px';
+    tip.style.top = Math.min(window.innerHeight - h - 4, Math.max(4, ev.clientY - h - 12)) + 'px';
+  }
+  function hide() { clearTimeout(timer); tip.style.display = 'none'; }
+  function flash(pct, ev) { show(pct, ev); timer = setTimeout(hide, 800); }
+  return { show, hide, flash };
+}
+
 function initRefPopup(cfg) {
   if (!window.matchMedia('(hover: hover) and (pointer: fine)').matches) return;
   const pop = document.createElement('div');

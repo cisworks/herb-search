@@ -125,7 +125,7 @@
   /* 생약 검색 검색칸 밑 검색 범위(□ 제목  □ 기원  □ 제목+기원): 하나만 고르는 네모 표시 */
   /* 선택 칸 사이 간격: 18px + 공백 일곱 글자(0.28em x 7) 폭. 한 줄에 가로로 나란히 놓고 검색칸 폭의 가운데에 둔다(줄바꿈 없음) */
   /* 네 칸(생약명·기원·과명·본문)이 검색칸 폭에 고르게 놓이고(좁아도 줄바꿈·넘침 없이 칸 사이 최소 14px), 넓으면 간격이 넓어진다 */
-  .search-scope { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-evenly; gap: 4px 14px; margin: 8px 0 0; font-size: 0.82rem; font-weight: 600; color: var(--main-dark); }
+  .search-scope { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-evenly; gap: 4px 14px; margin: 8px 0 0; font-size: 0.82rem; font-weight: 400; color: var(--main-dark); }
   .search-scope label { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; cursor: pointer; user-select: none; }
   .search-scope input { -webkit-appearance: none; appearance: none; flex: none; position: relative; width: 13px; height: 13px; margin: 0; padding: 0; border: 1.5px solid var(--main); border-radius: 3px; background: #fff; cursor: pointer; }
   .search-scope input:checked { background: var(--main); }
@@ -180,15 +180,21 @@
   }
   .search-box input {
     width: 100%;
-    padding: 14px 40px 14px 16px;
+    padding: 14px 40px 14px 33px;  /* 왼쪽 33px: 돋보기 아이콘(아래 배경 그림) 자리 = 왼쪽 여백 7 + 아이콘 20 + 아이콘과 글자 사이 6 */
     font-size: 1.05rem;
     border: 2px solid var(--border);
     border-radius: 10px;
     outline: none;
     transition: border-color 0.15s;
+    /* 검색칸 맨 앞 돋보기 아이콘(선 그림, 20px) */
+    background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23444' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='10.5' cy='10.5' r='6.8'/%3E%3Cpath d='M15.6 15.6 21 21'/%3E%3C/svg%3E") no-repeat 7px center / 20px 20px;
   }
   /* 검색칸에 커서가 있어도 테두리는 원래 색(--border) 그대로 둔다(탭을 열면 자동으로 커서가 놓이므로 늘 초록 테두리가 되지 않게) */
   .search-box input::placeholder { font-size: calc(1.05rem - 1pt); }  /* 세 검색칸의 안내문은 1pt 작게(같은 크기), 입력한 검색어는 원래 크기 */
+  /* 폭이 아주 좁은 화면(아이폰 등 400px 이하)에서는 돋보기를 조금 작게·왼쪽으로 붙여, 긴 안내문("의약품명을 입력하거나 …")이 잘리지 않게 한다 */
+  @media (max-width: 400px) {
+    .search-box input { padding-left: 24px; padding-right: 36px; background-position: 5px center; background-size: 16px 16px; }
+  }
   .combo-toggle {
     position: absolute;
     right: 6px;
@@ -285,7 +291,7 @@
   .result-item:hover,
   .result-item.kb-active,
   .result-item.selected { background: #f0f5ef; }  /* kb-active: 방향키로 옮기는 반전(마우스를 올린 것과 같은 색) */  /* selected: 지금 오른쪽 화면에 보이는 생약 */
-  .result-item .rname { font-weight: 600; }
+  .result-item .rname { font-weight: 400; }  /* 검색 결과 카드·검색칸 ▾ 목록의 이름 모두 일반 굵기 */
   .synonym { font-size: 90%; font-weight: 500; }
   .source-badge {
     display: inline-block;
@@ -698,7 +704,7 @@
     color: #fff;
     font-size: 0.85rem;
     font-weight: 600;
-    padding: 4px 10px;
+    padding: 5px 10px;  /* 세로폭 28px = 줄 높이 18px + 위아래 5px (생약·약전 검색 공통, PC) */
     border-radius: 6px;
   }
   .section .section-header:hover .label { background: var(--main-dark); }
@@ -1051,8 +1057,8 @@
     min-width: 0;
     padding: 10px 2px;
     white-space: nowrap;  /* 탭이 셋이라 "생약제제 검 / 색"처럼 한 글자만 다음 줄로 넘어가지 않게 한 줄로 둔다 */
-    font-size: 0.76rem;
-    font-weight: 600;
+    font-size: 0.912rem;  /* PC 탭 글자: 원래 0.76rem 의 120% (모바일은 아래 미디어 쿼리가 따로 정한다) */
+    font-weight: 400;  /* 탭 글자 굵기: 일반 */
     border: 2px solid var(--border);
     background: #fff;
     color: var(--sub);
@@ -1061,6 +1067,14 @@
     transition: background 0.15s, border-color 0.15s, color 0.15s;
   }
   #testTabBtn { flex: 0 0 auto; padding-left: 5px; padding-right: 5px; }  /* "총칙·포제법·생약시험법·표준품등"은 다른 탭 이름보다 길어 글자 폭만큼 잡고, 남는 폭을 다른 두 탭이 나눈다 */
+  /* PC: 왼쪽 패널을 좁혀도 탭 칸이 제목 글자 폭(min-content)보다 줄어들지 않는다(JS 가 이 폭을 패널의 최소 폭으로 쓴다).
+     단 길이가 긴 '생약규격집·시험항목'은 필요할 때만 '생약규격집·' 다음에서 두 줄로 줄바꿈된다(.tab-line 은 줄 안에서 쪼개지지 않는 덩어리). */
+  @media (min-width: 861px) {
+    /* 탭 세로 크기는 한 줄일 때(45px)로 고정한다: 제목이 두 줄로 줄바꿈돼도 버튼이 커지지 않게 위아래 여백을 없애고(버튼은 글자를 세로 가운데에 둔다) 줄 높이를 줄인다 */
+    .tab-btn { min-width: min-content; height: 45px; padding-top: 0; padding-bottom: 0; line-height: 1.3; box-sizing: border-box; }
+    #testTabBtn { flex: 0 1 auto; white-space: normal; }
+    .tab-btn .tab-line { display: inline-block; white-space: nowrap; }
+  }
   .tab-btn:hover { border-color: var(--main); color: var(--main-dark); }
   .tab-btn.active {
     background: var(--main);
