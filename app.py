@@ -755,6 +755,58 @@ PREP_METHOD_ENTRIES, PREP_METHOD_BY_HERB = load_prep_methods(METHOD_ID_START)
 KHP_DOC_ENTRIES = load_khp_docs(KHP_DOC_ID_START)  # {"general": 총칙, "prep": 포제법, "standard": 표준품·시약·시액}
 
 
+# 포제법 문서의 용어 색인: 기원 문장의 "포제법의 밀자법(蜜炙法)에 따라"에서 '밀자법(蜜炙法)'을 누르면 미리 보기 팝업을 띄우고, 눌러서 포제법 문서의 그 항목으로 간다.
+# 문서의 머리글("(1) 청초(淸炒) :", "3) 자(煮) :")마다 한자 이름(淸炒, 煮)을 열쇠로 {anchor, name, html} 을 만든다. 항목 줄에 id(anchor)를 달아 둔다.
+_POJE_HEAD_RE = re.compile(r'^(?:\(\d+\)|\d+\)|\d+\.)?\s*([가-힣]+)\(([一-鿿]+)\)\s*[:;]?$')
+_POJE_BLOCK_RE = re.compile(r'<div class="khp-p')
+_POJE_ALIASES = {"煅淬": "煅"}
+POJE_TERMS = {}
+
+
+def _build_poje_index():
+    doc = KHP_DOC_ENTRIES.get("prep")
+    if not doc:
+        return
+    html = doc["sections"][0]["html"]
+    starts = [m.start() for m in _POJE_BLOCK_RE.finditer(html)]
+    blocks = [html[s:(starts[i + 1] if i + 1 < len(starts) else len(html))] for i, s in enumerate(starts)]
+    parts = []
+    terms = {}
+    for i, blk in enumerate(blocks):
+        hm = re.match(r'<div class="(khp-p[^"]*)"([^>]*)><span class="khp-head">(.*?)</span><div class="khp-body">(.*)</div></div>$', blk, re.S)
+        if not hm:
+            parts.append(blk)
+            continue
+        cls, style, head_html, body_html = hm.groups()
+        head = re.sub(r"<[^>]+>", "", head_html).strip()
+        tm = _POJE_HEAD_RE.match(head)
+        if not tm:
+            parts.append(blk)
+            continue
+        name, hanja = tm.groups()
+        anchor = f"pj-{i}"
+        parts.append(f'<div id="{anchor}" class="{cls}"{style}><span class="khp-head">{head_html}</span><div class="khp-body">{body_html}</div></div>')
+        if hanja in terms:
+            continue
+        # 팝업에는 그 항목 자기 설명만 넣는다(그 밑의 하위 항목 "청초 > 초황·초초·초탄"은 넣지 않는다)
+        terms[hanja] = {"anchor": anchor, "name": f"{name}({hanja})", "html": f'<div class="rp">{body_html}</div>'}
+    for alias, hanja in _POJE_ALIASES.items():  # 기원 문장의 한자 이름이 문서 머리글과 다른 것("단쉬법(煅淬法)" -> 단(煅) 항목)
+        if hanja in terms:
+            terms.setdefault(alias, terms[hanja])
+    doc["sections"][0]["html"] = "".join(parts)
+    POJE_TERMS.update(terms)
+
+
+_build_poje_index()
+
+
+@app.route("/api/poje")
+def api_poje():
+    """포제법 문서(항목 id)와 용어 색인({한자 이름: {anchor, name, html}})."""
+    doc = KHP_DOC_ENTRIES.get("prep")
+    return jsonify({"doc": doc["id"] if doc else None, "terms": POJE_TERMS})
+
+
 def _fix_private_use(obj):
     """PDF 에서 읽은 글에 섞인 사용자 영역 한자(피마자의 蓖 등)를 원래 한자로 되돌린다."""
     if isinstance(obj, dict):
@@ -1354,6 +1406,52 @@ def api_origin_search():
             ]
         items.append(item)
     return jsonify({"q": raw, "total": len(found), "items": items})
+
+
+_BODY_SECS = {}  # 항목 id -> [(항목 이름, 글, 공백을 뺀 소문자 글)] (본문 검색용, 처음 쓸 때 만든다)
+_BODY_LEAD_NAME_RE = re.compile(r"^[^\n]{1,30}?  (?=이 약)")  # 성상 글 맨 앞에 붙은 생약 이름("가자  이 약은 ...")
+
+
+def _body_sections(e):
+    secs = _BODY_SECS.get(e["id"])
+    if secs is None:
+        secs = []
+        for s in e.get("sections", []):
+            text = _BODY_LEAD_NAME_RE.sub("", s.get("text", ""), count=1)
+            if text.strip():
+                secs.append((s.get("label", ""), text, _normalize(text)))
+        _BODY_SECS[e["id"]] = secs
+    return secs
+
+
+@app.route("/api/body_search")
+def api_body_search():
+    """본문 검색: 검색어가 공정서 생약의 본문(성상·확인시험·순도시험·제법·저장법 등 항목 글)에 들어 있는 생약을 찾는다.
+    생약 이름과 기원 문장은 찾지 않는다. 각 생약에는 처음 일치한 항목 이름(label)과 일치한 부분 둘레의 글 조각(snippet: 앞/일치/뒤)을 붙인다."""
+    raw = (request.args.get("q") or "").strip()
+    q = _normalize(raw)
+    if len(q) < 2:
+        return jsonify({"q": raw, "total": 0, "items": []})
+    pat = re.compile(r"\s*".join(re.escape(ch) for ch in q), re.IGNORECASE)
+    items = []
+    for e in sorted(ENTRIES, key=lambda x: x["korean_name"]):
+        for label, text, norm in _body_sections(e):
+            if q not in norm:
+                continue
+            item = summary(e)
+            item["label"] = label
+            m = pat.search(text)
+            if m:
+                flat = text.replace("\n", " ")  # (글자 위치는 그대로)
+                s, t = m.start(), m.end()
+                item["snippet"] = [
+                    ("…" if s > 14 else "") + flat[max(0, s - 14):s].lstrip(),
+                    flat[s:t],
+                    flat[t:t + 14].rstrip() + ("…" if t + 14 < len(flat) else ""),
+                ]
+            items.append(item)
+            break
+    return jsonify({"q": raw, "total": len(items), "items": items})
 
 
 @app.route("/api/search")

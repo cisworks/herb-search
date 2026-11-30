@@ -518,14 +518,16 @@ function dropdownListHtml(title, items) {
 
 let comboItemsAll = null;  // 전체 목록
 
-async function showAllOfficial() {
+async function showAllOfficial(q) {
   const seq = ++requestSeq;
-  if (isFamilyOnly()) {  // 과명만 선택했으면 과명 목록만
-    const data = await fetchFamilies('');
+  if (isFamilyOnly()) {  // 과명만 선택했으면 과명 목록만(검색어를 입력 중이면 그 말이 이름에 든 과명만 = 추천 목록)
+    const data = await fetchFamilies(q || '');
     if (seq !== requestSeq) return;
     comboItemsAll = null;
     const fams = data ? data.items : [];
-    comboDropdown.innerHTML = `<div class="group-label">과명 전체 목록 (${fams.length})</div>${fams.map(famRowHtml).join('')}`;
+    const label = !q ? `과명 전체 목록 (${fams.length})`
+      : fams.length ? `과명 "${escapeHtml(q)}" 포함 (${fams.length})` : `"${escapeHtml(q)}"이(가) 들어 있는 과명이 없습니다.`;
+    comboDropdown.innerHTML = `<div class="group-label">${label}</div>${fams.map(famRowHtml).join('')}`;
     comboDropdown.scrollTop = 0;
     return;
   }
@@ -544,9 +546,9 @@ comboDropdown.addEventListener('click', (ev) => {
   if (it) selectComboItem(it);
 });
 
-function openComboDropdown() {
+function openComboDropdown(q) {
   closeOriginSuggest();
-  showAllOfficial();
+  showAllOfficial(typeof q === 'string' ? q : '');
   comboDropdown.style.display = 'block';
   syncDropdownOpenClass();
   fitComboDropdownHeight();
@@ -1205,13 +1207,14 @@ function pageScrollDropdown(dropdown, list, cur, dir, setActive) {
   setActive(list[idx]);
 }
 
-function setupDropdownKeys(dropdown, input, openFn, closeFn) {
+function setupDropdownKeys(dropdown, input, openFn, closeFn, onActive) {
   const rows = () => [...dropdown.querySelectorAll('.result-item')];
   const clearActive = () => dropdown.querySelectorAll('.result-item.kb-active').forEach(el => el.classList.remove('kb-active'));
   const setActive = (el) => {
     clearActive();
     el.classList.add('kb-active');
     el.scrollIntoView({ block: 'nearest' });
+    if (onActive) onActive(el);  // 선택 띠가 가리키는 항목을 알린다(과명 추천 목록은 검색칸에 그 과명을 보여 준다)
   };
   // 목록을 ▾ 버튼으로 열면 포커스가 버튼에 있으므로, 입력칸이 아니라 문서 전체에서 키를 받는다(열려 있는 목록에만 적용).
   document.addEventListener('keydown', (ev) => {
@@ -1254,7 +1257,17 @@ function setupDropdownKeys(dropdown, input, openFn, closeFn) {
     if (row && !row.classList.contains('kb-active')) setActive(row);
   });
 }
-setupDropdownKeys(comboDropdown, searchInput, openComboDropdown, closeComboDropdown);
+// 과명 추천 목록의 선택 띠가 한 과명을 가리키면 검색칸에 그 완성된 과명을 보여 준다(입력한 일부 글자는 famTyped 에 두었다가, Esc 로 닫으면 되돌린다)
+let famTyped = '', famPreview = false;
+setupDropdownKeys(comboDropdown, searchInput, openComboDropdown, closeComboDropdown, (el) => {
+  if (!el.dataset.fam || !isFamilyOnly()) return;
+  if (!famPreview) famTyped = searchInput.value;
+  famPreview = true;
+  searchInput.value = el.dataset.fam;
+});
+document.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape' && famPreview) { searchInput.value = famTyped; famPreview = false; }
+});
 setupDropdownKeys(originDropdown, searchInput, () => {}, closeOriginSuggest);  // 기원 추천 목록: 열려 있을 때만 방향키·Enter·Esc 가 듣는다
 setupDropdownKeys(testItemDropdown, testItemInput, openTestItemDropdown, closeTestItemDropdown);
 setupDropdownKeys(prepDropdown, prepInput, openPrepDropdown, closePrepDropdown);
@@ -1265,6 +1278,12 @@ detailBox.addEventListener('click', (ev) => {
   if (ev.target.closest('.detail-back-btn')) {
     ev.preventDefault();
     history.back();
+    return;
+  }
+  const pj = ev.target.closest('.pj-link');
+  if (pj) {
+    ev.preventDefault();
+    openPojeTerm(pj.dataset.pj);
     return;
   }
   const fam = ev.target.closest('.fam-link');
@@ -1286,7 +1305,7 @@ detailBox.addEventListener('click', (ev) => {
 // 검색칸을 누르면(검색을 마친 뒤이거나, 다른 곳에 있다가 들어올 때) 검색어 전체를 선택한다. 입력 중에 누르면 평소처럼
 // 누른 자리에 커서만 놓는다. mouseup 에서 막지 않으면 브라우저가 선택을 풀고 커서를 놓아 버린다.
 searchInput.addEventListener('mousedown', () => {
-  selectAllOnMouseUp = !!searchInput.value && !searchInput.readOnly && (searchDone || document.activeElement !== searchInput);
+  selectAllOnMouseUp = !!searchInput.value && (searchDone || document.activeElement !== searchInput);
 });
 searchInput.addEventListener('mouseup', (ev) => {
   if (!selectAllOnMouseUp) return;
@@ -1302,7 +1321,7 @@ searchInput.addEventListener('mousedown', () => { searchWasFocused = document.ac
 prepInput.addEventListener('mousedown', () => { prepWasFocused = document.activeElement === prepInput; });
 searchInput.addEventListener('click', () => {
   if (comboDropdown.style.display === 'block') closeComboDropdown();
-  else if (searchWasFocused || isFamilyOnly()) openComboDropdown();  // (과명 선택 중에는 처음 눌러도 과명 목록을 연다)
+  else if (searchWasFocused || (isFamilyOnly() && !searchInput.value)) openComboDropdown();  // (과명 선택 중 빈 칸은 처음 눌러도 과명 전체 목록을 연다)
 });
 prepInput.addEventListener('click', () => {
   if (prepDropdown.style.display === 'block') closePrepDropdown();
@@ -1311,14 +1330,21 @@ prepInput.addEventListener('click', () => {
 
 searchInput.addEventListener('input', () => {
   searchDone = false;
+  famPreview = false;
   clearTimeout(debounceTimer);
-  closeComboDropdown();  // 검색어를 치면 펼쳐 둔 전체 목록은 닫고 검색 결과를 보여 준다
+  const famMode = isFamilyOnly();
+  if (!famMode) closeComboDropdown();  // 검색어를 치면 펼쳐 둔 전체 목록은 닫고 검색 결과를 보여 준다
   closeOriginSuggest();
   const q = searchInput.value.trim();
   if (!q) {
+    closeComboDropdown();
     resultsBox.style.display = 'none';
     resultsBox.innerHTML = '';
     navSet({ q: '' }, 'replace');
+    return;
+  }
+  if (famMode) {  // 과명: 입력 중에는 그 말이 이름에 든 과명을 추천 목록으로 보여 주고, 고르거나 Enter 를 누르면 그 과의 생약명 카드를 보여 준다
+    debounceTimer = setTimeout(() => openComboDropdown(q), 120);
     return;
   }
   debounceTimer = setTimeout(() => doSearch(q), 200);
@@ -1440,20 +1466,18 @@ const searchScopeEl = document.getElementById('searchScope');
 const scopeTitleEl = searchScopeEl.querySelector('input[value=title]');
 const scopeOriginEl = searchScopeEl.querySelector('input[value=origin]');
 const scopeFamilyEl = searchScopeEl.querySelector('input[value=family]');
+const scopeBodyEl = searchScopeEl.querySelector('input[value=body]');
 const searchInputPlaceholder = searchInput.placeholder;
 function scopeFlags() {
-  return { t: scopeTitleEl.checked, o: scopeOriginEl.checked, f: scopeFamilyEl.checked };
+  return { t: scopeTitleEl.checked, o: scopeOriginEl.checked, f: scopeFamilyEl.checked, b: scopeBodyEl.checked };
 }
-const isFamilyOnly = () => { const f = scopeFlags(); return f.f && !f.t && !f.o; };
+const isFamilyOnly = () => { const f = scopeFlags(); return f.f && !f.t && !f.o && !f.b; };
 function syncScopePlaceholder() {
   const f = scopeFlags();
   const famOnly = isFamilyOnly();
-  searchInput.placeholder = famOnly ? '과명을 목록에서 선택하세요.'
-    : (f.o && !f.t && !f.f) ? '기원에서 찾을 말을 입력하세요.' : searchInputPlaceholder;
-  // 과명을 선택하면 검색칸은 글자를 칠 수 없고(읽기 전용, 폰에서는 키보드도 안 뜬다), 칸을 누르면 과명 목록이 열린다
-  searchInput.readOnly = famOnly;
-  if (famOnly) searchInput.setAttribute('inputmode', 'none'); else searchInput.removeAttribute('inputmode');
-  searchInput.classList.toggle('pick-only', famOnly);
+  searchInput.placeholder = famOnly ? '과명(일부)을 입력하거나 목록에서 선택하세요.'
+    : (f.b && !f.t && !f.o && !f.f) ? '본문(성상, 시험 등)에서 찾을 말을 입력하세요.'
+    : (f.o && !f.t && !f.f && !f.b) ? '기원에서 찾을 말을 입력하세요.' : searchInputPlaceholder;
 }
 let searchToken = 0;  // 검색마다 올려서, 늦게 도착한 옛 검색의 과명 카드가 새 결과에 끼어들지 않게 한다
 
@@ -1494,11 +1518,48 @@ async function doOriginSearch(q) {
   return { official: items, sensory: [], case: [] };
 }
 
+// 본문 검색: 생약명·기원을 뺀 본문(성상, 확인시험, 순도시험, 제법 등)에서만 찾아 '본문에 "검색어" 포함' 카드 한 장으로 보여 준다.
+// 줄마다 처음 일치한 항목 이름([확인시험])과 일치한 부분 둘레의 글을 붙인다. 돌려주는 모양은 이름 검색과 맞춘다(official 에 결과)
+function bodyRowHtml(it, idx) {
+  const primary = it.name_primary || it.korean_name;
+  const sn = it.snippet;
+  const snip = sn ? `<span class="origin-snip"><span class="body-label">${escapeHtml(it.label || '')}</span> ${escapeHtml(sn[0])}<mark>${escapeHtml(sn[1])}</mark>${escapeHtml(sn[2])}</span>` : '';
+  return `
+    <div class="result-item origin-item" data-idx="${idx}" data-id="${it.id}">
+      <span class="rname">${escapeHtml(primary)}${sourceBadge(it.source_tag, it.part)}${flagBadge(it.flag)}</span>
+      ${snip}
+    </div>
+  `;
+}
+async function doBodySearch(q) {
+  const seq = ++requestSeq;
+  let body = null;
+  if (q.replace(/\s+/g, '').length >= 2) {
+    try { body = await (await fetch('/api/body_search?q=' + encodeURIComponent(q))).json(); } catch (e) { body = null; }
+  }
+  const items = body ? body.items : [];
+  if (seq === requestSeq) {
+    resultsBox.style.display = 'flex';
+    if (!items.length) {
+      resultsBox.innerHTML = `<div class="empty-msg">${body ? `본문에 "${escapeHtml(q)}"이(가) 들어 있는 생약이 없습니다.` : '본문 검색은 2글자 이상 입력하세요.'}</div>`;
+    } else {
+      resultsBox.innerHTML = `<div class="result-group origin-group"><div class="group-label">본문에 "${escapeHtml(q)}" 포함 (${body.total})</div>`
+        + items.map(bodyRowHtml).join('') + '</div>';
+      resultsBox.querySelectorAll('.origin-item').forEach(el => el.addEventListener('click', () => showDetail(el.dataset.id)));
+      if (items.length === 1 && !navRestoring) showDetail(items[0].id, undefined, { replace: true });
+      applyShownHighlight();
+      fitNameResultsHeight();
+    }
+    navSet({ q }, 'replace');
+  }
+  return { official: items, sensory: [], case: [] };
+}
+
 // 하나도 선택하지 않았으면 찾지 않고 선택을 안내한다
 function showNoScope() {
   requestSeq++;
   resultsBox.style.display = 'flex';
-  resultsBox.innerHTML = '<div class="empty-msg">검색 범위(생약명, 기원, 과명)를 선택하세요.</div>';
+  resultsBox.innerHTML = '<div class="empty-msg">검색 범위(생약명, 기원, 과명, 본문)를 선택하세요.</div>';
   return { official: [], sensory: [], case: [] };
 }
 
@@ -1532,6 +1593,7 @@ document.addEventListener('click', (ev) => {
   const row = ev.target.closest && ev.target.closest('.fam-row');
   if (!row || !comboDropdown.contains(row)) return;
   closeComboDropdown();
+  famPreview = false;
   searchInput.value = row.dataset.fam;
   doSearch(row.dataset.fam).then((data) => {
     searchDone = true;
@@ -1557,11 +1619,12 @@ async function searchFamilyFromLink(name) {
 
 async function doSearch(q) {
   const f = scopeFlags();
-  if (!f.t && !f.o && !f.f) return showNoScope();
+  if (!f.t && !f.o && !f.f && !f.b) return showNoScope();
   const token = ++searchToken;
   let data = { official: [], sensory: [], case: [] };
   if (f.t) data = await doNameSearch(q);          // 생약명(+ 기원을 같이 고르면 입력 중 추천 목록/Enter 기원 카드는 아래에서 따로)
   else if (f.o) data = await doOriginSearch(q);   // 기원만
+  else if (f.b) data = await doBodySearch(q);     // 본문만
   if (f.f) data.families = await showFamilyCards(q, token);
   return data;
 }
@@ -1571,19 +1634,10 @@ searchScopeEl.addEventListener('change', async (ev) => {
   // 세 칸은 서로 배타적이고 늘 하나가 선택되어 있다: 하나를 선택하면 나머지는 해제되고, 선택된 칸을 다른 칸을 고르지 않은 채 다시 눌러도 해제되지 않는다
   if (!ev.target.checked) { ev.target.checked = true; return; }
   searchScopeEl.querySelectorAll('input').forEach(i => { if (i !== ev.target) i.checked = false; });
-  const wasFamily = searchInput.readOnly;
   clearTimeout(debounceTimer);
   closeOriginSuggest();
   closeComboDropdown();  // 열려 있던 목록(▾)은 닫는다(범위에 따라 내용이 다르다)
   syncScopePlaceholder();
-  if (wasFamily !== searchInput.readOnly && searchInput.value) {  // 과명 <-> 다른 범위: 이전 범위의 검색어와 결과는 지운다
-    searchInput.value = '';
-    searchDone = false;
-    resultsBox.style.display = 'none';
-    resultsBox.innerHTML = '';
-    navSet({ q: '' }, 'replace');
-    return;
-  }
   const q = searchInput.value.trim();
   if (!q) return;
   const f = scopeFlags();
@@ -1906,11 +1960,14 @@ async function showDetail(id, filterItem, opts = {}) {
   // (생약 검색 결과나 다른 시험항목으로 열었을 때는 숨긴다).
   const showMethodSections = filterItem && filterItem.keywords.length === 1 && ['확인시험', '정량법'].includes(filterItem.keywords[0]);
   if (item.kind === 'official' && !showMethodSections) item.sections = item.sections.filter(sec => !sec.note);
+  // 기원 문장이나 제법 항목에 포제법 용어가 있으면 링크를 걸 용어 색인(없으면 null)
+  const poje = ((item.definition || '').includes('포제법') || item.sections.some(s => s.label === '제법' && POJE_TERM_RE.test(s.text || ''))) ? await getPoje() : null;
+  currentPoje = poje;
   const sectionsHtml = buildSectionsHtml(item, filterItem);
 
   const definitionHtml = (item.definition_parts && item.definition_parts.length)
-    ? item.definition_parts.map(p => `<p class="${p.small ? 'quantitative' : ''}">${familyLinkify(p.html)}</p>`).join('')
-    : (item.definition ? `<p>${familyLinkify(escapeHtml(item.definition))}</p>` : '');
+    ? item.definition_parts.map(p => `<p class="${p.small ? 'quantitative' : ''}">${pojeLinkify(familyLinkify(p.html), poje)}</p>`).join('')
+    : (item.definition ? `<p>${pojeLinkify(familyLinkify(escapeHtml(item.definition)), poje)}</p>` : '');
 
   detailBox.classList.remove('sensory-mode');
   // 이 화면이 어떤 항목인지 기억해 둔다: 생약제제 제법 표의 생약명 링크를 누를 때 "돌아갈 곳"(이 항목)으로 쓴다
@@ -2118,6 +2175,7 @@ function linkifyRefs(html, refs) {
 function renderSectionBody(sec) {
   let html = sec.html !== undefined ? sec.html : escapeHtml(sec.text);
   html = linkifyRefs(html, sec.refs);
+  if (sec.label === '제법') html = pojeLinkify(html, currentPoje, true);  // 제법의 포제법 용어("자법(煮法)")
   return (sec.ref_id !== undefined && sec.ref_id !== null) ? linkifyRef(html, sec.ref_id) : html;
 }
 
@@ -2163,6 +2221,42 @@ function renderItemList(items, depth = 0) {
     </li>
   `).join('');
   return `<ol class="item-list">${lis}</ol>`;
+}
+
+// 포제법 용어 색인(/api/poje: {doc: 포제법 문서 항목 id, terms: {한자 이름: {anchor, name, html}}})을 한 번만 받는다.
+let pojeCache = null;
+function getPoje() {
+  if (!pojeCache) {
+    pojeCache = fetch('/api/poje').then(r => (r.ok ? r.json() : null)).catch(() => null);
+    pojeCache.then(p => { if (!p) pojeCache = null; });
+  }
+  return pojeCache;
+}
+async function pojePopupInfo(hanja) {
+  const p = await getPoje();
+  const t = p && p.terms[hanja];
+  return t && { cat: '생약규격집 > 포제법', title: t.name, html: t.html };
+}
+// 기원 문장의 포제법 용어("포제법의 밀자법(蜜炙法)에 따라", "자법(煮法) 또는 증법(蒸法)")를 링크로 바꾼다. 포제법 문서에 없는 용어는 그대로 둔다.
+const POJE_TERM_RE = /[가-힣]+법\([一-鿿]+法\)/;
+let currentPoje = null;  // 지금 그리는 생약 화면에서 쓸 포제법 용어 색인(없으면 null)
+// inContext: 제법 항목처럼 포제법 얘기인 줄 이미 아는 글이면 true("포제법"이라는 말이 글에 없어도 링크를 건다)
+function pojeLinkify(html, poje, inContext) {
+  if (!poje || (!inContext && !html.includes('포제법'))) return html;
+  return html.replace(/([가-힣]+법\(([一-鿿]+)法\))/g, (m, whole, hanja) => (poje.terms[hanja]
+    ? `<a href="#" class="pj-link" data-pj="${hanja}" title="포제법 항목으로 이동">${whole}</a>` : m));
+}
+// 포제법 문서를 열고 그 용어의 항목으로 간다(원래 보던 생약으로 '← 돌아가기' 가 된다)
+async function openPojeTerm(hanja) {
+  const poje = await getPoje();
+  const t = poje && poje.terms[hanja];
+  if (!t) return;
+  await showDetail(poje.doc, undefined, { backId: Number(detailBox.dataset.itemId) || undefined, backName: detailBox.dataset.itemName });
+  const el = document.getElementById(t.anchor);
+  if (!el) return;
+  el.scrollIntoView({ block: 'center' });
+  el.classList.add('pj-flash');
+  setTimeout(() => el.classList.remove('pj-flash'), 2200);
 }
 
 // 기원 문장의 "콩과 Leguminosae"에서 한글 과 이름("콩과")을 누를 수 있는 링크로 바꾼다(서버의 FAMILY_RE 와 같은 규칙).
@@ -2524,12 +2618,12 @@ document.documentElement.classList.remove('ui-pending');
 
 // 본문(설명창, 생약시험법 창) 속 시약·시액 이름(.rg-link)에 마우스를 올리면 약전의 그 시약 설명이 팝업으로 뜬다(공용 코드: ref-popup.js).
 // 링크를 누르거나 팝업의 "약전에서 열기"를 누르면 현재 창이 약전 검색 화면의 그 시약 자리로 바로 이동한다(링크 자체가 그 주소의 일반 링크).
+// 기원 문장의 포제법 용어(.pj-link, 예: "밀자법(蜜炙法)")도 같다: 팝업에는 포제법 문서의 그 항목이 뜨고, 누르면 포제법 문서의 그 항목으로 간다.
 initRefPopup({
-  scope: '#detail .rg-link, #tmModal .rg-link',
-  async load(link) {
-    const r = await fetchReagentJson(link.dataset.rg);
-    return r && { cat: r.label, title: r.name, html: r.html };
+  scope: '#detail .rg-link, #tmModal .rg-link, #detail .pj-link',
+  load(link) {
+    if (link.dataset.pj) return pojePopupInfo(link.dataset.pj);
+    return reagentPopupInfo(link.dataset.rg);
   },
-  open(link) { window.location.href = link.href; },
-  openLabel: '약전에서 열기',
+  clickRoot: detailBox,
 });

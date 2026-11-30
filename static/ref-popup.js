@@ -1,12 +1,10 @@
 // 본문 링크에 마우스를 올리면 뜨는 미리 보기 팝업 (생약 검색·약전 검색 공용).
-// 분류 이름표 + 제목 + 설명 + 아래 열기 버튼. 링크나 팝업 위에 마우스가 있는 동안 열려 있고, 벗어나면 잠깐 뒤 닫힌다(× 나 Esc 로도 닫는다).
+// 분류 이름표 + 제목 + 설명. 링크나 팝업 위에 마우스가 있는 동안 열려 있고, 벗어나면 잠깐 뒤 닫힌다(× 나 Esc 로도 닫는다).
 // 마우스가 없는 터치 화면(아이폰·아이패드)에서는 만들지 않는다: 링크를 누르면 바로 그 링크의 동작이 일어난다.
 //
 // initRefPopup({
 //   scope:     마우스를 올릴 링크의 CSS 선택자(예: '#detail .ref-link'),
 //   load(link): 그 링크의 미리 보기 내용을 돌려준다. Promise<{ cat, title, html?, text? } | null> (html 이면 설명을 그대로 넣고, text 면 글자로 넣는다),
-//   open(link): "열기" 버튼을 눌렀을 때 할 일,
-//   openLabel: 버튼 글자(기본 "항목 열기"),
 //   clickRoot: 링크를 누르면 팝업을 닫을 영역(보통 설명창 요소)
 // })
 
@@ -21,6 +19,12 @@ function fetchReagentJson(rid) {
   return _rgPopCache.get(rid);
 }
 
+// 시약·시액 팝업 내용(initRefPopup 의 load 가 돌려주는 값). 이름표는 "일반시험법 > 시약·시액", "일반시험법 > 표준액"처럼 분류 > 항목 이름으로 보인다.
+async function reagentPopupInfo(rid) {
+  const r = await fetchReagentJson(rid);
+  return r && { cat: r.cat ? `${r.cat} > ${r.label}` : r.label, title: r.name, html: r.html };
+}
+
 function initRefPopup(cfg) {
   if (!window.matchMedia('(hover: hover) and (pointer: fine)').matches) return;
   const pop = document.createElement('div');
@@ -28,15 +32,13 @@ function initRefPopup(cfg) {
   pop.hidden = true;
   pop.setAttribute('role', 'dialog');
   pop.innerHTML = '<div class="ref-pop-head"><span class="ref-pop-cat"></span><button type="button" class="ref-pop-close" aria-label="닫기" title="닫기">×</button></div>'
-    + '<div class="ref-pop-title"></div><div class="ref-pop-text"></div>'
-    + '<div class="ref-pop-foot"><button type="button" class="ref-pop-open"></button></div>';
+    + '<div class="ref-pop-title"></div><div class="ref-pop-text"></div>';
   document.body.appendChild(pop);
   const popCat = pop.querySelector('.ref-pop-cat');
   const popTitle = pop.querySelector('.ref-pop-title');
   const popText = pop.querySelector('.ref-pop-text');
-  const popOpen = pop.querySelector('.ref-pop-open');
-  popOpen.textContent = cfg.openLabel || '항목 열기';
-  let showTimer = null, hideTimer = null, token = 0, curLink = null, lastEv = null;
+  let swapGrace = false, graceTimer = null;  // 팝업 안 링크로 내용이 바뀐 직후, 마우스가 새 팝업 밖에 놓였을 때 잠깐 닫지 않는 표시
+  let showTimer = null, hideTimer = null, token = 0, curLink = null, lastEv = null, curRect = null;  // curRect: 팝업을 처음 띄운 링크 줄(줄바꿈된 링크는 마우스가 있던 줄)
 
   function hide() {
     token++;
@@ -44,11 +46,15 @@ function initRefPopup(cfg) {
     clearTimeout(hideTimer);
     pop.hidden = true;
     curLink = null;
+    curRect = null;
+    swapGrace = false;
+    clearTimeout(graceTimer);
   }
   function scheduleHide() {
     clearTimeout(showTimer);
     token++;  // 아직 받는 중인 미리 보기는 버린다
     if (pop.hidden) return;
+    if (swapGrace) return;
     clearTimeout(hideTimer);
     hideTimer = setTimeout(hide, 250);
   }
@@ -56,20 +62,21 @@ function initRefPopup(cfg) {
     const rects = [...link.getClientRects()];
     let r = rects[0] || link.getBoundingClientRect();
     if (lastEv) r = rects.find(q => lastEv.clientY >= q.top - 2 && lastEv.clientY <= q.bottom + 2) || r;  // 줄바꿈된 링크는 마우스가 있는 줄 기준
+    curRect = r;
+    placeAt(r);
+  }
+  function placeAt(r, keepTop) {
     const vw = document.documentElement.clientWidth, vh = window.innerHeight;
     pop.style.maxWidth = Math.min(400, vw - 24) + 'px';
     const w = pop.offsetWidth, h = pop.offsetHeight;
     const left = Math.min(Math.max(12, r.left), Math.max(12, vw - w - 12));
     let top = r.bottom + 6;
-    if (top + h > vh - 12 && r.top - h - 6 >= 12) top = r.top - h - 6;  // 아래에 자리가 모자라면 링크 위에
+    if (keepTop != null) top = Math.min(keepTop, vh - 12 - h);  // 내용만 바뀔 때: 있던 자리 그대로(아래가 모자라면 그만큼만 위로)
+    else if (top + h > vh - 12 && r.top - h - 6 >= 12) top = r.top - h - 6;  // 아래에 자리가 모자라면 링크 위에
     pop.style.left = left + 'px';
     pop.style.top = Math.max(12, top) + 'px';
   }
-  async function show(link) {
-    const my = ++token;
-    let info = null;
-    try { info = await cfg.load(link); } catch (err) { info = null; }
-    if (my !== token || !info) return;  // 그 사이 마우스가 다른 곳으로 옮겨 갔다
+  function render(info) {
     popCat.textContent = info.cat || '';
     popCat.hidden = !info.cat;
     popTitle.textContent = info.title || '';
@@ -81,10 +88,38 @@ function initRefPopup(cfg) {
       popText.classList.remove('ref-pop-rich');
     }
     popText.hidden = !popText.textContent.trim();
+  }
+  async function show(link) {
+    const my = ++token;
+    let info = null;
+    try { info = await cfg.load(link); } catch (err) { info = null; }
+    if (my !== token || !info) return;  // 그 사이 마우스가 다른 곳으로 옮겨 갔다
+    render(info);
     curLink = link;
     pop.hidden = false;
     place(link);
   }
+  // 팝업 설명 안의 링크("이온교환수지, 강산성 참조."의 이름): 누르면 팝업이 그 시약 설명으로 바뀐다(자리는 처음 링크 기준 그대로)
+  pop.addEventListener('click', async (ev) => {
+    const a = ev.target.closest('.ref-pop-text .rg-link');
+    if (!a) return;
+    ev.preventDefault();
+    const my = ++token;
+    let info = null;
+    try { info = await cfg.load(a); } catch (err) { info = null; }
+    if (my !== token || !info) return;
+    const oldTop = pop.getBoundingClientRect().top;
+    render(info);
+    // 같은 자리에 다시 놓는다: 줄바꿈된 링크는 처음 띄운 줄 기준으로(place(curLink)를 쓰면 첫 줄로 옮겨져 마우스가 팝업 밖이 된다), 위치는 원래 위쪽을 지키고 아래가 모자랄 때만 올린다.
+    if (curRect) placeAt(curRect, oldTop);
+    // 내용 길이가 달라져 마우스가 새 팝업 밖에 놓이게 되면, 마우스가 팝업으로 돌아오거나 잠깐 지날 때까지 닫지 않는다
+    const pr = pop.getBoundingClientRect();
+    const inside = lastEv && lastEv.clientX >= pr.left && lastEv.clientX <= pr.right && lastEv.clientY >= pr.top && lastEv.clientY <= pr.bottom;
+    swapGrace = !inside;
+    clearTimeout(hideTimer);
+    clearTimeout(graceTimer);
+    if (swapGrace) graceTimer = setTimeout(() => { swapGrace = false; }, 2500);
+  });
 
   document.addEventListener('mouseover', (ev) => {
     const t = ev.target;
@@ -99,17 +134,13 @@ function initRefPopup(cfg) {
       showTimer = setTimeout(() => { if (my === token) show(link); }, 300);
     } else if (pop.contains(t)) {
       clearTimeout(hideTimer);
+      swapGrace = false;  // 마우스가 팝업 안으로 돌아왔으니 이제부터는 평소처럼 벗어나면 닫는다
     } else {
       scheduleHide();
     }
   });
   document.documentElement.addEventListener('mouseleave', scheduleHide);
   popCat.parentElement.querySelector('.ref-pop-close').addEventListener('click', hide);
-  popOpen.addEventListener('click', () => {
-    const link = curLink;
-    hide();
-    if (link) cfg.open(link);
-  });
   if (cfg.clickRoot) cfg.clickRoot.addEventListener('click', (ev) => { if (ev.target.closest(cfg.scope)) hide(); }, true);  // 링크를 누르면 팝업은 닫고 링크의 동작을 한다
   document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && !pop.hidden) hide(); });
   window.addEventListener('scroll', () => { if (!pop.hidden) hide(); }, { passive: true });

@@ -616,15 +616,37 @@ def get_reagents(allow_load=True):
 _RG_REF_RE = re.compile(r'(<p id="rg-(\d+)"[^>]*><b>(?:(?!</p>).)*?</b>(?:&nbsp;|\s)*)([^<]+?)(\s*참조\.?\s*)(</p>)', re.S)
 
 
+def _ref_target(r, name):
+    """"... 참조"의 이름(예: "이온교환수지, 강산성")이 가리키는 시약 번호. 없으면 None."""
+    name = name.replace("&nbsp;", " ").strip()
+    target = r.byname.get(_rg_key(name))
+    if target is None:  # 본문 어순으로 쓴 이름("알칼리성구리시액" = "구리시액, 알칼리성"), "박층크로마토그래프용 X" = "X, 박층크로마토그래프용"
+        target = r.alias.get(re.sub(r"\s", "", name))
+    if target is None and " " in name:
+        head, _, rest = name.partition(" ")
+        target = r.byname.get(_rg_key(f"{rest}, {head}"))
+    return target
+
+
+# 팝업 설명(_rg_popup_html 결과)에서 "이온교환수지, 강산성 참조." 한 문단만 있는 경우
+_RG_POPUP_REF_RE = re.compile(r'(<div class="rp">(?:&nbsp;|\s)*)([^<]+?)(\s*참조\.?\s*)(</div>)')
+
+
+def _link_popup_refs(r, popup_html, rid):
+    """시약 팝업 설명이 "X 참조"이면 X 에 그 시약으로 가는 링크(.rg-link, data-rg)를 단다. 팝업 안에서 누르면 그 시약 설명으로 바뀐다(ref-popup.js)."""
+    def repl(m):
+        target = _ref_target(r, m.group(2))
+        if target is None or target == rid:
+            return m.group(0)
+        eid = r.reagents[target]["eid"]
+        return f'{m.group(1)}<a href="#" class="ref-link rg-link" data-id="{eid}" data-rg="{target}">{m.group(2)}</a>{m.group(3)}{m.group(4)}'
+
+    return _RG_POPUP_REF_RE.sub(repl, popup_html)
+
+
 def _link_reagent_refs(r, html_text):
     def repl(m):
-        name = m.group(3).replace("&nbsp;", " ").strip()
-        target = r.byname.get(_rg_key(name))
-        if target is None:  # 본문 어순으로 쓴 이름("알칼리성구리시액" = "구리시액, 알칼리성"), "박층크로마토그래프용 X" = "X, 박층크로마토그래프용"
-            target = r.alias.get(re.sub(r"\s", "", name))
-        if target is None and " " in name:
-            head, _, rest = name.partition(" ")
-            target = r.byname.get(_rg_key(f"{rest}, {head}"))
+        target = _ref_target(r, m.group(3))
         if target is None or target == int(m.group(2)):
             return m.group(0)
         eid = r.reagents[target]["eid"]
@@ -675,7 +697,8 @@ def api_reagent(rid):
     if not (0 <= rid < len(r.reagents)):
         abort(404)
     it = r.reagents[rid]
-    resp = jsonify({"rg": rid, "eid": it["eid"], "label": it["label"], "name": it["name"], "html": _rg_popup_html(it["body"])})
+    # cat: 시약·시액/표준액 항목이 속한 큰 분류(doc 5 = 일반시험법). 팝업 이름표를 "일반시험법 > 시약·시액"으로 보이는 데 쓴다
+    resp = jsonify({"rg": rid, "eid": it["eid"], "cat": DOC_LABEL.get(5, ""), "label": it["label"], "name": it["name"], "html": _link_popup_refs(r, _rg_popup_html(it["body"]), rid)})
     resp.headers["Cache-Control"] = "private, no-cache"
     resp.add_etag()
     return resp.make_conditional(request)

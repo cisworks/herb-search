@@ -49,11 +49,12 @@ setTimeout(function () { document.documentElement.classList.remove('ui-pending')
         <div class="combo-dropdown" id="comboDropdown" style="display:none;"></div>
         <div class="combo-dropdown origin-dropdown" id="originDropdown" style="display:none;"></div>
       </div>
-      <!-- 검색 범위: 생약명·기원·과명 중 하나만 선택한다(서로 배타적, 선택된 것은 다른 것을 고르기 전에는 해제되지 않는다). 기본은 생약명. 과명을 선택하면 검색칸 목록(▾)에 과명 목록이 나온다 -->
+      <!-- 검색 범위: 생약명·기원·과명·본문(생약명·기원을 뺀 성상·확인시험·순도시험 등 본문) 중 하나만 선택한다(서로 배타적, 선택된 것은 다른 것을 고르기 전에는 해제되지 않는다). 기본은 생약명. 과명을 선택하면 검색칸 목록(▾)에 과명 목록이 나온다 -->
       <div class="search-scope" id="searchScope" role="group" aria-label="검색 범위">
         <label><input type="checkbox" value="title" checked> 생약명</label>
         <label><input type="checkbox" value="origin"> 기원</label>
         <label><input type="checkbox" value="family"> 과명</label>
+        <label><input type="checkbox" value="body"> 본문</label>
       </div>
       <div class="results" id="results" style="display:none;"></div>
     </div>

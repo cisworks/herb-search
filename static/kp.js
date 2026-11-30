@@ -1214,17 +1214,11 @@ initRefPopup({
   scope: '#detail .ref-link',
   clickRoot: detailBox,
   async load(link) {
-    if (link.dataset.rg) {
-      const r = await fetchReagentJson(link.dataset.rg);
-      return r && { cat: r.label, title: r.name, html: r.html };
-    }
+    if (link.dataset.rg) return reagentPopupInfo(link.dataset.rg);
     const text = await fetchEntry(Number(link.dataset.id));
     if (!text) return null;
     const e = JSON.parse(text);
     return { cat: e.cat, title: e.ko, text: entrySnippet(e.html || '') };
-  },
-  open(link) {
-    showEntry(Number(link.dataset.id), { back: true, backName: detailBox.dataset.itemName || '', rg: link.dataset.rg || '' });
   },
 });
 
