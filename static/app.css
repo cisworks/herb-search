@@ -1212,18 +1212,17 @@
     .left-panel.collapsed .tab-bar .tab-btn { display: block; }
     .left-panel.collapsed .tab-panel.active { display: block; }
     .tab-bar { flex-wrap: wrap; }
-    /* 탭 버튼('생약 검색', '생약제제 검색') 글자를 검색칸 글자(1.05rem)와 같은 크기로. 가장 긴 라벨(약 5.8em)이
-       탭 칸에 안 들어가는 좁은 화면에서는 칸 폭에 맞춰 줄인다(칸 폭 = (화면 폭 - 좌우 여백 16px - 간격 12px) / 3, 안쪽 여백 4px + 테두리 4px) */
-    /* 탭 세로폭: 두 줄 탭('생약규격집·/시험항목 검색') 기준으로 약전 검색 페이지의 탭 버튼과 같게 55.5px(테두리 4px + 안쪽 여백 + 줄 높이 1.3 x 2줄)로 맞춘다.
-       글자 크기가 화면 폭으로 달라져도 세로폭이 그대로이도록 위아래 여백을 글자 크기에서 계산한다. 한 줄 탭은 같은 줄의 높은 탭에 맞춰 늘어난다. */
+    /* 탭 버튼 글자 크기는 약전 검색 페이지의 탭('통칙·제제·시험법·일반정보')과 같은 식으로 정한다: 0.95rem, 칸에 안 들어가는 좁은 화면에서는 칸 폭에 맞춰 줄인다 */
+    /* 탭 세로폭: 두 줄 탭('생약규격집·/시험항목') 기준으로 약전 검색 페이지의 탭 버튼과 같게 47.2px(테두리 4px + 안쪽 여백 + 줄 높이 1.3 x 2줄,
+       원래 55.5px 의 85%)로 맞춘다. 글자 크기가 화면 폭으로 달라져도 세로폭이 그대로이도록 위아래 여백을 글자 크기에서 계산한다. 한 줄 탭은 같은 줄의 높은 탭에 맞춰 늘어난다. */
     .tab-bar .tab-btn {
-      --tab-fs: min(1.05rem, calc(((100vw - 28px) / 3 - 8px) / 5.9));
+      --tab-fs: min(0.95rem, calc(((100vw - 28px) / 3.75 - 8px) / 5.2));
       padding-left: 2px;
       padding-right: 2px;
       font-size: var(--tab-fs);
       line-height: 1.3;
-      padding-top: calc((51.5px - 2.6 * var(--tab-fs)) / 2);
-      padding-bottom: calc((51.5px - 2.6 * var(--tab-fs)) / 2);
+      padding-top: calc((43.2px - 2.6 * var(--tab-fs)) / 2);
+      padding-bottom: calc((43.2px - 2.6 * var(--tab-fs)) / 2);
     }
     /* '생약규격집·시험항목 검색'은 길어서 '생약규격집·' 다음에서 줄을 바꾸고(두 줄), 다른 탭과 같은 폭의 칸 하나를 쓴다 */
     .tab-bar #testTabBtn { flex: 1 1 0; padding-left: 2px; padding-right: 2px; }
@@ -1314,7 +1313,7 @@
     #detailWrap { scroll-margin-top: 13px; }
     /* 탭 칸이 넉넉해서 '생약규격집·시험항목 검색'을 줄 바꾸지 않고 한 줄로 보인다(탭 높이는 그대로) */
     .tab-bar #testTabBtn .tab-line { display: inline; }
-    .tab-bar .tab-btn { min-height: 55.5px; box-sizing: border-box; }  /* 한 줄이 되어도 탭 높이는 두 줄일 때(55.5px) 그대로 */
+    .tab-bar .tab-btn { min-height: 47.2px; box-sizing: border-box; }  /* 한 줄이 되어도 탭 높이는 두 줄일 때(47.2px) 그대로 */
   }
 
   /* 6) 손가락으로 누르는 화면(pointer: coarse)에서만 작은 버튼의 누르는 영역을 키운다. 마우스를 쓰는 PC에는 적용되지 않는다 */
