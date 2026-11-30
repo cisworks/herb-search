@@ -193,6 +193,7 @@
 .kp-site .cls-head { display: flex; align-items: center; gap: 8px; padding: 9px 16px; font-weight: 700; color: var(--main-dark); background: #f7faff; border-bottom: 1px solid var(--border); cursor: pointer; user-select: none; }
 .kp-site .cls-head:hover, .kp-site .cls-head:focus-visible, .kp-site .cls-head.kb-active { background: #edf3fb; outline: none; }
 .kp-site .cls-sign { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 14.58px; height: 14.58px; border: 1.5px solid var(--main); border-radius: 4px; font-size: 0.648rem; line-height: 1; color: var(--main); background: #fff; }  /* +/- 칸 크기·글자: 설명창 시험항목 버튼 오른쪽 접기 버튼(.toggle-icon)과 같게 */
+@media (pointer: coarse) { .kp-site .cls-sign { width: 16.04px; height: 16.04px; font-size: 0.7128rem; } }  /* 아이폰·아이패드: PC(14.58px)의 110%. 설명창 시험항목 오른쪽 접기 버튼(.toggle-icon)도 같은 크기 */
 .kp-site .cls-count { font-size: 0.8rem; font-weight: 500; color: var(--sub); }
 .kp-site .cls-body[hidden] { display: none; }
 .kp-site .cls-body > .result-item { padding-left: 40px; }

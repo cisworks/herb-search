@@ -1310,7 +1310,7 @@
     .detail-zoom-btn::after, .detail-orig-btn::after { content: ""; position: absolute; top: -9.2px; bottom: -9.2px; left: -3.5px; right: -3.5px; }  /* 테두리(1.5px) 안쪽 기준이라 보정한 값 */
     .link-btn { padding: 10px 0; }  /* 글자 크기는 그대로(5rem 폭에 "생약감별자료집"이 들어가야 한다), 누르는 높이만 키운다 */
     .link-menu-list a { padding: 12px 14px; }
-    .section .toggle-icon { width: 26px; height: 26px; font-size: 0.95rem; }
+    .section .toggle-icon { width: 16.04px; height: 16.04px; font-size: 0.7128rem; }  /* PC(14.58px, 0.648rem)의 110%. 약전 검색 분류별 목록의 +/- 칸(.cls-sign)과 같은 크기 */
     /* 성상/확인시험 등 시험항목 버튼(.label)과 생약명 아래 사진정보 등 버튼(.link-btn)의 세로폭을 같게 한다:
        둘 다 줄 높이를 18px 로 고정하고 위아래 6.3px 여백을 둔다(= 30.6px, 원래 34px 의 90%). 글자 크기가 달라도(.link-btn 은 칸에 맞춰 변한다) 높이는 같다 */
     .section .section-header .label { padding: 6.3px 12px; line-height: 18px; }
