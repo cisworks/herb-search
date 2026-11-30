@@ -113,7 +113,7 @@
 .kp-site .detail-name-line h2 .detail-zoom { display: inline-flex; vertical-align: middle; position: static; margin: 0 0 0 66.7px; }  /* 제목(배지) 오른쪽 끝에서 글자 크기 버튼까지: 생약 검색 화면과 같게(별 단추 자리 포함 66.7px, 모바일은 10px) */
 @media (max-width: 860px) { .kp-site .detail-name-line h2 .detail-zoom { margin-left: 10px; } }
 /* '원문' 버튼: 제목(+파일 구분 글자) 바로 뒤, 글자 크기 버튼 앞. 이름 줄이 아니라 제목(h2) 글자 흐름 안에 있어서 글자 가운데 맞춤으로 둔다 */
-.kp-site .detail-name-line h2 .detail-orig-btn { position: static; display: inline-flex; vertical-align: middle; margin: 0 0 0 10px; }
+.kp-site .detail-name-line h2 .detail-orig-btn { position: relative; top: 0; display: inline-flex; vertical-align: middle; margin: 0 0 0 10px; }
 /* 통칙·제제·시험법·정보 하위 항목 줄: [번호][이름 + 영문명] 두 칸. 이름 칸은 단어 단위로 줄바꿈되고 둘째 줄부터 첫 줄의 이름 글자 위치에 맞는다 */
 .kp-site .ref-row { flex-wrap: nowrap; column-gap: 6px; align-items: baseline; }
 .kp-site .ref-row .rno { flex: none; margin-right: 0; }

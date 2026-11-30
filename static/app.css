@@ -1293,6 +1293,9 @@
     /* 생약 설명 화면이 위로 올라와 멈출 때 상단 모서리 위에 여백을 둔다(아이폰과 같게: 아이폰 화면 녹화에서 사파리 주소창 아래 경계선과
        카드 상단 테두리 사이가 38px = 3배 화면에서 약 12.7px). 모바일 스크롤(scrollIntoView)이 이 값만큼 아래에서 멈춘다 */
     #detailWrap { scroll-margin-top: 13px; }
+    /* 탭 칸이 넉넉해서 '생약규격집·시험항목 검색'을 줄 바꾸지 않고 한 줄로 보인다(탭 높이는 그대로) */
+    .tab-bar #testTabBtn .tab-line { display: inline; }
+    .tab-bar .tab-btn { min-height: 55.5px; box-sizing: border-box; }  /* 한 줄이 되어도 탭 높이는 두 줄일 때(55.5px) 그대로 */
   }
 
   /* 6) 손가락으로 누르는 화면(pointer: coarse)에서만 작은 버튼의 누르는 영역을 키운다. 마우스를 쓰는 PC에는 적용되지 않는다 */
