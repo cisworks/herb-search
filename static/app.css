@@ -1331,6 +1331,13 @@
     .tab-btn { padding: 13px 4px; }
   }
 
+  /* 아이패드(폰이 아닌 터치 화면, 폭 740px 이상): 사진정보 등 버튼 칸 폭(5rem)은 그대로 두고 글자만 키운다. 가장 긴 라벨(7글자: "생약감별자료집",
+     "품질표준화연구" = .link-btn-long)이 칸에 딱 들어가는 크기(칸 폭 / 7 - 0.3px)로, 나머지는 폰과 같이 한 단계(1pt) 더 키운다 */
+  @media (pointer: coarse) and (min-width: 740px) {
+    .detail-title-actions .link-btn { font-size: calc(5rem / 7 - 0.3px + 1pt); }
+    .detail-title-actions .link-btn.link-btn-long { font-size: calc(5rem / 7 - 0.3px); }
+  }
+
   /* 7) 아이폰·아이패드: 상단 제목 표시부(header)를 뺀 아래 화면(.wrap)의 좌우 여백을 50% 줄인다(16px -> 8px). 가로 모드 아이패드도 포함.
      화면 폭으로 계산하는 값(탭 글자 크기, 시험항목 버튼 글자 크기)의 좌우 여백 값도 이에 맞춰 두었다. */
   @media (pointer: coarse), (hover: none), (max-width: 860px) {
