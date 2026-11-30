@@ -1312,9 +1312,9 @@
     .link-menu-list a { padding: 12px 14px; }
     .section .toggle-icon { width: 26px; height: 26px; font-size: 0.95rem; }
     /* 성상/확인시험 등 시험항목 버튼(.label)과 생약명 아래 사진정보 등 버튼(.link-btn)의 세로폭을 같게 한다:
-       둘 다 줄 높이를 18px 로 고정하고 위아래 8px 여백을 둔다(= 34px). 글자 크기가 달라도(.link-btn 은 칸에 맞춰 변한다) 높이는 같다 */
-    .section .section-header .label { padding: 8px 12px; line-height: 18px; }
-    .detail-title-actions .link-btn { padding: 8px 0; line-height: 18px; }
+       둘 다 줄 높이를 18px 로 고정하고 위아래 6.3px 여백을 둔다(= 30.6px, 원래 34px 의 90%). 글자 크기가 달라도(.link-btn 은 칸에 맞춰 변한다) 높이는 같다 */
+    .section .section-header .label { padding: 6.3px 12px; line-height: 18px; }
+    .detail-title-actions .link-btn { padding: 6.3px 0; line-height: 18px; }
     .tm-btn { padding: 6px 8px; font-size: 0.78rem; }
     /* 검색칸 오른쪽 ▾ 버튼: 누르면 나타나는 배경은 40x40 정사각형. 글자(▾)는 글꼴 때문에 상자 안에서 세로로 약 3px 아래로 치우쳐 보여서(아이폰 화면 녹화로 잼),
        글자 대신 같은 모양의 삼각형을 그려 정확히 가운데에 둔다. 크기는 기존 글자(약 6.7x6.3px)의 110%(7.4x7px).
