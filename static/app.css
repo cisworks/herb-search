@@ -1377,3 +1377,6 @@
 .ref-pop-rich .kp-aligntbl td:last-child { padding-right: 0; }
 .ref-pop-rich .kp-aligntbl td.ni { text-align: right; padding-right: 0; }
 .ref-pop-rich .kp-aligntbl td.nf { text-align: left; padding-right: 0.5em; }
+
+/* 본문 검색으로 연 설명창: 본문 속 검색어 칠하기(노란색) */
+.detail mark { background: #ffe58a; color: inherit; border-radius: 2px; padding: 0 1px; }

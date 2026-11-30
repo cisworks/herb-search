@@ -158,6 +158,7 @@
 .kp-body .kp-definition .kp-p:last-child { margin-bottom: 0; }
 .kp-body .section-content > .kp-p:last-child { margin-bottom: 0; }
 .kp-body .ref-link { color: var(--main-dark); }
+.section .label { line-height: normal; }  /* 시험항목 버튼 세로폭: 설명창이 물려받는 본문 줄 간격(1.75배) 대신 생약 검색과 같은 보통 줄 높이를 써서 두 페이지 버튼 높이를 맞춘다(손가락 화면은 app.css 의 `.section .section-header .label` 18px 지정이 더 구체적이라 그대로 우선) */
 
 
 /* 표 */

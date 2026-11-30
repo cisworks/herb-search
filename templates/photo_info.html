@@ -33,7 +33,7 @@
 <div class="cols">
 {% for col in columns %}
   <section class="col">
-    <h2>{{ col.title }}<small>Total : {{ col.photos|length }} · 사진을 누르면 확대</small></h2>
+    <h2>{{ col.title }}<small>(전체 <b>{{ col.photos|length }}</b>장)</small></h2>
     {% for p in col.photos %}
     <div class="photo"><div class="pic"><span class="no" aria-hidden="true">{{ loop.index }}</span><img src="{{ p.src }}" data-hi="{{ p.hi }}"{% if p.dpi %} data-dpi="{{ p.dpi }}" data-shown-dpi="{{ col.shown_dpi }}" data-photo="{{ p.photo }}" data-text="{{ p.text }}"{% endif %} loading="lazy" alt="{{ col.title }} {{ loop.index }}"></div></div>
     {% endfor %}

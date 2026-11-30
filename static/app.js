@@ -692,7 +692,7 @@ async function applyNav(st) {
       await showDetail(
         st.view.id,
         st.view.filterIdx >= 0 ? TEST_ITEMS[st.view.filterIdx] : undefined,
-        st.view.backId ? { backId: st.view.backId, backName: st.view.backName } : undefined,
+        { ...(st.view.backId ? { backId: st.view.backId, backName: st.view.backName } : {}), hl: st.view.hl || '' },
       );
     } else if (st.view.type === 'pdf') {
       setShownKey(st.view.key || '');
@@ -1545,8 +1545,8 @@ async function doBodySearch(q) {
     } else {
       resultsBox.innerHTML = `<div class="result-group origin-group"><div class="group-label">본문에 "${escapeHtml(q)}" 포함 (${body.total})</div>`
         + items.map(bodyRowHtml).join('') + '</div>';
-      resultsBox.querySelectorAll('.origin-item').forEach(el => el.addEventListener('click', () => showDetail(el.dataset.id)));
-      if (items.length === 1 && !navRestoring) showDetail(items[0].id, undefined, { replace: true });
+      resultsBox.querySelectorAll('.origin-item').forEach(el => el.addEventListener('click', () => showDetail(el.dataset.id, undefined, { hl: q })));
+      if (items.length === 1 && !navRestoring) showDetail(items[0].id, undefined, { replace: true, hl: q });
       applyShownHighlight();
       fitNameResultsHeight();
     }
@@ -1951,7 +1951,7 @@ async function showDetail(id, filterItem, opts = {}) {
   // 복원돼도 '← 돌아가기' 버튼이 그대로 보이게 한다.
   const back = opts.backId ? { backId: opts.backId, backName: opts.backName || '' } : {};
   navSet(
-    { view: { type: 'item', id: item.id, filterIdx: filterItem ? TEST_ITEMS.indexOf(filterItem) : -1, ...back } },
+    { view: { type: 'item', id: item.id, filterIdx: filterItem ? TEST_ITEMS.indexOf(filterItem) : -1, ...back, ...(opts.hl ? { hl: opts.hl } : {}) } },
     opts.replace ? 'replace' : 'push',
   );
 
@@ -2034,6 +2034,47 @@ async function showDetail(id, filterItem, opts = {}) {
   }
   _showDetailBox();
   if (typeof famRefreshCurrent === 'function') famRefreshCurrent();
+  // 본문 검색으로 연 경우: 설명창 본문에서도 검색어를 노란색으로 칠하고, 처음 나오는 곳으로 가서 보여 준다
+  if (opts.hl) {
+    const first = highlightIn(detailBox, opts.hl);
+    if (first) setTimeout(() => first.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60);
+  }
+}
+
+// 설명창 본문(항목 이름 줄·버튼 제외)에서 검색어를 찾아 <mark> 로 칠한다(공백이 달라도 찾는다, 대소문자 무시). 처음 칠한 곳(<mark>)을 돌려준다. 2글자 미만이면 칠하지 않는다.
+function highlightIn(root, query) {
+  const chars = [...query].filter(c => !/\s/.test(c));
+  if (chars.length < 2) return null;
+  const rx = new RegExp(chars.map(c => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s*'), 'gi');
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode(n) {
+      const el = n.parentElement;
+      if (!el || el.closest('.section-header, .detail-header, button, script, style')) return NodeFilter.FILTER_REJECT;
+      return NodeFilter.FILTER_ACCEPT;
+    },
+  });
+  const nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+  let first = null;
+  nodes.forEach(node => {
+    const text = node.nodeValue;
+    rx.lastIndex = 0;
+    let m, last = 0, frag = null;
+    while ((m = rx.exec(text)) && m[0]) {
+      frag = frag || document.createDocumentFragment();
+      if (m.index > last) frag.appendChild(document.createTextNode(text.slice(last, m.index)));
+      const mark = document.createElement('mark');
+      mark.textContent = m[0];
+      frag.appendChild(mark);
+      first = first || mark;
+      last = m.index + m[0].length;
+    }
+    if (frag) {
+      if (last < text.length) frag.appendChild(document.createTextNode(text.slice(last)));
+      node.parentNode.replaceChild(frag, node);
+    }
+  });
+  return first;
 }
 
 // 국가생약정보(nifds.go.kr)의 해당 생약 페이지를 새 창으로 여는 버튼("사진정보",

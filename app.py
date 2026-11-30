@@ -1699,7 +1699,7 @@ PHOTO_PAGE = """<!doctype html>
   .photo {{ margin: 0 auto 36px; }}
   .photo img {{ max-width: 100%; height: auto; border-radius: 6px; box-shadow: 0 1px 6px rgba(0,0,0,.2); }}
 </style></head><body>
-<div class="count">※ Total : {total}</div>
+<div class="count">※ (전체 <b>{total}</b>장)</div>
 {photos}
 </body></html>"""
 
