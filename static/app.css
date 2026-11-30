@@ -350,14 +350,14 @@
       align-items: center;
       justify-content: center;
       flex: none;
-      width: 26px;
-      height: 26px;
+      width: 16.04px;  /* 설명창 시험항목 오른쪽 접기 버튼(.toggle-icon), 약전 검색 분류별 목록의 +/- 칸(.cls-sign)과 같은 크기 */
+      height: 16.04px;
       padding: 0;
       border: 1px solid var(--main);
       border-radius: 4px;
       background: #fff;
       color: var(--main-dark);
-      font-size: 0.95rem;
+      font-size: 0.7128rem;
       font-weight: 700;
       line-height: 1;
       cursor: pointer;
