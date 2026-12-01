@@ -1406,7 +1406,7 @@ def api_origin_search():
     검색 결과 카드에 나오므로 뺀다. 각 항목에는 일치한 부분 둘레의 기원 문장 조각(snippet: 앞/일치/뒤)을 붙인다."""
     raw = (request.args.get("q") or "").strip()
     q = _normalize(raw)
-    if len(q) < 2:
+    if not q:  # 기원만 검색하는 경우(names=1)는 한 글자도 찾는다. 입력 중 추천 목록(생약명+기원)은 화면(app.js)에서 두 글자 이상일 때만 부른다
         return jsonify({"q": raw, "total": 0, "items": []})
     if not _ORIGIN_NORM:
         for e in ENTRIES:

@@ -1751,14 +1751,14 @@ async function doNameSearch(q) {
 async function doOriginSearch(q) {
   const seq = ++requestSeq;
   let origin = null;
-  if (q.replace(/\s+/g, '').length >= 2) {
+  if (q.replace(/\s+/g, '').length >= 1) {  // 기원만 검색할 때는 한 글자도 찾는다
     try { origin = await (await fetch('/api/origin_search?limit=all&names=1&q=' + encodeURIComponent(q))).json(); } catch (e) { origin = null; }
   }
   const items = origin ? origin.items : [];
   if (seq === requestSeq) {
     resultsBox.style.display = 'flex';
     if (!items.length) {
-      resultsBox.innerHTML = `<div class="empty-msg">${origin ? `기원에 "${escapeHtml(q)}"이(가) 들어 있는 생약이 없습니다.` : '기원 검색은 2글자 이상 입력하세요.'}</div>`;
+      resultsBox.innerHTML = `<div class="empty-msg">${origin ? `기원에 "${escapeHtml(q)}"이(가) 들어 있는 생약이 없습니다.` : '기원 검색 결과를 받지 못했습니다.'}</div>`;
     } else {
       resultsBox.innerHTML = `<div class="result-group origin-group"><div class="group-label">기원에 "${escapeHtml(q)}" 포함 (${origin.total})</div>`
         + items.map(originRowHtml).join('') + '</div>';
