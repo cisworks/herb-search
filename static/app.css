@@ -115,6 +115,9 @@
      목록 너비와 분할선 위치는 그대로 둔다. --lp-w 는 JS 가 정한 패널 너비(인라인 width)를 옮겨 둔 값이다(syncLeftWidthVar).
      (PC 배치에서만. 폰·태블릿 세로 배치는 페이지 전체가 스크롤되어 이 패널은 스크롤되지 않는다.) */
   @media (min-width: 861px) {
+    /* PC 배치: 패널의 최대 높이(JS fitLeftPanelHeight)가 이미 창 아래끝에서 24px 를 비워 두므로, 맨 아래 목록(.results)의 아래 여백(24px)은 0 으로 한다.
+       안 그러면 그 여백이 한 번 더 계산되어, 결과 카드가 화면 안에 다 보이는데도(창 아래에서 24~48px 위에 끝나도) 패널이 넘친다고 보고 스크롤 막대가 생긴다. */
+    .left-panel .results { margin-bottom: 0; }
     .left-panel.has-scroll:not(.dropdown-open):not(.collapsed):has(:is(#nameTab, #textTab, #drugTab.body-mode).active) { width: calc(var(--lp-w, 359px) + 12px) !important; margin-right: -12px; scrollbar-width: auto; }
     .left-panel.has-scroll:not(.dropdown-open):not(.collapsed):has(:is(#nameTab, #textTab, #drugTab.body-mode).active)::-webkit-scrollbar { display: block; width: 12px; }
     .left-panel.has-scroll:not(.dropdown-open):not(.collapsed):has(:is(#nameTab, #textTab, #drugTab.body-mode).active)::-webkit-scrollbar-track { background: transparent; }
@@ -145,10 +148,10 @@
     /* 왼쪽 패널(스크롤바)과 이 바 사이 간격(.wrap gap 20px)만 10%(2px) 줄이고,
        오른쪽 화면 위치는 그대로 두려고 오른쪽 여백을 같은 만큼 늘린다. */
     margin: 0 2px 0 -2px;
+    /* 높이: 창 높이(100vh)로 고정하지 않고 양쪽 패널 중 큰 쪽(= 페이지 내용 높이)까지 늘어난다(align-self: stretch).
+       창 높이로 고정하면 선이 시작 위치(약 112px)부터 창 높이만큼 내려가 창 아래로 삐져나오고, 내용이 창에 딱 맞는 홈 화면에서도 페이지가 아래로 스크롤되어 선만 길게 남는다. */
     align-self: stretch;
-    position: sticky;
-    top: 24px;
-    height: calc(100vh - 48px);
+    position: relative;  /* 가운데 선(::after, position: absolute)이 이 막대를 기준으로 자리를 잡게 한다(없으면 화면 전체를 기준으로 가운데에 선이 그려진다) */
     cursor: col-resize;
     z-index: 5;
   }
@@ -166,6 +169,11 @@
   .panel-resizer:hover::after,
   .panel-resizer.dragging::after {
     background: var(--main);
+  }
+  /* PC 배치: 오른쪽 화면(처음 배경 그림 칸)은 창 아래 24px 위까지 채우고 왼쪽 패널도 같은 간격을 두므로, 페이지 아래 여백도 24px 로 맞춘다
+     (60px 이면 홈 화면에서도 페이지가 그만큼 아래로 스크롤된다) */
+  @media (min-width: 861px) {
+    .wrap { padding-bottom: 24px; }
   }
   @media (max-width: 860px) {
     .wrap { flex-direction: column; }
