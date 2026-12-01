@@ -115,11 +115,11 @@
      목록 너비와 분할선 위치는 그대로 둔다. --lp-w 는 JS 가 정한 패널 너비(인라인 width)를 옮겨 둔 값이다(syncLeftWidthVar).
      (PC 배치에서만. 폰·태블릿 세로 배치는 페이지 전체가 스크롤되어 이 패널은 스크롤되지 않는다.) */
   @media (min-width: 861px) {
-    .left-panel.has-scroll:not(.dropdown-open):not(.collapsed):has(:is(#nameTab, #textTab).active) { width: calc(var(--lp-w, 359px) + 12px) !important; margin-right: -12px; scrollbar-width: auto; }
-    .left-panel.has-scroll:not(.dropdown-open):not(.collapsed):has(:is(#nameTab, #textTab).active)::-webkit-scrollbar { display: block; width: 12px; }
-    .left-panel.has-scroll:not(.dropdown-open):not(.collapsed):has(:is(#nameTab, #textTab).active)::-webkit-scrollbar-track { background: transparent; }
-    .left-panel.has-scroll:not(.dropdown-open):not(.collapsed):has(:is(#nameTab, #textTab).active)::-webkit-scrollbar-thumb { background: #b9c3d0; border: 3px solid transparent; background-clip: padding-box; border-radius: 8px; }
-    .left-panel.has-scroll:not(.dropdown-open):not(.collapsed):has(:is(#nameTab, #textTab).active)::-webkit-scrollbar-thumb:hover { background: #8d9aab; border: 3px solid transparent; background-clip: padding-box; }
+    .left-panel.has-scroll:not(.dropdown-open):not(.collapsed):has(:is(#nameTab, #textTab, #drugTab.body-mode).active) { width: calc(var(--lp-w, 359px) + 12px) !important; margin-right: -12px; scrollbar-width: auto; }
+    .left-panel.has-scroll:not(.dropdown-open):not(.collapsed):has(:is(#nameTab, #textTab, #drugTab.body-mode).active)::-webkit-scrollbar { display: block; width: 12px; }
+    .left-panel.has-scroll:not(.dropdown-open):not(.collapsed):has(:is(#nameTab, #textTab, #drugTab.body-mode).active)::-webkit-scrollbar-track { background: transparent; }
+    .left-panel.has-scroll:not(.dropdown-open):not(.collapsed):has(:is(#nameTab, #textTab, #drugTab.body-mode).active)::-webkit-scrollbar-thumb { background: #b9c3d0; border: 3px solid transparent; background-clip: padding-box; border-radius: 8px; }
+    .left-panel.has-scroll:not(.dropdown-open):not(.collapsed):has(:is(#nameTab, #textTab, #drugTab.body-mode).active)::-webkit-scrollbar-thumb:hover { background: #8d9aab; border: 3px solid transparent; background-clip: padding-box; }
   }
   .left-panel.dropdown-open { overflow: visible; }
   /* 생약 검색 검색칸 밑 검색 범위(□ 제목  □ 기원  □ 제목+기원): 하나만 고르는 네모 표시 */

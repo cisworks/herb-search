@@ -10,7 +10,7 @@
 document.documentElement.classList.add('ui-pending');
 setTimeout(function () { document.documentElement.classList.remove('ui-pending'); }, 2500);
 /* 생약 검색에서 시약·시액 링크로 들어온 경우(?rg=번호): 처음 화면(배경 그림)이 잠깐 보였다가 시약 항목으로 바뀌지 않게, 항목이 열릴 때까지 배경 그림을 숨긴다(kp.js 가 뗀다). 안 열려도 8초 뒤엔 보이게 한다 */
-if (/[?&]rg=\d/.test(location.search)) {
+if (/[?&](?:rg|id)=\d/.test(location.search)) {
   document.documentElement.classList.add('rg-pending');
   setTimeout(function () { document.documentElement.classList.remove('rg-pending'); }, 8000);
 }
@@ -43,8 +43,8 @@ if (/[?&]rg=\d/.test(location.search)) {
   <div class="left-panel">
     <div class="tab-bar">
       <button type="button" class="tab-btn active" id="drugTabBtn" data-tab="drugTab">의약품 등</button>
-      <button type="button" class="tab-btn" id="refTabBtn" data-tab="refTab"><span class="tab-long">통칙·제제총칙·일반시험법·일반정보</span><span class="tab-short">통칙·제제·시험법·일반정보</span><span class="tab-pc"><span class="tab-line">통칙·제제·</span><span class="tab-line">시험법·정보</span></span></button>
-      <button type="button" class="tab-btn" id="textTabBtn" data-tab="textTab">본문</button>
+      <button type="button" class="tab-btn" id="refTabBtn" data-tab="refTab"><span class="tab-long">통칙·제제총칙·일반정보</span><span class="tab-short">통칙·제제총칙·일반정보</span><span class="tab-pc"><span class="tab-line">통칙·제제총칙·</span><span class="tab-line">일반정보</span></span></button>
+      <button type="button" class="tab-btn" id="methodTabBtn" data-tab="methodTab">일반시험법</button>
       <button type="button" class="collapse-btn" id="leftPanelCollapseBtn" title="왼쪽 화면 접기" aria-label="왼쪽 화면 접기">◀</button>
     </div>
 
@@ -54,23 +54,36 @@ if (/[?&]rg=\d/.test(location.search)) {
         <button type="button" class="combo-toggle" id="drugToggle" aria-label="의약품 전체 목록 보기" title="의약품 전체 목록 보기">▾</button>
         <div class="combo-dropdown" id="drugDropdown" style="display:none;"></div>
       </div>
+      <!-- 검색 범위: 제목(의약품 이름) / 본문(약전 전체 본문) 중 하나만 선택한다(서로 배타적, 선택된 것은 다른 것을 고르기 전에는 해제되지 않는다). 기본은 제목 -->
+      <div class="search-scope" id="drugScope" role="group" aria-label="검색 범위">
+        <label><input type="checkbox" value="title" checked> 제목</label>
+        <label><input type="checkbox" value="body"> 본문</label>
+      </div>
       <div class="results" id="drugResults" style="display:none;"></div>
+      <div class="results" id="textResults" style="display:none;"></div>
     </div>
 
     <div class="tab-panel" id="refTab">
       <div class="search-box">
-        <input type="text" id="refInput" placeholder="항목을 선택하세요." autocomplete="off" readonly inputmode="none">
+        <input type="text" id="refInput" placeholder="검색어를 입력하거나 목록에서 선택하세요." autocomplete="off">
         <button type="button" class="combo-toggle" id="refToggle" aria-label="통칙·제제총칙·일반시험법·일반정보 항목 목록 보기" title="통칙·제제총칙·일반시험법·일반정보 항목 목록 보기">▾</button>
         <div class="combo-dropdown" id="refDropdown" style="display:none;"></div>
       </div>
       <div class="results" id="refResults" style="display:none;"></div>
     </div>
 
-    <div class="tab-panel" id="textTab">
+    <div class="tab-panel" id="methodTab">
       <div class="search-box">
-        <input type="text" id="textInput" placeholder="본문에서 찾을 말을 입력하세요. (2글자 이상)" autocomplete="off">
+        <input type="text" id="methodInput" placeholder="시험법 이름을 입력하거나 목록에서 선택하세요." autocomplete="off">
+        <button type="button" class="combo-toggle" id="methodToggle" aria-label="일반시험법 전체 목록 보기" title="일반시험법 전체 목록 보기">▾</button>
+        <div class="combo-dropdown" id="methodDropdown" style="display:none;"></div>
       </div>
-      <div class="results" id="textResults" style="display:none;"></div>
+      <!-- 검색 범위: 제목(시험법 이름) / 본문 중 하나만 선택한다(선택된 것은 다른 것을 고르기 전에는 해제되지 않는다). 기본은 제목 -->
+      <div class="search-scope" id="methodScope" role="group" aria-label="검색 범위">
+        <label><input type="checkbox" value="title" checked> 제목</label>
+        <label><input type="checkbox" value="body"> 본문</label>
+      </div>
+      <div class="results" id="methodResults" style="display:none;"></div>
     </div>
   </div>
   <div class="panel-resizer" id="panelResizer"></div>

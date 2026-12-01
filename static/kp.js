@@ -8,8 +8,20 @@ const refInput = document.getElementById('refInput');
 const refToggle = document.getElementById('refToggle');
 const refDropdown = document.getElementById('refDropdown');
 const refResultsBox = document.getElementById('refResults');
-const textInput = document.getElementById('textInput');
-const textResultsBox = document.getElementById('textResults');
+const methodInput = document.getElementById('methodInput');
+const methodToggle = document.getElementById('methodToggle');
+const methodDropdown = document.getElementById('methodDropdown');
+const methodResultsBox = document.getElementById('methodResults');
+const textResultsBox = document.getElementById('textResults');  // 본문 검색 결과(의약품 등 탭 안, 검색 범위를 '본문'으로 바꿨을 때 drugResults 대신 보인다)
+const drugScopeEl = document.getElementById('drugScope');
+const textInput = drugInput;  // 본문 검색도 의약품 등 탭의 검색칸을 쓴다
+const bodyMode = () => !!drugScopeEl.querySelector('input[value=body]').checked;
+const methodScopeEl = document.getElementById('methodScope');
+const methodBody = () => !!methodScopeEl.querySelector('input[value=body]').checked;
+// 본문까지 찾는 검색인가: 의약품 등 탭(범위 '본문'), 일반시험법 탭(범위 '본문'), 통칙·제제총칙·일반정보 탭(늘 제목+본문)
+const isTextSearch = (tab) => (tab === 'drug' && bodyMode()) || (tab === 'method' && methodBody()) || tab === 'ref';
+// 전체 목록(▾)이 없는 검색: 의약품 등·일반시험법 탭의 '본문' 범위
+const noListMode = (tab) => (tab === 'drug' && bodyMode()) || (tab === 'method' && methodBody());
 const detailBox = document.getElementById('detail');
 const detailPlaceholder = document.getElementById('detailPlaceholder');
 const leftPanelEl = document.querySelector('.left-panel');
@@ -36,7 +48,7 @@ function tabLabelText(btn) {
 // 처음 너비: 검색칸 안내 문구가 잘리지 않고 다 보이는 만큼(가장 긴 안내 문구 기준)
 function computeInitialLeftWidth(leftPanel) {
   let inputNeeded = 0;
-  [drugInput, refInput, textInput].forEach(inp => {
+  [drugInput, refInput, methodInput].forEach(inp => {
     const st = getComputedStyle(inp);
     const font = `${st.fontWeight} ${st.fontSize} ${st.fontFamily}`;
     const w = measureTextWidth(inp.placeholder, font) * (parseFloat(st.fontSize) - 1.33) / parseFloat(st.fontSize);  // 안내 문구는 1pt 작게
@@ -410,15 +422,17 @@ centerPlaceholderArt();
 
 // 의약품등 검색 결과 카드는 목록이 길면 화면 아래끝(창 아래 24px 위)까지 늘어난다(통칙·제제·시험법·정보 탭의 카드와 같다). 그 안에서 스크롤된다.
 function fitDrugResultsHeight() {
-  const g = drugResultsBox.querySelector('.result-group');
-  if (!g || drugResultsBox.style.display === 'none') return;
-  if (window.matchMedia('(max-width: 860px)').matches) {  // 모바일은 페이지 전체가 스크롤되므로 기본 높이를 쓴다
-    g.style.maxHeight = '';
-    return;
-  }
-  const top = g.getBoundingClientRect().top;
-  if (top <= 0) return;  // 숨겨진 탭 등 위치를 잴 수 없을 때
-  g.style.maxHeight = Math.max(160, window.innerHeight - top - 24) + 'px';
+  [drugResultsBox, methodResultsBox].forEach((box) => {  // 의약품 등 탭과 일반시험법 탭의 검색 결과 카드
+    const g = box.querySelector('.result-group');
+    if (!g || box.style.display === 'none') return;
+    if (window.matchMedia('(max-width: 860px)').matches) {  // 모바일은 페이지 전체가 스크롤되므로 기본 높이를 쓴다
+      g.style.maxHeight = '';
+      return;
+    }
+    const top = g.getBoundingClientRect().top;
+    if (top <= 0) return;  // 숨겨진 탭 등 위치를 잴 수 없을 때
+    g.style.maxHeight = Math.max(160, window.innerHeight - top - 24) + 'px';
+  });
 }
 window.addEventListener('resize', fitDrugResultsHeight);
 
@@ -510,7 +524,10 @@ function dropdownHtml(tab, items) {
     const label = `<div class="group-label"><span>의약품각조 전체 목록 (${items.length})</span><label class="cls-check"><input type="checkbox" id="clsCheck"${clsMode ? ' checked' : ''}> 분류별</label></div>`;
     return label + (clsMode ? groupedDrugHtml(items) : items.map(it => rowHtml(it, true)).join(''));
   }
-  // 목록에는 문서 넷("[별표 1] 통칙", "[별표 2] 제제총칙", "[별표 5] 일반시험법", "[별표 6] 일반정보")이 +/− 기호 없이 한 줄씩 나온다.
+  if (tab === 'method') {  // 일반시험법 탭: 시험법 전체 목록(번호·이름 줄)
+    return `<div class="group-label"><span>일반시험법 전체 목록 (${items.length})</span></div>` + refRowsHtml(items, false);
+  }
+  // 목록에는 문서 셋("[별표 1] 통칙", "[별표 2] 제제총칙", "[별표 6] 일반정보")이 +/− 기호 없이 한 줄씩 나온다.
   // 문서 이름 줄을 누르면 그 문서를 고른다(검색칸에 문서 이름, 아래 카드에 그 문서의 항목들). 항목은 카드에서 고른다.
   const cats = [];
   items.forEach(it => {
@@ -543,6 +560,7 @@ function refRowsHtml(items, showCat) {
 const combos = {
   drug: { tab: 'drug', input: drugInput, toggle: drugToggle, dropdown: drugDropdown, items: null, token: 0 },
   ref: { tab: 'ref', input: refInput, toggle: refToggle, dropdown: refDropdown, items: null, token: 0 },
+  method: { tab: 'method', input: methodInput, toggle: methodToggle, dropdown: methodDropdown, items: null, token: 0 },
 };
 
 const suggests = [];  // 검색칸 추천 문구 팝업들(makeSuggest 가 채운다)
@@ -570,6 +588,7 @@ function closeDropdown(c) {
 function closeAllDropdowns() { Object.values(combos).forEach(closeDropdown); closeSuggests(); }
 combos.drug.dropdown.addEventListener('scroll', () => { if (combos.drug.dropdown.style.display === 'block') combos.drug.savedScroll = combos.drug.dropdown.scrollTop; }, { passive: true });
 async function openDropdown(c) {
+  if (noListMode(c.tab)) return;  // 본문 검색 중에는 전체 목록(▾)을 열지 않는다
   closeSuggests();  // 추천 문구 팝업이 열려 있으면 닫고 전체 목록을 보여 준다
   const token = ++c.token;
   const items = await getList(c.tab);
@@ -639,7 +658,7 @@ Object.values(combos).forEach(c => {
 });
 
 // 검색(Enter, 목록에서 고름)을 마친 뒤 검색칸을 다시 누르면 검색어 전체를 블록 선택한다. 입력 중에는 false.
-const searchDone = { drug: false, ref: false, text: false };
+const searchDone = { drug: false, ref: false, method: false };
 
 // 통칙·제제·시험법·정보 탭: 입력칸은 읽기 전용이고, 목록에서 항목을 고르면 그 항목이 속한 문서(통칙/제제총칙/일반시험법/일반정보)의
 // 항목들이 아래 카드에 나오고(고른 항목 표시) 오른쪽에 내용이 열린다.
@@ -648,6 +667,7 @@ const searchDone = { drug: false, ref: false, text: false };
 // 검색칸에는 "상위 항목"(문서 이름 또는 묶음 머리 항목)만 나온다. 카드에서 하위 항목을 눌러도 검색칸은 그대로이고, 카드는 다시 그려지지 않아
 // 스크롤 위치가 유지되며 눌린 줄에만 선택 표시가 붙는다. 목록(▾)에서 하위 항목을 직접 고르면 그 상위 항목이 검색칸에 나오고 카드에서 그 줄이 보이게 한다.
 let refParentKey = '';   // 'cat:문서이름' 또는 묶음 머리 항목의 id(문자열)
+let refSearchMode = false;  // 검색어를 입력해 찾은 결과를 보이는 중(카드가 문서/묶음 하위 항목이 아니라 검색 결과)
 let refSelectedId = null;  // 마지막으로 연 항목(목록을 다시 열 때 그 자리를 펼쳐 두는 데 쓴다)
 function refTitle(it) { return `${it.no && it.kind === 'ref' ? it.no + '. ' : ''}${it.ko}`; }
 const refIsGroupHead = (it) => it.no && /^\d+$/.test(it.no) && it.group && it.group.startsWith(it.no + '.');
@@ -678,6 +698,8 @@ function showRefCard(titleHtml, itemsHtml, items) {
 async function renderRefParent(key) {
   const all = await getList('ref');
   refParentKey = key;
+  refSearchMode = false;
+  delete refResultsBox.dataset.q;
   if (key.startsWith('cat:')) {
     const cat = key.slice(4);
     const same = all.filter(x => x.cat === cat);
@@ -715,9 +737,6 @@ async function renderRefSelection(it) {
   refSelectedId = it.id;
   await renderRefParent(await refParentKeyFor(it));
 }
-refInput.addEventListener('click', () => {
-  if (refDropdown.style.display !== 'block') openDropdown(combos.ref);
-});
 // 목록 밖을 누르면 목록을 닫는다
 document.addEventListener('click', (ev) => {
   if (!ev.target.closest('.search-box')) closeAllDropdowns();
@@ -773,7 +792,7 @@ function activateTab(tabId) {
   fitDrugResultsHeight();
 }
 function focusTabInput(tabId) {
-  const box = { drugTab: drugInput, refTab: refInput, textTab: textInput }[tabId];
+  const box = { drugTab: drugInput, refTab: refInput, methodTab: methodInput }[tabId];
   if (box) box.focus({ preventScroll: true });
 }
 tabButtons.forEach(btn => {
@@ -785,7 +804,7 @@ tabButtons.forEach(btn => {
 });
 
 // ---- 브라우저 뒤로/앞으로 ------------------------------------------------------------------------
-let navState = { tab: 'drugTab', q: { drug: '', ref: '', text: '' }, view: null };
+let navState = { tab: 'drugTab', q: { drug: '', dm: 'title', ref: '', rm: 'k', method: '', mm: 'title' }, view: null };
 let navLast = JSON.stringify(navState);
 let navRestoring = false;
 history.replaceState(JSON.parse(navLast), '');
@@ -799,7 +818,24 @@ function navSet(patch, mode = 'push') {
   else history.pushState(JSON.parse(s), '');
 }
 function setQuery(tab, q) {
-  navSet({ q: { ...navState.q, [tab]: q } }, 'replace');
+  const patch = { [tab]: q };
+  if (tab === 'drug') patch.dm = bodyMode() ? 'body' : 'title';  // 의약품 등 탭의 검색 범위(제목/본문)도 같이 적어 둔다
+  if (tab === 'method') patch.mm = methodBody() ? 'body' : 'title';  // 일반시험법 탭의 검색 범위
+  if (tab === 'ref') patch.rm = refSearchMode ? 'q' : 'k';  // 통칙·제제총칙·일반정보 탭: q = 입력해 찾은 검색어, k = 목록에서 고른 문서/묶음
+  navSet({ q: { ...navState.q, ...patch } }, 'replace');
+}
+// 일반시험법 탭 검색 범위(제목/본문)를 바꾼다(체크 표시, 검색칸 안내 문구, 전체 목록(▾) 단추)
+function setMethodScope(mode) {
+  methodScopeEl.querySelectorAll('input').forEach(i => { i.checked = i.value === mode; });
+  methodInput.placeholder = mode === 'body' ? '본문에서 찾을 말을 입력하세요. (2글자 이상)' : '시험법 이름을 입력하거나 목록에서 선택하세요.';
+  methodToggle.hidden = mode === 'body';
+}
+// 검색 범위(제목/본문)를 바꾼다(체크 표시와 검색칸 안내 문구)
+function setDrugScope(mode) {
+  drugScopeEl.querySelectorAll('input').forEach(i => { i.checked = i.value === mode; });
+  drugInput.placeholder = mode === 'body' ? '본문에서 찾을 말을 입력하세요. (2글자 이상)' : '의약품명을 입력하거나 목록에서 선택하세요.';
+  document.getElementById('drugTab').classList.toggle('body-mode', mode === 'body');
+  document.getElementById('drugToggle').hidden = mode === 'body';  // 본문 검색에는 전체 목록(▾)이 없다
 }
 function hideDetail() {
   detailBox.classList.remove('show');
@@ -809,25 +845,46 @@ function hideDetail() {
   setShownKey('');
   positionDetailResizer();
 }
-const INPUTS = { drug: drugInput, ref: refInput, text: textInput };
+const INPUTS = { drug: drugInput, ref: refInput, method: methodInput };
 async function applyNav(st) {
   navRestoring = true;
   try {
     activateTab(st.tab);
-    for (const tab of ['drug', 'text']) {
-      const q = (st.q && st.q[tab]) || '';
-      if (INPUTS[tab].value.trim() === q) continue;
-      INPUTS[tab].value = q;
-      if (q) await (tab === 'text' ? runTextSearch(q) : runNameSearch(tab, q));
-      else clearResults(tab);
+    {  // 의약품 등 탭: 검색 범위(제목/본문)와 검색어
+      const q = (st.q && st.q.drug) || '';
+      const dm = (st.q && st.q.dm) === 'body' ? 'body' : 'title';
+      const modeChanged = dm !== (bodyMode() ? 'body' : 'title');
+      if (modeChanged) setDrugScope(dm);
+      if (modeChanged || drugInput.value.trim() !== q) {
+        drugInput.value = q;
+        if (q) await (dm === 'body' ? runTextSearch(q) : runNameSearch('drug', q));
+        else { clearResults('drug'); clearResults('text'); }
+      }
+    }
+    {  // 일반시험법 탭
+      const q = (st.q && st.q.method) || '';
+      const mm = (st.q && st.q.mm) === 'body' ? 'body' : 'title';
+      const mChanged = mm !== (methodBody() ? 'body' : 'title');
+      if (mChanged) setMethodScope(mm);
+      if (mChanged || methodInput.value.trim() !== q) {
+        methodInput.value = q;
+        if (q) await (mm === 'body' ? runMethodSearch(q) : runNameSearch('method', q));
+        else clearResults('method');
+      }
     }
     const refQ = (st.q && st.q.ref) || '';
-    if (refStateKey() !== refQ) {
+    if (st.q && st.q.rm === 'q' && refQ) {  // 입력해 찾은 검색어
+      if (!refSearchMode || refInput.value.trim() !== refQ) {
+        refInput.value = refQ;
+        await runRefSearch(refQ);
+      }
+    } else if (refSearchMode || refStateKey() !== refQ) {
       if (refQ) {
         await renderRefParent(refQ);
       } else {
         refSelectedId = null;
         refParentKey = '';
+        refSearchMode = false;
         refInput.value = '';
         clearResults('ref');
       }
@@ -846,7 +903,7 @@ window.addEventListener('popstate', (ev) => {
 });
 
 // ---- 검색 ---------------------------------------------------------------------------------------
-const RESULT_BOX = { drug: drugResultsBox, ref: refResultsBox, text: textResultsBox };
+const RESULT_BOX = { drug: drugResultsBox, ref: refResultsBox, method: methodResultsBox, text: textResultsBox };
 function clearResults(tab) {
   RESULT_BOX[tab].style.display = 'none';
   RESULT_BOX[tab].innerHTML = '';
@@ -854,7 +911,7 @@ function clearResults(tab) {
 
 let shownKey = '';
 function applyShownHighlight() {
-  [drugResultsBox, refResultsBox, textResultsBox].forEach(box => {
+  [drugResultsBox, refResultsBox, methodResultsBox, textResultsBox].forEach(box => {
     box.querySelectorAll('.result-item').forEach(el => {
       el.classList.toggle('selected', !!shownKey && `id:${el.dataset.id}` === shownKey);
     });
@@ -897,6 +954,7 @@ async function runNameSearch(tab, q, quiet) {
   const res = await fetch(`${KP}/api/search?tab=${tab}&q=${encodeURIComponent(q)}`);
   const data = await res.json();
   if (seq === requestSeq) {
+    if (tab === 'drug') clearResults('text');  // (본문 검색 결과는 걷는다)
     renderNameResults(tab, data.items, q);
     setQuery(tab, q);
     if (!quiet && data.items.length === 1 && !navRestoring) showEntry(data.items[0].id, { replace: true });
@@ -914,8 +972,7 @@ function textRowHtml(it) {
 
 // 본문 검색 결과: [별표 1] 통칙, [별표 2] 제제총칙, ... hwpx 파일 순서대로 카드를 나누고, 카드 안에서는 문서에 나오는 순서대로 보인다.
 // 파일마다 처음 100개만 보이고 "더 보기"로 이어서 받는다.
-function renderTextResults(data, q) {
-  const box = textResultsBox;
+function renderTextResults(data, q, box = textResultsBox) {
   box.style.display = 'flex';
   const groups = data.groups || [];
   if (!groups.length) {
@@ -933,9 +990,13 @@ function renderTextResults(data, q) {
     </div>`).join('');
   box.dataset.q = q;
   applyShownHighlight();
+  if (box === methodResultsBox) fitDrugResultsHeight();
+  if (box === refResultsBox) fitRefResultsHeight();
 }
-textResultsBox.addEventListener('click', async (ev) => {
-  const q = textResultsBox.dataset.q || '';
+// 본문 검색 결과 카드(의약품 등 탭의 본문 검색, 일반시험법 탭의 제목+본문 검색)의 "더 보기"와 항목 누르기
+[textResultsBox, methodResultsBox, refResultsBox].forEach(box => box.addEventListener('click', async (ev) => {
+  const q = box.dataset.q || '';
+  if (box === refResultsBox && !q) return;  // (문서/묶음의 하위 항목 카드는 자기 클릭 처리가 따로 있다)
   const more = ev.target.closest('.text-more');
   if (more) {
     const group = more.closest('.result-group');
@@ -950,16 +1011,49 @@ textResultsBox.addEventListener('click', async (ev) => {
     applyShownHighlight();
     return;
   }
-  const row = ev.target.closest('.result-item');
+  const row = ev.target.closest('.result-item[data-id]');
   if (row) showEntry(Number(row.dataset.id), { hl: q });
-});
-async function runTextSearch(q) {
+}));
+// 일반시험법 탭의 '본문' 범위 검색: 일반시험법(별표 5)의 본문에서 찾는다(번호 순서). 한 글자는 본문 검색이 안 되므로 제목만 찾는다
+async function runMethodSearch(q) {
+  if (q.replace(/\s+/g, '').length < 2) return runNameSearch('method', q, true);
   const seq = ++requestSeq;
-  const res = await fetch(`${KP}/api/text?q=${encodeURIComponent(q)}`);
+  const res = await fetch(`${KP}/api/text?q=${encodeURIComponent(q)}&docs=5`);
   const data = await res.json();
   if (seq === requestSeq) {
+    renderTextResults(data, q, methodResultsBox);
+    setQuery('method', q);
+  }
+  return data;
+}
+// 통칙·제제총칙·일반정보 탭 검색: 이 세 문서(별표 1, 2, 6)의 제목과 본문에서 찾는다
+async function runRefSearch(q) {
+  refSearchMode = true;
+  refParentKey = '';
+  refSelectedId = null;
+  if (q.replace(/\s+/g, '').length < 2) return runNameSearch('ref', q, true);
+  const seq = ++requestSeq;
+  const res = await fetch(`${KP}/api/text?q=${encodeURIComponent(q)}&docs=1,2,6`);
+  const data = await res.json();
+  if (seq === requestSeq) {
+    renderTextResults(data, q, refResultsBox);
+    setQuery('ref', q);
+  }
+  return data;
+}
+// 탭별 검색(범위에 맞는 방식으로)
+function runSearch(tab, q, quiet) {
+  if (!isTextSearch(tab)) return runNameSearch(tab, q, quiet);
+  return tab === 'drug' ? runTextSearch(q) : tab === 'method' ? runMethodSearch(q) : runRefSearch(q);
+}
+async function runTextSearch(q) {
+  const seq = ++requestSeq;
+  const res = await fetch(`${KP}/api/text?q=${encodeURIComponent(q)}&docs=3,4`);  // 의약품 등 탭: 의약품각조 제1부·제2부 본문
+  const data = await res.json();
+  if (seq === requestSeq) {
+    clearResults('drug');  // (제목 검색 결과는 걷는다)
     renderTextResults(data, q);
-    setQuery('text', q);
+    setQuery('drug', q);
   }
   return data;
 }
@@ -985,13 +1079,15 @@ function setupSearchInput(tab) {
   });
   if (c) {
     input.addEventListener('click', () => {
+      if (noListMode(tab)) return;  // 본문 검색에는 전체 목록(▾)이 없다
       if (c.dropdown.style.display === 'block') closeDropdown(c);
       else if (wasFocused) openDropdown(c);
     });
   }
-  if (tab === 'text') {
-    // 검색(Enter, 목록에서 고름)을 마친 뒤 검색칸을 다시 누르면, 칸에 든 검색어에 해당하는 추천 문구를 다시 보여 준다
+  if (tab === 'drug') {
+    // 본문 검색: 검색(Enter, 목록에서 고름)을 마친 뒤 검색칸을 다시 누르면, 칸에 든 검색어에 해당하는 추천 문구를 다시 보여 준다
     input.addEventListener('click', () => {
+      if (!bodyMode()) return;
       const q = input.value.trim();
       if (q.replace(/\s+/g, '').length < 2 || textSuggest.isOpen()) return;
       suggestText(q);
@@ -1001,16 +1097,18 @@ function setupSearchInput(tab) {
     searchDone[tab] = false;
     clearTimeout(timers[tab]);
     if (c) closeDropdown(c);  // 검색어를 치면 펼쳐 둔 전체 목록은 닫고 검색 결과를 보여 준다
+    const text = isTextSearch(tab);
     const q = input.value.trim();
     if (!q) {
-      if (tab === 'text') textSuggest.close();
+      if (tab === 'drug') { textSuggest.close(); clearResults('text'); }
+      if (tab === 'ref') { refSearchMode = false; refParentKey = ''; refSelectedId = null; }
       clearResults(tab);
       setQuery(tab, '');
       return;
     }
-    if (tab === 'text' && q.replace(/\s+/g, '').length < 2) { textSuggest.close(); clearResults(tab); return; }
-    if (tab === 'text') suggestText(q);  // 본문 검색칸 추천 문구(검색 결과와 별개로 더 빨리 뜬다)
-    timers[tab] = setTimeout(() => (tab === 'text' ? runTextSearch(q) : runNameSearch(tab, q)), tab === 'text' ? 400 : 200);
+    if (text && tab === 'drug' && q.replace(/\s+/g, '').length < 2) { textSuggest.close(); clearResults('text'); return; }
+    if (text && tab === 'drug') suggestText(q);  // 본문 검색칸 추천 문구(검색 결과와 별개로 더 빨리 뜬다)
+    timers[tab] = setTimeout(() => runSearch(tab, q), text ? 400 : 200);
   });
   input.addEventListener('keydown', async (ev) => {
     if (ev.key !== 'Enter') return;
@@ -1022,11 +1120,11 @@ function setupSearchInput(tab) {
     if (c) closeDropdown(c);
     closeSuggests();
     dismissKeyboard(input);
-    if (tab === 'text') {
-      const data = await runTextSearch(q);
+    if (isTextSearch(tab)) {
+      const data = await runSearch(tab, q, true);
       searchDone[tab] = true;
-      const first = data.groups && data.groups[0] && data.groups[0].items[0];
-      if (first) showEntry(first.id, { hl: q });
+      const first = data.groups ? data.groups[0] && data.groups[0].items[0] : data.items && data.items[0];  // (한 글자는 제목 검색 결과가 온다)
+      if (first) showEntry(first.id, data.groups ? { hl: q } : {});
     } else {
       const data = await runNameSearch(tab, q, true);
       searchDone[tab] = true;
@@ -1034,7 +1132,38 @@ function setupSearchInput(tab) {
     }
   });
 }
-['drug', 'text'].forEach(setupSearchInput);  // 통칙·제제·시험법·정보 탭(ref)은 글자를 치지 않고 목록에서 고른다
+['drug', 'method', 'ref'].forEach(setupSearchInput);
+// 검색 범위(제목/본문): 둘은 서로 배타적이고 늘 하나가 선택되어 있다(선택된 칸을 다시 눌러도 해제되지 않는다). 바꾸면 검색칸의 검색어를 새 범위로 다시 찾는다
+drugScopeEl.addEventListener('change', async (ev) => {
+  if (!ev.target.checked) { ev.target.checked = true; return; }
+  setDrugScope(ev.target.value);
+  clearTimeout(timers.drug);
+  closeAllDropdowns();
+  searchDone.drug = false;
+  clearResults('drug');
+  clearResults('text');
+  const q = drugInput.value.trim();
+  if (!q) { setQuery('drug', ''); return; }
+  if (bodyMode()) {
+    if (q.replace(/\s+/g, '').length < 2) { setQuery('drug', q); return; }
+    await runTextSearch(q);
+  } else {
+    await runNameSearch('drug', q, true);
+  }
+});
+
+// 일반시험법 탭의 검색 범위(제목/본문): 의약품 등 탭과 같다
+methodScopeEl.addEventListener('change', async (ev) => {
+  if (!ev.target.checked) { ev.target.checked = true; return; }
+  setMethodScope(ev.target.value);
+  clearTimeout(timers.method);
+  closeAllDropdowns();
+  searchDone.method = false;
+  clearResults('method');
+  const q = methodInput.value.trim();
+  if (!q) { setQuery('method', ''); return; }
+  await runSearch('method', q, true);
+});
 
 // ---- 목록 방향키 이동 (생약 검색과 같다) ---------------------------------------------------------------
 const pointerPos = { x: -1, y: -1 };
@@ -1175,11 +1304,11 @@ function makeSuggest(input, rowHtmlFn, pick) {
 }
 
 // 본문 검색 탭: 입력한 글자로 시작하는 본문 낱말을 많이 나오는 순으로 추천한다(서버 /kp/api/suggest). 고르면 그 낱말로 본문을 찾는다
-const textSuggest = makeSuggest(textInput, it => `<div class="result-item"><span class="rname">${escapeHtml(it.w)}<span class="rcount" title="본문에서 이 낱말로 쓰인 횟수">본문 ${it.n.toLocaleString()}회</span></span></div>`, async (it) => {
-  clearTimeout(timers.text);
-  textInput.value = it.w;
+const textSuggest = makeSuggest(drugInput, it => `<div class="result-item"><span class="rname">${escapeHtml(it.w)}<span class="rcount" title="본문에서 이 낱말로 쓰인 횟수">본문 ${it.n.toLocaleString()}회</span></span></div>`, async (it) => {
+  clearTimeout(timers.drug);
+  drugInput.value = it.w;
   const data = await runTextSearch(it.w);
-  searchDone.text = true;
+  searchDone.drug = true;
   const first = data.groups && data.groups[0] && data.groups[0].items[0];
   if (first) showEntry(first.id, { hl: it.w });
 });
@@ -1309,9 +1438,9 @@ document.addEventListener('touchstart', (ev) => {
 
 // 본문 검색으로 열었을 때 검색어를 노란색으로 표시한다(공백이 달라도 찾는다).
 function highlightIn(root, query) {
-  const chars = [...query].filter(c => !/\s/.test(c));
+  const chars = [...query].filter(c => !/[\s·ㆍ・․•]/.test(c));  // 공백·가운뎃점은 검색어에서 빼고, 본문에서는 글자 사이에 있어도 찾는다
   if (chars.length < 2) return null;
-  const rx = new RegExp(chars.map(c => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s*'), 'gi');
+  const rx = new RegExp(chars.map(c => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[\\s·ㆍ・․•]*'), 'gi');
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const nodes = [];
   while (walker.nextNode()) nodes.push(walker.currentNode);
@@ -1402,8 +1531,14 @@ fitAll();
 document.documentElement.classList.remove('ui-pending');
 // 생약 검색 화면의 시약·시액 링크가 여는 주소(/kp/?rg=시약번호): 시약·시액 항목을 열고 그 시약 문단으로 간다
 (async function openReagentFromUrl() {
-  const rg = new URLSearchParams(location.search).get('rg');
+  const qs = new URLSearchParams(location.search);
+  const rg = qs.get('rg'), eid = qs.get('id');
   try {
+    if (eid && /^\d+$/.test(eid)) {  // 일반시험법·일반정보·표준품·표준액 항목 링크(?id=항목번호)
+      await showEntry(Number(eid), { replace: true });
+      history.replaceState(history.state, '', location.pathname);
+      return;
+    }
     if (!rg || !/^\d+$/.test(rg)) return;
     const r = await fetchReagentJson(rg);
     if (!r) return;

@@ -2744,6 +2744,7 @@ initRefPopup({
   scope: '#detail .rg-link, #tmModal .rg-link, #detail .pj-link',
   load(link) {
     if (link.dataset.pj) return pojePopupInfo(link.dataset.pj);
+    if (link.dataset.eid) return refPopupInfo(link.dataset.eid);  // 일반시험법·일반정보·표준품·표준액 항목
     return reagentPopupInfo(link.dataset.rg);
   },
   clickRoot: detailBox,

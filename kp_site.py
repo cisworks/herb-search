@@ -177,7 +177,7 @@ def ensure_text_index(d):
         if d.text_ready:
             return
         for e in d.entries:
-            e["n_text"] = _normalize(e["text"])
+            e["n_text"] = _nodot(_normalize(e["text"]))  # 가운뎃점은 있어도 없어도 같게 찾도록 뺀다
         d.text_ready = True
 
 
@@ -318,26 +318,42 @@ def _json(payload, max_age=0):
 def api_list():
     d = get_data()
     tab = request.args.get("tab", "drug")
-    items = d.drug_sorted if tab == "drug" else d.ref
-    return _json([summary(e) for e in items])
+    return _json([summary(e) for e in _tab_entries(d, tab)])
+
+
+def _tab_entries(d, tab, sorted_drug=True):
+    """검색 탭별 항목: drug 의약품각조, method 일반시험법(별표 5), ref 통칙·제제총칙·일반정보(일반시험법 제외)."""
+    if tab == "drug":
+        return d.drug_sorted if sorted_drug else d.drug
+    if tab == "method":
+        return [e for e in d.ref if e["doc"] == 5]
+    return [e for e in d.ref if e["doc"] != 5]
+
+
+_DOT_RE = re.compile(r"[·ㆍ・․•]")
+
+
+def _nodot(s):
+    return _DOT_RE.sub("", s)
 
 
 def _name_search(entries, q, limit=100):
     exact, starts, name_in, head_in, group_in = [], [], [], [], []
+    q = _nodot(q)  # 가운뎃점은 있어도 없어도 같다("시약시액" = "시약·시액")
     for e in entries:
         if e.get("nolink"):
             continue
-        nk, ne = e["n_ko"], e["n_en"]
+        nk, ne = _nodot(e["n_ko"]), _nodot(e["n_en"])
         no = e["no"]
-        if q == nk or q == ne or (no and q == _normalize(f"{no}.{e['ko']}")):
+        if q == nk or q == ne or (no and q == _nodot(_normalize(f"{no}.{e['ko']}"))):
             exact.append(e)
         elif nk.startswith(q) or ne.startswith(q):
             starts.append(e)
         elif q in nk or q in ne:
             name_in.append(e)
-        elif q in e["n_head"]:
+        elif q in _nodot(e["n_head"]):
             head_in.append(e)
-        elif q in e.get("n_group", ""):
+        elif q in _nodot(e.get("n_group", "")):
             group_in.append(e)
     # 분류 제목으로 찾은 품목은 한 분류가 통째로 나오도록(예: 첨가제 174개) 개수 제한 없이 이름순으로 뒤에 붙인다
     group_in.sort(key=lambda e: (e["ko"], e["en"]))
@@ -351,18 +367,20 @@ def api_search():
     tab = request.args.get("tab", "drug")
     if not q:
         return jsonify({"items": []})
-    items = _name_search(d.drug if tab == "drug" else d.ref, q)
+    items = _name_search(_tab_entries(d, tab, False), q)
     if tab == "drug":  # 의약품등 검색 결과는 전체 목록과 같이, 이름 맨 앞의 한글(괄호·숫자·영문은 건너뜀) 가나다 순으로 보여 준다
         items = sorted(items, key=_drug_sort_key)
+    elif tab == "method":  # 일반시험법 검색 결과는 번호 순서(약전 차례)대로: 92. 가 92-2. 보다 앞에 온다
+        items = sorted(items, key=lambda e: e["id"])
     return jsonify({"items": [summary(e) for e in items]})
 
 
 def _snippet(e, q_raw, q_norm, width=46):
     """본문에서 검색어 주변 글을 잘라 <mark> 로 강조한 HTML 로 돌려준다(공백이 달라도 찾는다)."""
-    chars = [c for c in q_raw if not c.isspace()]
+    chars = [c for c in q_raw if not c.isspace() and not _DOT_RE.match(c)]
     if not chars:
         return ""
-    rx = re.compile(r"\s*".join(re.escape(c) for c in chars), re.IGNORECASE)
+    rx = re.compile(r"[\s·ㆍ・․•]*".join(re.escape(c) for c in chars), re.IGNORECASE)  # 공백·가운뎃점이 사이에 있어도 찾는다
     text = e["text"]
     m = rx.search(text)
     if not m:
@@ -383,18 +401,19 @@ def api_text():
     순서대로 보낸다. 파일마다 처음 TEXT_PAGE 개만 보내고, doc/offset 을 주면 그 파일의 다음 결과를 이어서 보낸다."""
     d = get_data()
     q_raw = request.args.get("q", "").strip()
-    q = _normalize(q_raw)
+    q = _nodot(_normalize(q_raw))
     if len(q) < 2:
         return jsonify({"groups": []})
     ensure_text_index(d)
     only_doc = request.args.get("doc", type=int)
+    docs = {int(x) for x in request.args.get("docs", "").split(",") if x.strip().isdigit()}  # 찾을 파일(별표) 번호들(없으면 전부). 예: 의약품 등 탭은 3,4(의약품각조 제1부·제2부)
     offset = max(0, request.args.get("offset", 0, type=int))
     by_doc = {}
     for e in d.entries:  # d.entries 는 파일 순서, 파일 안에서는 문서 순서다
-        if (only_doc is not None and e["doc"] != only_doc) or e.get("nolink"):
+        if (only_doc is not None and e["doc"] != only_doc) or (docs and e["doc"] not in docs) or e.get("nolink"):
             continue
         c = e["n_text"].count(q)
-        if c or q in e["n_ko"] or q in e["n_en"]:
+        if c or q in _nodot(e["n_ko"]) or q in _nodot(e["n_en"]):
             by_doc.setdefault(e["doc"], []).append((e["id"], c))
 
     def build(doc, hits, start):
@@ -407,7 +426,7 @@ def api_text():
             items.append(s)
         return items
 
-    if only_doc is not None:
+    if only_doc is not None and not request.args.get("groups"):  # groups=1 이면 그 파일 하나만 카드(전체 개수 포함) 모양으로 보낸다(일반시험법 탭 검색)
         return jsonify({"doc": only_doc, "items": build(only_doc, by_doc.get(only_doc, []), offset)})
     groups = []
     for doc in sorted(by_doc):
@@ -482,6 +501,9 @@ def _link_words(html_text, words):
 # 92-2 시약·시액, 92-4 표준액 항목은 "이름(굵게) + 설명" 문단이 줄줄이 이어진 한 덩어리다. 이름 문단(내어쓰기 1em, 굵은 이름)마다 한 시약으로 보고
 # 이름·설명을 따로 들고 있다가, (1) 본문 속 시약 이름에 마우스를 올리면 그 시약 설명을 팝업으로(/api/reagent/<번호>), (2) 시약 항목에서 그 자리로 바로 가게 한다.
 _RG_ENTRIES = {"92-2", "92-3", "92-4"}
+# 생약 검색 본문에서 낱말만으로도 링크를 거는 항목(이름이 세 글자라 일반 이름 링크에서는 빠지는 것): 92-1 표준품.
+# 표준액은 낱말만으로는 걸지 않는다(92-4 표준액의 개별 용어, 예: "구리표준액"만 시약 링크로 건다)
+_RG_WORD_ENTRIES = {"92-1": "표준품"}
 # 92-3 용량분석용표준액은 한 표준액이 "가운데 정렬 굵은 이름(0.1 mol/L 수산화나트륨액) + 조제·표정 ..." 문단 묶음이다(위 여백 1.75em). 이름 문단마다 한 항목으로 본다
 _RG_START_TITR = re.compile(r'<p class="kp-p kp-c"[^>]*margin-top:1\.75em[^>]*><b>((?:(?!</p>).)*?)</b></p>', re.S)
 # 용량분석용표준액 이름: "0.1 mol/L 수산화나트륨액", "1/60 mol/L 브롬산칼륨액", "0.1 mol/L 과염소산"(끝이 액이 아니어도 농도가 앞에 있어 본문에서 틀릴 일이 적다)
@@ -551,7 +573,7 @@ _rg = None
 def _rg_cache_file():
     """시약 목록 캐시 파일(.parse_cache). 이름에 코드·약전 hwpx 파일들의 크기/수정 시각이 들어가서 파일이나 코드가 바뀌면 새로 만든다(항목 번호가 달라질 수 있으므로)."""
     h = hashlib.sha1(_SIG.encode())
-    h.update(b"rg3" + Path(__file__).read_bytes())
+    h.update(b"rg5" + Path(__file__).read_bytes())
     for docno in sorted(parse_kp.DOCS):
         p = hwpx_path(docno)
         try:
@@ -589,7 +611,21 @@ def _build_reagent_data(d):
             for f in forms:
                 if len(f) >= 4:
                     alias.setdefault(f, rid)
-    return {"reagents": reagents, "alias": alias, "first": first}
+    # 생약 검색 본문에서 링크를 걸 일반시험법·일반정보 이름(긴 이름 먼저)과 "표준품"·"표준액" 낱말, 그 항목들의 팝업용 정보(분류, 제목, 본문 앞부분)
+    refs = {}
+    for e in d.ref:
+        if e["doc"] in (5, 6) and len(e["n_ko"]) >= 4 and "개요" not in e["ko"]:
+            refs.setdefault(e["n_ko"], e["id"])
+    words = {}
+    for e in d.ref:
+        if e["doc"] == 5 and e["no"] in _RG_WORD_ENTRIES:
+            words[_RG_WORD_ENTRIES[e["no"]]] = e["id"]
+    refinfo = {}
+    for eid in set(refs.values()) | set(words.values()):
+        e = d.entries[eid]
+        text = re.sub(r"\s+", " ", e.get("text", "")).strip()
+        refinfo[eid] = {"cat": e["cat"], "ko": e["ko"], "no": e.get("no", ""), "text": text[:130].strip() + ("…" if len(text) > 130 else "")}
+    return {"reagents": reagents, "alias": alias, "first": first, "refs": refs, "words": words, "refinfo": refinfo}
 
 
 def get_reagents(allow_load=True):
@@ -629,6 +665,15 @@ def get_reagents(allow_load=True):
         r.byname = {}  # 시약 이름(공백 없이, 소문자) -> 시약 번호: "... 참조" 항목의 참조 이름을 그 시약으로 잇는 데 쓴다
         for n, it in enumerate(r.reagents):
             r.byname.setdefault(_rg_key(it["name"]), n)
+        r.refinfo = data.get("refinfo", {})
+        r.ref_ids = data.get("refs", {})  # 정규화한 이름(공백 없이, 소문자) -> 항목 번호
+        r.word_ids = data.get("words", {})
+        pats = [r"\s*".join(re.escape(c) for c in n) for n in sorted(r.ref_ids, key=len, reverse=True)]
+        # 앞에 한글이 붙어 있으면(다른 이름의 일부) 걸지 않는다. 낱말("표준품", "표준액")은 뒤에 조사만 이어질 때 건다
+        josa = r"(?=(?:은|는|이|가|을|를|의|와|과|도|에|으로|로)(?![가-힣])|(?![가-힣]))"
+        wpats = [re.escape(w) + josa for w in sorted(r.word_ids, key=len, reverse=True)]
+        allp = pats + wpats
+        r.ref_rx = re.compile("(?<![가-힣])(" + "|".join(allp) + ")", re.IGNORECASE) if allp else None
         r.alias = {_rg_alias_key(a): n for a, n in data["alias"].items()}
         if data["alias"]:
             pats = [_rg_alias_pat(a) for a in sorted(data["alias"], key=len, reverse=True)]
@@ -699,7 +744,51 @@ def link_reagents_outside(html_text):
     if not html_text:
         return html_text
     r = get_reagents()
-    return _link_reagents(r, html_text, kp_page=False)
+    return _link_refs_outside(r, _link_reagents(r, html_text, kp_page=False))
+
+
+def _link_refs_outside(r, html_text):
+    """(생약 검색 쪽) 본문 속 일반시험법·일반정보 이름("박층크로마토그래프법"), 용량분석용표준액, 표준품·표준액 낱말에 링크를 단다. 시약 링크와 같은 rg-link 모양이지만 data-eid(항목 번호)를 가지며,
+    마우스를 올리면 그 항목의 분류·제목·본문 앞부분 팝업이 뜨고 누르면 약전 검색 화면(/kp/?id=번호)의 그 항목으로 이동한다."""
+    rx = r.ref_rx
+    if rx is None or not html_text:
+        return html_text
+    parts = re.split(r"(<[^>]*>)", html_text)
+    depth_a = 0
+    for i, part in enumerate(parts):
+        if part.startswith("<"):
+            if part[:3].lower() == "<a ":
+                depth_a += 1
+            elif part.lower().startswith("</a"):
+                depth_a = max(0, depth_a - 1)
+            continue
+        if depth_a or not part.strip():
+            continue
+
+        def repl(m):
+            w = m.group(1)
+            eid = r.word_ids.get(w)
+            if eid is None:
+                eid = r.ref_ids.get(_normalize(w))
+            if eid is None:
+                return w
+            return f'<a href="/kp/?id={eid}" class="rg-link" data-eid="{eid}">{w}</a>'
+
+        parts[i] = rx.sub(repl, part)
+    return "".join(parts)
+
+
+@kp.route("/api/ref/<int:eid>")
+def api_ref(eid):
+    """생약 검색 본문의 일반시험법·일반정보·표준품·표준액 링크 팝업용: 분류, 제목, 본문 앞부분(약전 전체를 읽지 않고 시약 캐시에서 준다)."""
+    r = get_reagents()
+    it = r.refinfo.get(eid)
+    if it is None:
+        abort(404)
+    resp = jsonify({"cat": it["cat"], "title": it["ko"], "text": it["text"]})
+    resp.headers["Cache-Control"] = "private, no-cache"
+    resp.add_etag()
+    return resp.make_conditional(request)
 
 
 def _link_reagents(r, html_text, kp_page=True):
@@ -742,6 +831,66 @@ def api_reagent(rid):
     return resp.make_conditional(request)
 
 
+# ---- 92. 표준품, 시약·시액 등 (개요) ------------------------------------------------------------
+# 1) ~ 4) 항목 오른쪽에 그 항목의 개수를 괄호로 보이고, 그 아래 "표준품은 ...", "시약은 ..." 같은 문장의 맨 앞 용어(표준품, 시약, 시액 ...)만 굵게 한다.
+_OV_TERMS = ("표준품", "시약", "시액", "용량분석용표준액", "표준액", "색의 비교액", "계량기", "용기")
+_OV_ITEM_RE = re.compile(r'(<p class="kp-p"><span class="kp-mk"[^>]*>(\d)\)</span>.*?)(</p>)', re.S)
+_OV_DESC_RE = re.compile(r'(<p class="kp-p">)(' + "|".join(sorted(map(re.escape, _OV_TERMS), key=len, reverse=True)) + r')((?:은|는)\s)')
+_ov_counts = None
+
+
+def _count_names(html_or_text):
+    """쉼표로 이어 쓴 이름 목록의 이름 수. 중괄호({ }) 안의 쉼표는 이름 안의 쉼표라 세지 않는다("... {2,6-디메틸, 글리시돌}")."""
+    t = re.sub(r"<[^>]+>", "", html_or_text)
+    depth = 0
+    segs, cur = [], []
+    for i, c in enumerate(t):
+        if c == "{":
+            depth += 1
+        elif c == "}":
+            depth = max(0, depth - 1)
+        if c == "," and depth == 0 and i + 1 < len(t) and t[i + 1].isspace():
+            segs.append("".join(cur))
+            cur = []
+        else:
+            cur.append(c)
+    segs.append("".join(cur))
+    return len([x for x in segs if x.strip()])
+
+
+def _overview_counts(d):
+    """92번 개요의 1) ~ 4) 항목별 개수: 표준품(이름 수), 시약·시액/용량분석용표준액/표준액(시약 목록 항목 수)."""
+    global _ov_counts
+    if _ov_counts is not None:
+        return _ov_counts
+    sub = {x["no"]: x for x in d.ref if x["doc"] == 5 and x["no"].startswith("92-")}
+    c = {1: sum(_count_names(p) for p in re.findall(r'<p class="kp-p">(.*?)</p>', zlib.decompress(sub["92-1"]["html_z"]).decode("utf-8"), re.S))}
+    r = get_reagents()
+    for n, no in ((2, "92-2"), (3, "92-3"), (4, "92-4")):
+        c[n] = sum(1 for it in r.reagents if it["eid"] == sub[no]["id"])
+    _ov_counts = c
+    return c
+
+
+def _overview_restructure(d, body):
+    counts = _overview_counts(d)
+
+    def item(m):
+        n = int(m.group(2))
+        return f'{m.group(1)} <span class="kp-cnt">({counts[n]:,})</span>{m.group(3)}' if n in counts else m.group(0)
+
+    body = _OV_ITEM_RE.sub(item, body)
+    return _OV_DESC_RE.sub(lambda m: f"{m.group(1)}<b>{m.group(2)}</b>{m.group(3)}", body)
+
+
+# 92-1 표준품: 소제목("표준생약", "유연물질표준품") 오른쪽에 바로 아래 목록의 이름 수를 괄호로 보인다
+_STD_HEAD_RE = re.compile(r'(<p class="kp-p"[^>]*><b>[^<]+</b>)(</p>)(<p class="kp-p">(?:(?!</p>).)*</p>)', re.S)
+
+
+def _std_counts(body):
+    return _STD_HEAD_RE.sub(lambda m: f'{m.group(1)} <span class="kp-cnt">({_count_names(m.group(3)):,})</span>{m.group(2)}{m.group(3)}', body)
+
+
 _rg_entry_json = {}  # 시약·시액/표준액 항목(약 1MB)의 완성된 응답 글: 열 때마다 본문을 다시 처리하지 않도록(시약 링크로 들어올 때 빨리 열린다) 처음 한 번만 만든다
 
 
@@ -774,6 +923,10 @@ def api_entry(entry_id):
         body = _link_reagent_refs(rgs, body)
         body = _linkify(d, body, e["id"])
     else:
+        if e["doc"] == 5 and e["no"] == "92":
+            body = _overview_restructure(d, body)
+        elif e["doc"] == 5 and e["no"] == "92-1":
+            body = _std_counts(body)
         body = _linkify(d, body, e["id"])
         body = _link_reagents(rgs, body)
     if e["doc"] == 5 and e["no"] == "92":  # 92. 표준품, 시약·시액 등 (개요): 하위 항목 92-1 표준품, 92-4 표준액으로도 링크를 건다

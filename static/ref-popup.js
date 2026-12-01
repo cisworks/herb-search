@@ -25,6 +25,18 @@ async function reagentPopupInfo(rid) {
   return r && { cat: r.cat ? `${r.cat} > ${r.label}` : r.label, title: r.name, html: r.html };
 }
 
+// 일반시험법·일반정보·표준품·표준액 항목 링크(data-eid = 약전 항목 번호)의 팝업: 분류, 제목, 본문 앞부분
+const _refPopCache = new Map();
+async function refPopupInfo(eid) {
+  if (!_refPopCache.has(eid)) {
+    const p = fetch(`/kp/api/ref/${eid}`).then(res => (res.ok ? res.json() : null)).catch(() => null);
+    _refPopCache.set(eid, p);
+    p.then(t => { if (t === null) _refPopCache.delete(eid); });
+  }
+  const r = await _refPopCache.get(eid);
+  return r && { cat: r.cat, title: r.title, text: r.text };
+}
+
 // 좌우 패널 분할선(#panelResizer)을 누르거나 끌 때 마우스 옆에 뜨는 "NNN%" 작은 풍선(생약 검색·약전 검색 공용).
 // 100% = 처음 정해진 왼쪽 패널 너비. show(pct, ev): 계속 보임(끄는 동안), hide(): 숨김, flash(pct, ev): 잠깐(0.8초) 보였다가 사라짐(누르기만 했을 때·더블 클릭으로 되돌렸을 때).
 // 모양은 설명창 너비 풍선(.detail-width-tip)과 같다.
