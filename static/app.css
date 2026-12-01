@@ -135,7 +135,8 @@
   .search-scope input:checked::after { content: ""; position: absolute; left: 3px; top: 0; width: 3px; height: 7px; border: solid #fff; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
   .search-scope input:focus-visible { outline: 2px solid var(--main); outline-offset: 2px; }
   /* 과명 검색 결과·목록의 줄: 과명 + 그 과의 생약 수 */
-  .result-item.fam-row { justify-content: flex-start; }  /* 건수를 맨 오른쪽 끝이 아니라 과명 바로 오른쪽에 붙인다 */
+  .result-item.fam-row { justify-content: flex-start; }
+  .fam-row .fam-latin { margin-left: 6px; font-size: 0.82em; color: var(--sub); }  /* 한글 과명 바로 오른쪽의 영문(라틴) 과명 */  /* 건수를 맨 오른쪽 끝이 아니라 과명 바로 오른쪽에 붙인다 */
   .fam-row .rcount { margin-left: 0; font-size: 0.78rem; font-weight: 500; color: var(--sub); }
   .right-panel {
     flex: 1 1 0;

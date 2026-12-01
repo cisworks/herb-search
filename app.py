@@ -1224,11 +1224,17 @@ def herb_flag(e):
 # 생약 목록이 뜬다. 기원 문장에 과가 둘 이상(예: 대청엽)이면 그 과마다 목록에 들어간다.
 FAMILY_RE = re.compile(r"([가-힣]+과)\s+([A-Z][a-z]+(?:aceae|idae|ae))")
 FAMILY_INDEX = {}
+_FAMILY_LATIN_COUNT = {}  # 한글 과 이름 -> {라틴 과 이름: 기원 문장에 나온 횟수}
 for _e in ENTRIES:
     if _e.get("kind", "official") != "official":
         continue
+    for _fam, _latin in FAMILY_RE.findall(_e.get("definition", "")):
+        _c = _FAMILY_LATIN_COUNT.setdefault(_fam, {})
+        _c[_latin] = _c.get(_latin, 0) + 1
     for _fam in {f for f, _latin in FAMILY_RE.findall(_e.get("definition", ""))}:
         FAMILY_INDEX.setdefault(_fam, []).append(_e)
+# 한글 과 이름 -> 라틴(영문) 과 이름(기원 문장에 가장 많이 나온 것. 같으면 알파벳 순)
+FAMILY_LATIN = {f: sorted(c.items(), key=lambda kv: (-kv[1], kv[0]))[0][0] for f, c in _FAMILY_LATIN_COUNT.items()}
 for _lst in FAMILY_INDEX.values():
     _lst.sort(key=lambda x: x["korean_name"])
 # 팝업 제목줄에서 고를 수 있는 전체 과 목록 [[과 이름, 생약 수], ...] (가나다순)
@@ -1244,7 +1250,7 @@ def api_family_search():
     herbs=1 이면 각 과에 속한 생약 목록(herbs)도 붙인다(검색 결과 카드용, 과가 많으면 앞의 FAMILY_CARD_MAX 개 과만)."""
     raw = (request.args.get("q") or "").strip()
     q = _normalize(raw)
-    items = [{"name": f, "count": n} for f, n in FAMILY_LIST if not q or q in _normalize(f)]
+    items = [{"name": f, "count": n, "latin": FAMILY_LATIN.get(f, "")} for f, n in FAMILY_LIST if not q or q in _normalize(f)]
     total = len(items)
     if request.args.get("herbs") == "1":
         items = items[:FAMILY_CARD_MAX]

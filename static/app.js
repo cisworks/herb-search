@@ -1819,7 +1819,7 @@ function showNoScope() {
 
 // 과명 한 줄: 과명 + 그 과의 생약 수(검색칸 목록(▾)의 과명 목록에 쓴다). 누르면 검색칸에 그 과명을 넣고 그 과의 생약명 카드를 보여 준다
 function famRowHtml(f) {
-  return `<div class="result-item fam-row" data-fam="${escapeHtml(f.name)}"><span class="rname">${escapeHtml(f.name)}</span><span class="rcount">(${f.count})</span></div>`;
+  return `<div class="result-item fam-row" data-fam="${escapeHtml(f.name)}"><span class="rname">${escapeHtml(f.name)}${f.latin ? `<span class="fam-latin">(${escapeHtml(f.latin)})</span>` : ''}</span><span class="rcount">(${f.count})</span></div>`;
 }
 async function fetchFamilies(q, withHerbs) {
   try { return await (await fetch('/api/family_search?' + (withHerbs ? 'herbs=1&' : '') + 'q=' + encodeURIComponent(q))).json(); } catch (e) { return null; }
