@@ -3,6 +3,7 @@
 // 반대로 왼쪽 패널(또는 그 안의 목록·카드) 위에서 휠을 돌릴 때, 안쪽 스크롤이 끝(맨 위/맨 아래)에 닿거나 스크롤할 것이 없으면
 // 브라우저가 그 휠을 페이지로 넘겨(스크롤 연쇄) 오른쪽 설명 화면이 움직이는데, 그것을 막는다.
 // 다만 페이지가 아래로 스크롤되어 상단 표시부(제목 줄)가 가려져 있을 때는, 왼쪽 목록 맨 위에서 휠을 계속 위로 굴리면 페이지를 위로 올려 상단 표시부가 보이게 한다.
+// 또 화면 분할선을 기준으로, 분할선 왼쪽 어디에서든 휠은 왼쪽 패널을, 오른쪽에서는 오른쪽 패널(페이지)을 스크롤한다(아래 두 번째 처리).
 // (폰·태블릿 세로 배치(폭 860px 이하)는 페이지 전체가 한 화면으로 스크롤되므로 건드리지 않는다.)
 (function () {
   const left = document.querySelector('.left-panel');
@@ -31,5 +32,26 @@
     ev.preventDefault();  // 더 스크롤할 곳이 없으면 오른쪽 화면으로 번지지 않게 막는다
     // 페이지 상단 표시부(제목 줄)가 위로 스크롤되어 가려져 있으면, 목록 맨 위에서 계속 휠을 위로 굴릴 때 페이지를 위로 올려 상단 표시부가 보이게 한다
     if (dy < 0 && window.scrollY > 0) window.scrollBy(0, dy);
+  }, { passive: false });
+
+  // 화면 분할선(#panelResizer)을 기준으로: 포인터가 분할선의 왼쪽에 있으면 왼쪽 패널이, 오른쪽에 있으면 오른쪽 패널(페이지)이 스크롤된다.
+  // 오른쪽은 평소처럼 페이지가 스크롤되면 되고, 왼쪽 패널 상자 바깥이지만 분할선 왼쪽인 자리(왼쪽 여백, 목록이 짧아 비어 있는 아래쪽, 패널과 분할선 사이)에서
+  // 돌린 휠은 왼쪽 패널을 스크롤한다(페이지가 같이 움직여 오른쪽 화면이 스크롤되지 않게 한다).
+  document.addEventListener('wheel', (ev) => {
+    if (ev.defaultPrevented || ev.ctrlKey || ev.shiftKey || narrow.matches) return;
+    const dy = ev.deltaY;
+    if (!dy || Math.abs(ev.deltaX) > Math.abs(dy)) return;
+    const t = ev.target;
+    if (!t || !t.closest || left.contains(t)) return;  // 왼쪽 패널 안은 위의 처리가 맡는다
+    if (t.closest('header, .detail-wrap, .right-panel, [role="dialog"], .ref-pop, .modal, .tm-modal, .fam-modal') || left.classList.contains('collapsed')) return;
+    const bar = document.getElementById('panelResizer');
+    const r = bar && bar.getBoundingClientRect();
+    if (!r || !r.width || ev.clientX >= r.left + r.width / 2) return;  // 분할선 오른쪽(또는 분할선이 없을 때)은 평소대로 페이지가 스크롤된다
+    ev.preventDefault();
+    const px = ev.deltaMode === 1 ? dy * 16 : ev.deltaMode === 2 ? dy * left.clientHeight : dy;
+    const before = left.scrollTop;
+    left.scrollTop = before + px;
+    // 왼쪽 패널이 맨 위에서 더 올라갈 수 없는데 페이지가 아래로 스크롤되어 상단 표시부가 가려져 있으면 페이지를 올린다(위의 처리와 같다)
+    if (left.scrollTop === before && dy < 0 && window.scrollY > 0) window.scrollBy(0, dy);
   }, { passive: false });
 })();
