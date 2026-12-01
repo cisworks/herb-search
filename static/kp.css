@@ -129,6 +129,8 @@
 .kp-site .ref-row .rno { flex: none; margin-right: 0; }
 .kp-site .ref-row .rtext { flex: 1 1 0; min-width: 0; word-break: keep-all; overflow-wrap: break-word; }
 .kp-site .ref-row .ren { margin-left: 8px; }
+/* 92-1. ~ 92-8. (표준품, 시약·시액 ...)은 92. 의 하위 항목: 한 단계 들여 쓰고 글자를 조금 작게 */
+.kp-site .result-item.ref-sub { padding-left: 34px; font-size: 0.92em; }
 .kp-site .result-item.no-link { cursor: default; }  /* 링크 없는 줄(Ⅱ. 제제 각조): 눌러지지 않고 마우스를 올려도 색이 바뀌지 않는다 */
 .kp-site .result-item.no-link:hover { background: transparent; }
 .kp-site .rno { margin-right: 5px; color: var(--main-dark); font-weight: 400; font-variant-numeric: tabular-nums; }  /* 카드 목록(통칙·제제·시험법·정보 탭, 본문 탭 검색 결과)의 번호는 일반 굵기 */

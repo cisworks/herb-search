@@ -480,6 +480,7 @@ function groupLineHtml(it) {
 }
 
 // 목록/결과 한 줄: 한글명(+ 번호). 영문명은 목록에 보이지 않는다(상세 화면에서만 보인다)
+const isSubNo = (no) => /^\d+-\d+$/.test(no || '');  // "92-1" 처럼 상위 번호에 딸린 번호
 function rowHtml(it, withBadge) {
   const en = '';
   if (it.kind === 'ref') {
@@ -487,8 +488,9 @@ function rowHtml(it, withBadge) {
     // 둘째 줄부터 번호 뒤 첫 글자 위치에 맞춰 들여 쓴다(번호/이름 칸 구조는 CSS .ref-row)
     const no = it.no ? `<span class="rno">${escapeHtml(it.no)}.</span>` : '';
     // 본문이 없는 제목뿐인 항목(Ⅱ. 제제 각조)은 줄만 보이고 누를 수 없다(링크 없음)
-    if (it.nolink) return `<div class="result-item ref-row no-link">${no}<span class="rtext"><span class="rname">${escapeHtml(it.ko)}</span>${en}</span></div>`;
-    return `<div class="result-item ref-row" data-id="${it.id}">${no}<span class="rtext"><span class="rname">${escapeHtml(it.ko)}</span>${en}</span></div>`;
+    const sub = isSubNo(it.no) ? ' ref-sub' : '';  // 92-1. ~ 92-8. 은 92. 의 하위 항목(글자 조금 작게, 들여쓰기)
+    if (it.nolink) return `<div class="result-item ref-row${sub} no-link">${no}<span class="rtext"><span class="rname">${escapeHtml(it.ko)}</span>${en}</span></div>`;
+    return `<div class="result-item ref-row${sub}" data-id="${it.id}">${no}<span class="rtext"><span class="rname">${escapeHtml(it.ko)}</span>${en}</span></div>`;
   }
   const no = '';
   return `<div class="result-item" data-id="${it.id}"><span class="rname">${no}${escapeHtml(it.ko)}${withBadge ? sourceBadge(it) : ''}${groupLineHtml(it)}</span></div>`;
@@ -964,7 +966,7 @@ async function runNameSearch(tab, q, quiet) {
 
 function textRowHtml(it) {
   return `
-    <div class="result-item text-hit" data-id="${it.id}">
+    <div class="result-item text-hit${it.kind === 'ref' && isSubNo(it.no) ? ' ref-sub' : ''}" data-id="${it.id}">
       <span class="rname">${it.no && it.kind === 'ref' ? `<span class="rno">${escapeHtml(it.no)}.</span>` : ''}${escapeHtml(it.ko)}${sourceBadge(it)}<span class="rcount">${it.count ? it.count + '곳' : '이름'}</span></span>
       ${it.snippet ? `<span class="rsnip">${it.snippet}</span>` : ''}
     </div>`;
