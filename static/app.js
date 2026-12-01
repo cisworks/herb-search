@@ -2482,7 +2482,11 @@ function renderSectionBody(sec) {
   return (sec.ref_id !== undefined && sec.ref_id !== null) ? linkifyRef(html, sec.ref_id) : html;
 }
 
-function renderItemText(it, depth = 0) {
+// 이 항목 맨 앞 이름이 "이물"(그 밖의 이물 포함)인가: 최상단 "1) 이물" 아래 하위 항목(예: "다) 그 밖의 이물")에는 링크를 걸지 않으려고, 하위 항목이 위쪽에 이물 항목이 있는지 알아본다
+const isIbmulItem = (it) => TM_IBMUL_RE.test((it.bold !== undefined ? it.bold : it.text) || '');
+
+// ibmulAbove: 이 항목의 윗 계층에 이미 "이물" 항목(링크가 걸리는)이 있는가. 있으면 이 항목의 "이물"에는 링크를 걸지 않는다
+function renderItemText(it, depth = 0, ibmulAbove = false) {
   const refId = (it.ref_id !== undefined && it.ref_id !== null) ? it.ref_id : null;
   const purity = renderSectionLabel === '순도시험';
   if (it.bold !== undefined) {
@@ -2503,7 +2507,7 @@ function renderItemText(it, depth = 0) {
       } else if (depth === 0 && name === '이산화황') {
         afterBold = tmButton('so2');
       } else if (!['곰팡이독소', '중금속', '잔류농약', '이산화황'].includes(name)) {
-        boldInner = tmLinkIbmul(boldInner);
+        if (!ibmulAbove) boldInner = tmLinkIbmul(boldInner);
       }
     }
     const boldPart = it.bold ? `<strong>${boldInner}</strong>` : '';
@@ -2511,16 +2515,16 @@ function renderItemText(it, depth = 0) {
     return `${boldPart}${afterBold}${restPart}${atEnd}`;
   }
   let textHtml = linkifyRefs(it.text_html !== undefined ? it.text_html : escapeHtml(it.text), it.refs);
-  if (purity) textHtml = tmLinkIbmul(textHtml);
+  if (purity && !ibmulAbove) textHtml = tmLinkIbmul(textHtml);
   return refId ? linkifyRef(textHtml, refId) : textHtml;
 }
 
-function renderItemList(items, depth = 0) {
+function renderItemList(items, depth = 0, ibmulAbove = false) {
   const lis = items.map(it => `
     <li>
       ${it.marker ? `<span class="item-marker">${it.marker_html !== undefined ? it.marker_html : escapeHtml(it.marker)}</span>` : ''}
-      <span class="item-text">${renderItemText(it, depth)}</span>
-      ${it.children && it.children.length ? renderItemList(it.children, depth + 1) : ''}
+      <span class="item-text">${renderItemText(it, depth, ibmulAbove)}</span>
+      ${it.children && it.children.length ? renderItemList(it.children, depth + 1, ibmulAbove || isIbmulItem(it)) : ''}
     </li>
   `).join('');
   return `<ol class="item-list">${lis}</ol>`;
