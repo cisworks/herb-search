@@ -615,6 +615,33 @@ def load_prep_methods(start_id):
 KHP_DOC_NAMES = {"general": "총칙", "prep": "포제법", "standard": "표준품·시약·시액"}
 
 
+_KHP_LIST_RE = re.compile(r'(<span class="khp-title">[^<]*</span>)(<div class="khp-c">(.*?)</div>)', re.S)
+
+
+def _count_khp_names(html_text):
+    """쉼표(뒤에 공백)나 마침표(뒤에 공백 둘)로 이어 쓴 이름 목록의 이름 수. 괄호 안의 쉼표("(1,2-diamino ...)")와 공백 없는 쉼표("N,N-디메틸...")는 이름 안의 것이라 세지 않는다."""
+    t = re.sub(r"<[^>]+>", "", html_text)
+    n, depth = 0, 0
+    cur = False
+    for i, c in enumerate(t):
+        if c in "({[":
+            depth += 1
+        elif c in ")}]":
+            depth = max(0, depth - 1)
+        sep = depth == 0 and ((c == "," and t[i + 1 : i + 2].isspace()) or (c == "." and t[i + 1 : i + 3] == "  "))
+        if sep:
+            n += cur
+            cur = False
+        elif not c.isspace():
+            cur = True
+    return n + cur
+
+
+def _khp_add_counts(html_text):
+    """표준품·시약·시액 문서의 소제목("1) 표준품", "2) 시약·시액") 오른쪽에 그 목록의 항목 수를 괄호로 붙인다."""
+    return _KHP_LIST_RE.sub(lambda m: f'{m.group(1)} <span class="khp-cnt">({_count_khp_names(m.group(3))})</span>{m.group(2)}', html_text)
+
+
 def load_khp_docs(start_id):
     """생규집 총칙·포제법·표준품·시약·시액 hwpx(KHP_DOC_FILES)를 읽어 문서마다 항목 하나로 만든다({키: 항목}).
     항목은 생약제제 품목처럼 /api/item 으로 열리고(kind="prep"), 본문 전체가 섹션 하나다."""
@@ -645,7 +672,7 @@ def load_khp_docs(start_id):
             "synonym_html": "",
             "definition": "",
             "definition_parts": [],
-            "sections": [{"label": data["title"], "html": ref_html + khp_doc_html(data["paras"]), "text": "\n".join(data["paras"])}],
+            "sections": [{"label": data["title"], "html": ref_html + (_khp_add_counts if key == "standard" else str)(khp_doc_html(data["paras"])), "text": "\n".join(data["paras"])}],
             "source_tag": "KHP",
             "source_file": fname,  # '원문' 버튼: 같은 이름의 PDF(문서 전체)
             "part": "",
@@ -1541,6 +1568,54 @@ def api_khp_docs():
             doc["id"] = KHP_DOC_ENTRIES[key]["id"]
         docs.append(doc)
     return jsonify(docs)
+
+
+_DOT_CHARS = "·ㆍ・․•"
+
+
+def _khp_text_hits(text, q, width=46):
+    """text 안에서 q(공백·가운뎃점을 뺀 정규화한 검색어)가 나오는 횟수와, 첫 일치 둘레의 글 조각(앞/일치/뒤)을 돌려준다. 없으면 (0, None)."""
+    norm = _normalize(text)
+    norm = re.sub("[" + _DOT_CHARS + "]", "", norm)
+    count = norm.count(q)
+    if not count:
+        return 0, None
+    gap = r"[\s" + _DOT_CHARS + r"]*"  # 글자 사이의 공백·가운뎃점은 있어도 없어도 된다
+    pat = re.compile(gap.join(re.escape(ch) for ch in q), re.IGNORECASE)
+    m = pat.search(text)
+    if not m:
+        return count, None
+    flat = text.replace("\n", " ")  # (글자 위치는 그대로)
+    s, t = m.start(), m.end()
+    return count, [("…" if s > width else "") + flat[max(0, s - width):s].lstrip(), flat[s:t], flat[t:t + width].rstrip() + ("…" if t + width < len(flat) else "")]
+
+
+@app.route("/api/khp_search")
+def api_khp_search():
+    """"생약규격집·시험항목" 탭 생약규격집 범위의 본문 검색: 1. 총칙, 2. 포제법, 3. 생약시험법(확인시험법·함량시험법), 4. 표준품·시약·시액의 본문에서만 찾는다.
+    돌려주는 것: {groups: [{label, items: [{id, korean_name, count(일치 횟수), snippet}]}]} (일치한 것이 있는 묶음만)."""
+    raw = (request.args.get("q") or "").strip()
+    q = re.sub("[" + _DOT_CHARS + "]", "", _normalize(raw))
+    if len(q) < 2:
+        return jsonify({"q": raw, "total": 0, "groups": []})
+    groups = []
+
+    def entry_item(e, name):
+        text = "\n".join(s.get("text", "") for s in e.get("sections", []))
+        count, snip = _khp_text_hits(text, q)
+        return {"id": e["id"], "korean_name": name, "count": count, "snippet": snip} if count else None
+
+    for no, (key, label) in enumerate((("general", "총칙"), ("prep", "포제법"), ("method", "생약시험법"), ("standard", "표준품·시약·시액")), 1):
+        if key == "method":
+            for kind, kind_label in (("confirm", "확인시험법"), ("quant", "함량시험법")):
+                items = [it for it in (entry_item(e, e.get("name_primary") or e["korean_name"]) for e in PREP_METHOD_ENTRIES if e["method_kind"] == kind) if it]
+                if items:
+                    groups.append({"label": f"{no}. {label} · {kind_label}", "items": items})
+        elif key in KHP_DOC_ENTRIES:
+            it = entry_item(KHP_DOC_ENTRIES[key], label)
+            if it:
+                groups.append({"label": f"{no}. {label}", "items": [it]})
+    return jsonify({"q": raw, "total": sum(len(g["items"]) for g in groups), "groups": groups})
 
 
 _REAGENT_HTML_KEYS = ("html", "text_html", "bold_html", "rest_html")

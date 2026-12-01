@@ -236,6 +236,17 @@
     color: var(--sub);
     white-space: pre;
   }
+  /* 생약규격집 본문 검색 결과(약전 검색 화면의 통칙·제제총칙·일반정보 탭 검색 결과와 같은 모양): 요약 줄, 줄마다 일치 횟수와 둘레의 글, 더 보기 */
+  .khp-hit-summary { font-size: 0.85rem; font-weight: 600; color: var(--main-dark); margin-bottom: -20px; padding-left: 2px; }
+  .result-item.khp-hit { display: block; white-space: normal; }  /* 한 줄에 다 안 들어가는 글은 여러 줄로 줄바꿈한다(가로 스크롤이 생기지 않게) */
+  .khp-hit-count { margin-left: 8px; font-size: 0.72rem; font-weight: 600; color: var(--sub); }
+  .khp-hit-snip { display: block; white-space: normal; overflow-wrap: anywhere; margin-top: 3px; font-size: 0.82rem; font-weight: 400; color: #444c57; line-height: 1.5; }
+  .khp-hit-snip mark { background: #ffe58a; color: inherit; border-radius: 2px; padding: 0 1px; }
+  /* 생약제제 탭의 전체 목록·검색 결과: 이름이 길면 줄바꿈한다(가로 스크롤이 생기지 않게) */
+  #prepTab .result-item { white-space: normal; }
+  #prepTab .result-item .rname { min-width: 0; overflow-wrap: anywhere; }
+  .khp-hit-more { display: block; width: 100%; padding: 9px; font-family: inherit; font-size: 0.82rem; font-weight: 600; color: var(--main-dark); background: #f7f9fc; border: none; border-top: 1px solid var(--border); cursor: pointer; }
+  .khp-hit-more:hover { background: #eef3ee; }
   .origin-snip mark {
     background: #fff1a8;
     color: inherit;

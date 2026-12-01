@@ -482,14 +482,19 @@ def _link_words(html_text, words):
     rx = re.compile("(?<![가-힣])(" + "|".join(re.escape(w) for w in sorted(words, key=len, reverse=True)) + ")(?=(?:은|는|이|가|을|를|의|와|과|도|에|으로|로)(?![가-힣])|(?![가-힣]))")
     parts = re.split(r"(<[^>]*>)", html_text)
     depth_a = 0
+    in_title = False  # 생규집 문서의 소제목("1) 표준품", "2) 시약·시액": span.khp-title)은 링크를 걸지 않는다
     for i, part in enumerate(parts):
         if part.startswith("<"):
             if part[:3].lower() == "<a ":
                 depth_a += 1
             elif part.lower().startswith("</a"):
                 depth_a = max(0, depth_a - 1)
+            elif part.startswith('<span class="khp-title"'):
+                in_title = True
+            elif in_title and part.lower() == "</span>":
+                in_title = False
             continue
-        if depth_a or not part.strip():
+        if depth_a or in_title or not part.strip():
             continue
         parts[i] = rx.sub(lambda m: f'<a href="#" class="ref-link" data-id="{words[m.group(1)]}">{m.group(1)}</a>', part)
     return "".join(parts)
@@ -753,14 +758,19 @@ def _link_refs_outside(r, html_text):
         return html_text
     parts = re.split(r"(<[^>]*>)", html_text)
     depth_a = 0
+    in_title = False  # 생규집 문서의 소제목("1) 표준품", "2) 시약·시액": span.khp-title)은 링크를 걸지 않는다
     for i, part in enumerate(parts):
         if part.startswith("<"):
             if part[:3].lower() == "<a ":
                 depth_a += 1
             elif part.lower().startswith("</a"):
                 depth_a = max(0, depth_a - 1)
+            elif part.startswith('<span class="khp-title"'):
+                in_title = True
+            elif in_title and part.lower() == "</span>":
+                in_title = False
             continue
-        if depth_a or not part.strip():
+        if depth_a or in_title or not part.strip():
             continue
 
         def repl(m):
@@ -796,14 +806,19 @@ def _link_reagents(r, html_text, kp_page=True):
         return html_text
     parts = re.split(r"(<[^>]*>)", html_text)
     depth_a = 0
+    in_title = False  # 생규집 문서의 소제목("1) 표준품", "2) 시약·시액": span.khp-title)은 링크를 걸지 않는다
     for i, part in enumerate(parts):
         if part.startswith("<"):
             if part[:3].lower() == "<a ":
                 depth_a += 1
             elif part.lower().startswith("</a"):
                 depth_a = max(0, depth_a - 1)
+            elif part.startswith('<span class="khp-title"'):
+                in_title = True
+            elif in_title and part.lower() == "</span>":
+                in_title = False
             continue
-        if depth_a or not part.strip():
+        if depth_a or in_title or not part.strip():
             continue
 
         def repl(m):
