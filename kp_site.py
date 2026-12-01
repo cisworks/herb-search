@@ -338,7 +338,7 @@ def _nodot(s):
 
 
 def _name_search(entries, q, limit=100):
-    exact, starts, name_in, head_in, group_in = [], [], [], [], []
+    exact, starts, name_in, group_in = [], [], [], []  # (제목에서만 찾는다: 본문 앞부분(head)은 보지 않는다)
     q = _nodot(q)  # 가운뎃점은 있어도 없어도 같다("시약시액" = "시약·시액")
     for e in entries:
         if e.get("nolink"):
@@ -351,13 +351,11 @@ def _name_search(entries, q, limit=100):
             starts.append(e)
         elif q in nk or q in ne:
             name_in.append(e)
-        elif q in _nodot(e["n_head"]):
-            head_in.append(e)
         elif q in _nodot(e.get("n_group", "")):
             group_in.append(e)
     # 분류 제목으로 찾은 품목은 한 분류가 통째로 나오도록(예: 첨가제 174개) 개수 제한 없이 이름순으로 뒤에 붙인다
     group_in.sort(key=lambda e: (e["ko"], e["en"]))
-    return (exact + starts + name_in + head_in)[:limit] + group_in
+    return (exact + starts + name_in)[:limit] + group_in
 
 
 @kp.route("/api/search")
