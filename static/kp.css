@@ -111,12 +111,11 @@
 /* 목록/결과 줄: 한글명 + 영문명(작은 회색). 긴 이름은 줄바꿈한다 */
 .kp-site .result-item { flex-wrap: wrap; white-space: normal; justify-content: flex-start; column-gap: 10px; row-gap: 0; align-items: baseline; }
 .kp-site .result-item .rname { flex: 0 1 auto; }
+.kp-site .result-item.wrap2 { padding-top: 3.6px; padding-bottom: 3.6px; }  /* 이름이 두 줄 이상인 줄: 위아래 여백을 줄여 한 줄짜리 줄과의 높이 차이를 줄인다(kp.js fitWrappedRows) */
 .kp-site .ren { font-size: 0.8rem; color: var(--sub); font-style: italic; }
 /* 별표 4(의약품각조 제2부) 품목의 분류("2) 생물학적제제 등"): 이름 줄 안에서 '각조 제2부' 배지 바로 뒤에 이어서 붙는다(분류 글자 자체는 쪼개지지 않는다). 영문명은 목록에 보이지 않는다 */
-.kp-site .rgrp { margin-left: 5px; font-size: 0.72rem; font-weight: 500; color: var(--sub); vertical-align: middle; white-space: nowrap; }  /* 글자 크기·굵기·색은 바로 앞 "각조 제2부"(.source-part)와 같다 */
-/* 오른쪽 설명창 이름 아래의 영문명과 부제(각조 제1부 등)는 이탤릭이 아닌 일반 글씨체 */
-.kp-site .detail-header .en, .kp-site .detail-header .latin { font-style: normal; }
-.kp-site .result-item:has(.rgrp) .source-part { white-space: nowrap; }  /* 줄이 좁아 줄바꿈돼도 "각조 제2부" 배지는 쪼개지지 않는다 */
+.kp-site .rgrp { margin-left: 5px; font-size: 0.72rem; font-weight: 500; color: var(--sub); vertical-align: middle; word-break: break-all; }  /* 글자 크기·굵기·색은 바로 앞 "각조 제2부"(.source-part)와 같다 */
+.kp-site .result-item:has(.rgrp) .source-part { word-break: break-all; }  /* 줄이 좁으면 "각조 제2부 2) 생물학적제제 등"은 글자 단위로 줄바꿈된다 */
 /* 글자 크기 버튼 왼쪽 간격: 약전 화면에는 오른쪽 버튼 묶음이 없어서 이름 줄이 글자 폭만큼만 잡히고 간격이 최소값(6px)으로 줄어든다.
    생약 검색처럼 이름 줄이 남는 폭을 채우게 해 평소 40px 간격이 나오고, 폭이 모자랄 때만 줄어든다 */
 .kp-site .detail-title-row .detail-name-line { flex: 1 1 auto; min-width: 0; }
@@ -132,7 +131,7 @@
 .kp-site .ref-row .ren { margin-left: 8px; }
 .kp-site .result-item.no-link { cursor: default; }  /* 링크 없는 줄(Ⅱ. 제제 각조): 눌러지지 않고 마우스를 올려도 색이 바뀌지 않는다 */
 .kp-site .result-item.no-link:hover { background: transparent; }
-.kp-site .rno { margin-right: 5px; color: var(--main-dark); font-weight: 700; font-variant-numeric: tabular-nums; }
+.kp-site .rno { margin-right: 5px; color: var(--main-dark); font-weight: 400; font-variant-numeric: tabular-nums; }  /* 카드 목록(통칙·제제·시험법·정보 탭, 본문 탭 검색 결과)의 번호는 일반 굵기 */
 .kp-site .case-subgroup-label { padding: 2px 16px 2px 22px; font-size: 0.8rem; font-weight: 600; color: var(--sub); background: #fbfcfe; border-bottom: 1px solid var(--border); }
 .kp-site .result-item.text-hit { display: block; }
 .kp-site .rcount { margin-left: 8px; font-size: 0.72rem; font-weight: 600; color: var(--sub); }
@@ -265,6 +264,7 @@
 /* 글자가 있는 부분에만 배경색(문단 전체 폭이 아니라). 시약 문단은 첫 줄이 왼쪽으로 1em 내어쓰기(margin-left 1em, text-indent -1em) 되어 있어서, 맨 앞 글자가 배경 밖으로 나가지 않게
    바깥 여백 1em 을 안쪽 여백(padding-left)으로 바꾼다(글자 위치는 그대로) */
 .kp-body .rg-flash { width: fit-content; max-width: 100%; background: #fff1a8; box-shadow: 0 0 0 3px #fff1a8; border-radius: 2px; }
+.kp-body .rg-flash.kp-c { margin-left: auto; margin-right: auto; }  /* 가운데 정렬 문단(92-3 용량분석용표준액의 "0.1 mol/L 염산" 등)은 깜박이는 상자도 가운데에 둔다 */
 .kp-body .rg-flash[style*="text-indent:-1"] { margin-left: 0 !important; padding-left: 1em !important; }  /* 내어쓰기 문단만 */
 
 /* 시약 링크 주소(?rg=)로 들어와 시약 항목이 열릴 때까지는 처음 화면의 배경 그림을 보이지 않게(자리는 그대로) */

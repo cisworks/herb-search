@@ -2049,12 +2049,20 @@ async function showDetail(id, filterItem, opts = {}) {
   const backHtml = opts.backId
     ? `<button type="button" class="detail-back-btn" title="${backTitle}" aria-label="${backTitle}"><svg viewBox="0 0 12 8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.2 4H10.8M4.8 .9 1.2 4 4.8 7.1"/></svg></button>`
     : '';
+  // 제목 줄에는 생약명(한자)까지만 두고, 그 아래 둘째 줄에는 원문에서 생약명 아래에 나오는 이름(식물명)을, 셋째 줄에는 이명 등 나머지를 쉼표로 이어 보인다.
+  //  - 약전(KP) 원문: 생약명 바로 아래 줄(영문명이 있으면 영문명) 다음에 라틴명, 이명이 온다.
+  //  - 생약규격집(KHP) 원문: 생약명(과 한자) 아래 둘째 줄(라틴명) 다음에 영문명, 이명이 온다.
+  const en = item.english_name || '', la = item.latin_name || '';
+  const [nameTop, nameNext] = item.source_tag === 'KP' ? [en || la, en ? la : ''] : [la || en, la ? en : ''];
+  const nameTopHtml = escapeHtml(nameTop);
+  const nameRestHtml = [escapeHtml(nameNext), item.synonym_html || escapeHtml(item.synonym_name || '')]
+    .map(x => x.replace(/[,\s]+$/, '')).filter(Boolean).join(', ');  // 이명 끝에 남은 쉼표("Strychni Semen,")는 뗀다
   detailBox.innerHTML = `
     <div class="detail-header">
       <div class="detail-title-row">
         <div class="detail-name-line">
           ${backHtml}
-          <h2>${renderName(item)}${sourceBadge(item.source_tag, item.part)}${flagBadge(item.flag)}</h2>
+          <h2>${escapeHtml(item.name_primary || item.korean_name)}${sourceBadge(item.source_tag, item.part)}${flagBadge(item.flag)}</h2>
           ${item.orig ? `<a class="detail-orig-btn" href="/api/herb_orig/${item.id}?v=${item.orig}#page=1" target="_blank" rel="noopener" title="공정서 원문 PDF에서 이 부분만 보기">원문</a>` : ''}
           <span class="detail-name-gap" aria-hidden="true"></span>
           <div class="detail-zoom" role="group" aria-label="글자 크기">
@@ -2076,8 +2084,8 @@ async function showDetail(id, filterItem, opts = {}) {
           ${linkButtonHtml('품질표준화연구', item.crshm_links)}
         </div>
       </div>
-      <p class="en">${escapeHtml(item.english_name || '')}</p>
-      <p class="latin">${escapeHtml(item.latin_name || '')}</p>
+      <p class="en">${nameTopHtml}</p>
+      <p class="latin">${nameRestHtml}</p>
     </div>
     ${definitionHtml ? `<div class="definition">${definitionHtml}</div>` : ''}
     ${sectionsHtml}

@@ -481,7 +481,15 @@ def _link_words(html_text, words):
 # ---- 시약·시액 / 표준액: 한 항목씩 나누어 읽기 --------------------------------------------------
 # 92-2 시약·시액, 92-4 표준액 항목은 "이름(굵게) + 설명" 문단이 줄줄이 이어진 한 덩어리다. 이름 문단(내어쓰기 1em, 굵은 이름)마다 한 시약으로 보고
 # 이름·설명을 따로 들고 있다가, (1) 본문 속 시약 이름에 마우스를 올리면 그 시약 설명을 팝업으로(/api/reagent/<번호>), (2) 시약 항목에서 그 자리로 바로 가게 한다.
-_RG_ENTRIES = {"92-2", "92-4"}
+_RG_ENTRIES = {"92-2", "92-3", "92-4"}
+# 92-3 용량분석용표준액은 한 표준액이 "가운데 정렬 굵은 이름(0.1 mol/L 수산화나트륨액) + 조제·표정 ..." 문단 묶음이다(위 여백 1.75em). 이름 문단마다 한 항목으로 본다
+_RG_START_TITR = re.compile(r'<p class="kp-p kp-c"[^>]*margin-top:1\.75em[^>]*><b>((?:(?!</p>).)*?)</b></p>', re.S)
+# 용량분석용표준액 이름: "0.1 mol/L 수산화나트륨액", "1/60 mol/L 브롬산칼륨액", "0.1 mol/L 과염소산"(끝이 액이 아니어도 농도가 앞에 있어 본문에서 틀릴 일이 적다)
+_RG_TITR_NAME_RE = re.compile(r"^[\d./]+ ?mol/L \S")
+
+
+def _rg_start(no):
+    return _RG_START_TITR if no == "92-3" else _RG_START
 # 한 시약의 시작 문단: 위 여백(margin-top 0.9em)이 있고 굵은 이름으로 시작하는 문단(대부분 첫 줄 내어쓰기가 있지만 없는 것도 있다). 설명이 이어지는 문단(융점 ..., 조작조건 ...)은 위 여백이 없다
 _RG_START = re.compile(r'<p class="kp-p[^"]*"[^>]*margin-top:0\.9em[^>]*><b>((?:(?!</p>).)*?)</b>', re.S)
 # 본문에서 링크를 걸 이름: 이런 말로 끝나는 시약(용액류)만. "에탄올(95)", "염산" 같은 순수 시약 이름은 본문에 너무 자주 나와 걸지 않는다
@@ -500,6 +508,25 @@ def _rg_key(name):
     """시약 이름을 견주기 쉽게: 공백 제거, 소문자, 가운뎃점 모양 통일(ㆍ ・ -> ·), 끝의 쉼표·마침표 제거."""
     k = re.sub(r"\s", "", name.replace("&nbsp;", " ")).lower().replace("ㆍ", "·").replace("・", "·")
     return k.rstrip(",.")
+
+
+def _rg_alias_key(name):
+    """본문 이름을 시약에 잇는 열쇠: 공백과 가운뎃점(· ㆍ ・ ․), 가운뎃점 대신 쓴 마침표(.)를 모두 뺀다. 본문에서 "바닐린황산시액", "바닐린 황산시액", "바닐린.황산시액"으로 써도
+    "바닐린·황산시액"과 같은 시약으로 본다. 숫자 사이의 소수점("0.1 mol/L")은 그대로 둔다."""
+    return re.sub(r"[\s·ㆍ・․]|(?<=\D)\.|\.(?=\D)", "", name)
+
+
+def _rg_alias_pat(name):
+    """시약 이름을 본문에서 찾는 정규식 조각: 공백은 있어도 없어도 되고, 가운뎃점은 (앞뒤 공백을 두고) 있어도, 마침표(.)로 바뀌어도, 없어도 된다."""
+    out = []
+    for ch in name:
+        if ch.isspace():
+            out.append(r"\s?")
+        elif ch in "·ㆍ・․":
+            out.append(r"(?:\s?[·ㆍ・․]\s?|\.|\s?)")
+        else:
+            out.append(re.escape(ch))
+    return "".join(out)
 
 
 def _rg_popup_html(body):
@@ -524,7 +551,7 @@ _rg = None
 def _rg_cache_file():
     """시약 목록 캐시 파일(.parse_cache). 이름에 코드·약전 hwpx 파일들의 크기/수정 시각이 들어가서 파일이나 코드가 바뀌면 새로 만든다(항목 번호가 달라질 수 있으므로)."""
     h = hashlib.sha1(_SIG.encode())
-    h.update(b"rg1" + Path(__file__).read_bytes())
+    h.update(b"rg3" + Path(__file__).read_bytes())
     for docno in sorted(parse_kp.DOCS):
         p = hwpx_path(docno)
         try:
@@ -541,7 +568,7 @@ def _build_reagent_data(d):
         if e["doc"] != 5 or e["no"] not in _RG_ENTRIES:
             continue
         h = zlib.decompress(e["html_z"]).decode("utf-8")
-        starts = list(_RG_START.finditer(h))
+        starts = list(_rg_start(e["no"]).finditer(h))
         first[e["id"]] = len(reagents)
         for i, m in enumerate(starts):
             end = starts[i + 1].start() if i + 1 < len(starts) else len(h)
@@ -549,7 +576,7 @@ def _build_reagent_data(d):
             rid = len(reagents)
             reagents.append({"eid": e["id"], "label": e["ko"], "name": name, "body": h[m.end():end]})
             base, _, qual = name.partition(", ")
-            if not base.endswith(_RG_SUFFIXES):
+            if not (base.endswith(_RG_SUFFIXES) or (e["no"] == "92-3" and _RG_TITR_NAME_RE.match(base))):
                 continue
             if not qual:
                 forms = [name]
@@ -602,9 +629,9 @@ def get_reagents(allow_load=True):
         r.byname = {}  # 시약 이름(공백 없이, 소문자) -> 시약 번호: "... 참조" 항목의 참조 이름을 그 시약으로 잇는 데 쓴다
         for n, it in enumerate(r.reagents):
             r.byname.setdefault(_rg_key(it["name"]), n)
-        r.alias = {re.sub(r"\s", "", a): n for a, n in data["alias"].items()}
+        r.alias = {_rg_alias_key(a): n for a, n in data["alias"].items()}
         if data["alias"]:
-            pats = [re.escape(a).replace("\\ ", r"\s?") for a in sorted(data["alias"], key=len, reverse=True)]
+            pats = [_rg_alias_pat(a) for a in sorted(data["alias"], key=len, reverse=True)]
             r.rx = re.compile("(?<![가-힣])(" + "|".join(pats) + ")(?=(?:은|는|이|가|을|를|의|와|과|도|에|으로|로)(?![가-힣])|(?![가-힣]))")
         else:
             r.rx = None
@@ -621,7 +648,7 @@ def _ref_target(r, name):
     name = name.replace("&nbsp;", " ").strip()
     target = r.byname.get(_rg_key(name))
     if target is None:  # 본문 어순으로 쓴 이름("알칼리성구리시액" = "구리시액, 알칼리성"), "박층크로마토그래프용 X" = "X, 박층크로마토그래프용"
-        target = r.alias.get(re.sub(r"\s", "", name))
+        target = r.alias.get(_rg_alias_key(name))
     if target is None and " " in name:
         head, _, rest = name.partition(" ")
         target = r.byname.get(_rg_key(f"{rest}, {head}"))
@@ -644,6 +671,10 @@ def _link_popup_refs(r, popup_html, rid):
     return _RG_POPUP_REF_RE.sub(repl, popup_html)
 
 
+# 92-3 용량분석용표준액의 "0.1 mol/L 나트륨메톡시드·1,4-디옥산액 참조." 처럼 굵은 이름 없이 "X 참조." 한 줄만 있는 문단
+_RG_REF_PLAIN_RE = re.compile(r'(<p class="kp-p"[^>]*>(?:&nbsp;|\s)*)([^<]+?)(\s*참조\.?\s*)(</p>)')
+
+
 def _link_reagent_refs(r, html_text):
     def repl(m):
         target = _ref_target(r, m.group(3))
@@ -652,7 +683,14 @@ def _link_reagent_refs(r, html_text):
         eid = r.reagents[target]["eid"]
         return f'{m.group(1)}<a href="#" class="ref-link rg-link" data-id="{eid}" data-rg="{target}">{m.group(3)}</a>{m.group(4)}{m.group(5)}'
 
-    return _RG_REF_RE.sub(repl, html_text)
+    def repl_plain(m):
+        target = _ref_target(r, m.group(2))
+        if target is None:
+            return m.group(0)
+        eid = r.reagents[target]["eid"]
+        return f'{m.group(1)}<a href="#" class="ref-link rg-link" data-id="{eid}" data-rg="{target}">{m.group(2)}</a>{m.group(3)}{m.group(4)}'
+
+    return _RG_REF_PLAIN_RE.sub(repl_plain, _RG_REF_RE.sub(repl, html_text))
 
 
 def link_reagents_outside(html_text):
@@ -682,7 +720,7 @@ def _link_reagents(r, html_text, kp_page=True):
             continue
 
         def repl(m):
-            rid = r.alias[re.sub(r"\s", "", m.group(1))]
+            rid = r.alias[_rg_alias_key(m.group(1))]
             if not kp_page:
                 return f'<a href="/kp/?rg={rid}" class="rg-link" data-rg="{rid}">{m.group(1)}</a>'
             return f'<a href="#" class="ref-link rg-link" data-id="{r.reagents[rid]["eid"]}" data-rg="{rid}">{m.group(1)}</a>'
@@ -732,7 +770,7 @@ def api_entry(entry_id):
             counter[0] += 1
             return m.group(0).replace("<p ", f'<p id="rg-{rid}" ', 1)
 
-        body = _RG_START.sub(_tag, body)
+        body = _rg_start(e["no"]).sub(_tag, body)
         body = _link_reagent_refs(rgs, body)
         body = _linkify(d, body, e["id"])
     else:

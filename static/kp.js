@@ -1413,3 +1413,24 @@ document.documentElement.classList.remove('ui-pending');
     document.documentElement.classList.remove('rg-pending');  // 항목이 열렸으니(또는 못 열었으니) 숨겨 둔 배경 그림을 되돌린다(항목이 열리면 배경 그림은 어차피 숨겨진다)
   }
 })();
+
+// 검색 결과·목록에서 이름이 두 줄 이상으로 줄바꿈된 줄은 위아래 여백을 줄여(CSS .result-item.wrap2) 한 줄짜리 줄과 높이 차이를 줄인다.
+// 줄바꿈 여부는 화면 폭·분할선 위치에 따라 달라지므로, 목록이 바뀌거나 화면 크기가 바뀔 때마다 다시 잰다.
+(function () {
+  let raf = 0;
+  function fitWrappedRows() {
+    raf = 0;
+    leftPanelEl.querySelectorAll('.result-item:not(.text-hit)').forEach((el) => {
+      const t = el.querySelector('.rname, .rtext');
+      const h = t ? t.getBoundingClientRect().height : 0;
+      if (h) el.classList.toggle('wrap2', h > 30);  // 한 줄은 약 21px, 두 줄은 약 42px (숨겨져 있어 0이면 그대로 둔다)
+    });
+  }
+  function schedule() { if (!raf) raf = requestAnimationFrame(fitWrappedRows); }
+  new MutationObserver((muts) => {
+    if (muts.some(m => !(m.target instanceof Element && m.target.classList.contains('result-item')))) schedule();  // 줄 자신의 class 바뀜은 무시(되먹임 방지)
+  }).observe(leftPanelEl, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'hidden'] });
+  window.addEventListener('resize', schedule);
+  if (window.ResizeObserver) new ResizeObserver(schedule).observe(leftPanelEl);
+  schedule();
+})();

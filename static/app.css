@@ -656,12 +656,10 @@
   .link-menu-list a:hover { background: #f0f5ef; }
   .detail-header .en {
     color: var(--sub);
-    font-style: italic;
     margin: 0 0 2px;
   }
   .detail-header .latin {
     color: var(--sub);
-    font-style: italic;
     font-size: 0.9rem;
     margin: 0;
   }
