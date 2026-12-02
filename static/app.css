@@ -65,6 +65,8 @@
   header h1, .header-meta p { max-width: 100%; overflow-wrap: anywhere; }
   .header-meta p { margin: 0; font-size: 0.85rem; opacity: 0.9; }
   .header-meta p.header-cite { margin-top: 4px; font-size: 0.72rem; opacity: 0.8; }
+  .header-cite a.cite-link { color: inherit; text-decoration: none; }  /* 고시 원문 링크: 평소에는 글자와 같은 모양, 마우스를 올리면 밑줄 */
+  .header-cite a.cite-link:hover, .header-cite a.cite-link:focus-visible { text-decoration: underline; }
   /* 헤더 오른쪽 위의 다른 사이트 링크: 생약 검색의 "대한민국약전", 대한민국약전 검색의 "생약 검색 홈페이지" (왼쪽 로고와 같은 높이) */
   .site-link {
     position: absolute;
