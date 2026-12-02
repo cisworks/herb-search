@@ -529,7 +529,7 @@ function dropdownHtml(tab, items) {
     return label + (clsMode ? groupedDrugHtml(items) : items.map(it => rowHtml(it, true)).join(''));
   }
   if (tab === 'method') {  // 일반시험법 탭: 시험법 전체 목록(번호·이름 줄)
-    return `<div class="group-label"><span>일반시험법 전체 목록 (${items.length})</span></div>` + refRowsHtml(items, false);
+    return `<div class="group-label"><span>일반시험법 전체 목록 (${items.length})</span></div>` + refRowsHtml(items, false, true);
   }
   // 목록에는 문서 셋("[별표 1] 통칙", "[별표 2] 제제총칙", "[별표 6] 일반정보")이 +/− 기호 없이 한 줄씩 나온다.
   // 문서 이름 줄을 누르면 그 문서를 고른다(검색칸에 문서 이름, 아래 카드에 그 문서의 항목들). 항목은 카드에서 고른다.
@@ -541,7 +541,93 @@ function dropdownHtml(tab, items) {
 }
 
 // 통칙/제제총칙/일반시험법/일반정보 항목 줄들(제제총칙은 투여 경로별 소제목 포함). showCat: 문서 이름 구분줄을 넣을지
-function refRowsHtml(items, showCat) {
+// 일반시험법 목록의 '생약시험법' 아래 하위 항목(검체 채취 ~ 순도시험, 순도시험 아래 가. 이물 ~ 사. 색소). 항목(entry)이 아니라 같은 문서(생약시험법)의 한 자리를 가리키는 줄이다:
+// 누르면 설명창에 생약시험법을 열고 그 항목 제목이 맨 위에 오게 한다(본문의 번호표 id="sub-키", 서버 kp_site._tm_anchors 와 짝).
+const METHOD_SUBS = [
+  { key: 'sample', name: '검체 채취', level: 1 },
+  { key: 'prep', name: '분석용 검체 조제', level: 1 },
+  { key: 'micro', name: '현미경 시험', level: 1 },
+  { key: 'purity', name: '순도시험', level: 1 },
+  { key: 'ibmul', mk: '가.', name: '이물', level: 2 },
+  { key: 'heavy', mk: '나.', name: '중금속', level: 2 },
+  { key: 'pesticide', mk: '다.', name: '잔류농약', level: 2 },
+  { key: 'so2', mk: '라.', name: '이산화황', level: 2 },
+  { key: 'mycotoxin', mk: '마.', name: '곰팡이독소', level: 2 },
+  { key: 'bap', mk: '바.', name: '벤조피렌', level: 2 },
+  { key: 'dye', mk: '사.', name: '색소', level: 2 },
+];
+// 목록(▾)에서 '생약시험법'과 '순도시험' 줄 오른쪽의 +/− 버튼: 그 아래 하위 항목 줄을 접고 편다(true = 펼침). 목록을 다시 열어도 유지한다
+const methodFold = { tm: true, purity: true };
+function foldSignHtml(key, open = methodFold[key]) {
+  return `<span class="cls-sign fold-sign" data-fold="${key}" role="button" aria-label="${open ? '하위 항목 접기' : '하위 항목 펼치기'}" title="${open ? '하위 항목 접기' : '하위 항목 펼치기'}">${open ? '−' : '+'}</span>`;
+}
+function methodSubRowHtml(s, withSign) {
+  return `<div class="result-item ref-row ref-sub tm-sub${s.level === 2 ? ' ref-sub2 tm-sub2' : ' tm-sub1'}${withSign && s.key === 'purity' ? ' has-fold' : ''}" data-sub="${s.key}">${s.mk ? `<span class="rno">${s.mk}</span>` : ''}<span class="rtext"><span class="rname">${escapeHtml(s.name)}</span></span>${withSign && s.key === 'purity' ? foldSignHtml('purity') : ''}</div>`;
+}
+function methodSubRowsHtml() {
+  return METHOD_SUBS.map(s => methodSubRowHtml(s, true)).join('');
+}
+// 접힌 상태에 맞춰 하위 항목 줄을 숨기고 +/− 표시를 고친다(목록 root 안에서)
+function applyMethodFold(root, state = methodFold) {
+  root.querySelectorAll('.result-item[data-sub]').forEach((r) => {
+    const s = METHOD_SUBS.find(x => x.key === r.dataset.sub);
+    r.hidden = !state.tm || (s && s.level === 2 && !state.purity);
+  });
+  root.querySelectorAll('.fold-sign').forEach((sg) => {
+    const open = state[sg.dataset.fold];
+    sg.textContent = open ? '−' : '+';
+    const t = open ? '하위 항목 접기' : '하위 항목 펼치기';
+    sg.title = t;
+    sg.setAttribute('aria-label', t);
+  });
+}
+// 하위 항목을 골랐을 때 카드(검색 결과)에 "생약시험법" 줄 아래로 그 항목까지의 계층(순도시험 > 가. 이물 ...)을 보인다. 고른 줄은 .sub-picked
+// anchor 가 'all' 이면(목록에서 '생약시험법' 자체를 고른 경우) 모든 하위 항목(검체 채취 ~ 순도시험, 가. 이물 ~ 사. 색소)을 펼쳐 보인다
+function renderMethodPath(anchor, entryId) {
+  const row = methodResultsBox.querySelector(`.result-item[data-id="${entryId}"]`);
+  if (!row || row.classList.contains('text-hit')) return;  // (본문 검색 결과 카드에는 붙이지 않는다)
+  const key = String(anchor || '').replace(/^sub-/, '');
+  const all = key === 'all';
+  if (!all && methodResultsBox.querySelectorAll('.result-item[data-sub]').length === METHOD_SUBS.length) {
+    // 카드에 모든 하위 항목이 이미 펼쳐져 있으면(생약시험법을 고른 경우) 줄을 다시 그리지 않고 고른 줄 표시만 옮긴다(목록이 줄어들지 않는다)
+    methodResultsBox.querySelectorAll('.sub-picked').forEach(r => r.classList.remove('sub-picked'));
+    const p = methodResultsBox.querySelector(`.result-item[data-sub="${key}"]`);
+    if (p) p.classList.add('sub-picked');
+    return;
+  }
+  methodResultsBox.querySelectorAll('.result-item[data-sub]').forEach(r => r.remove());
+  const s = all ? null : METHOD_SUBS.find(x => x.key === key);
+  if (!all && !s) return;
+  const path = all ? METHOD_SUBS : (s.level === 2 ? [METHOD_SUBS.find(x => x.key === 'purity'), s] : [s]);
+  // '순도시험'을 고른 경우에는 그 아래 가. 이물 ~ 사. 색소도 줄로 두되 접어 둔다(순도시험 줄의 + 를 누르면 펴진다)
+  const kids = !all && s.key === 'purity' ? METHOD_SUBS.filter(x => x.level === 2) : [];
+  row.insertAdjacentHTML('afterend', path.concat(kids).map(p => methodSubRowHtml(p, false)).join(''));
+  const picked = all ? null : methodResultsBox.querySelector(`.result-item[data-sub="${key}"]`);
+  if (picked) picked.classList.add('sub-picked');
+  // 카드에도 +/− 버튼: '생약시험법' 줄(아래에 하위 항목이 있으니)과, 계층에 '순도시험'이 있으면 그 줄. 카드를 새로 그릴 때마다 펼친 상태로 시작한다
+  methodResultsBox.querySelectorAll('.fold-sign').forEach(sg => sg.remove());
+  const cardFold = { tm: true, purity: all || s.key !== 'purity' };  // (순도시험을 고른 경우 그 하위 항목은 접힌 채 시작)
+  const addSign = (r, k) => {
+    if (!r) return;
+    r.classList.add('has-fold');
+    r.insertAdjacentHTML('beforeend', foldSignHtml(k, cardFold[k]));
+    r.querySelector('.fold-sign').addEventListener('click', (ev) => {
+      ev.stopPropagation();  // (줄을 고른 것으로 처리하지 않는다)
+      cardFold[k] = !cardFold[k];
+      applyMethodFold(methodResultsBox, cardFold);
+    });
+  };
+  addSign(row, 'tm');
+  if (all || s.level === 2 || s.key === 'purity') addSign(methodResultsBox.querySelector('.result-item[data-sub="purity"]'), 'purity');
+  applyMethodFold(methodResultsBox, cardFold);
+}
+methodResultsBox.addEventListener('click', (ev) => {  // 카드의 하위 항목 줄을 누르면 그 항목 제목이 설명창 맨 위로
+  const r = ev.target.closest('.result-item[data-sub]');
+  if (!r) return;
+  const id = methodResultsBox.querySelector('.result-item[data-id]')?.dataset.id;
+  if (id) showEntry(Number(id), { anchor: 'sub-' + r.dataset.sub });
+});
+function refRowsHtml(items, showCat, withMethodSubs) {
   let html = '';
   let lastCat = '', lastGroup = '';
   items.forEach(it => {
@@ -556,7 +642,11 @@ function refRowsHtml(items, showCat) {
       html += `<div class="case-subgroup-label">${escapeHtml(it.group)}</div>`;
     }
     lastGroup = it.group;
-    html += rowHtml(it, false);
+    if (withMethodSubs && it.doc === 5 && it.ko === '생약시험법') {  // 일반시험법 목록: 생약시험법 줄 오른쪽에 +/− 버튼, 바로 아래에 하위 항목
+      html += rowHtml(it, false).replace('class="result-item ref-row"', 'class="result-item ref-row has-fold"').replace(/<\/div>\s*$/, foldSignHtml('tm') + '</div>') + methodSubRowsHtml();
+    } else {
+      html += rowHtml(it, false);
+    }
   });
   return html;
 }
@@ -606,6 +696,7 @@ async function openDropdown(c) {
     c.kept = true;
     markPicked(c, detailBox.dataset.itemId, true);  // 지금 오른쪽 화면에 보이는 품목이 목록에 있으면 선택 표시(접힌 분류 안이면 펼쳐서)
   }
+  if (c.tab === 'method') applyMethodFold(c.dropdown);  // (접어 둔 하위 항목은 숨긴 채로)
   c.dropdown.style.display = 'block';
   syncDropdownOpenClass();
   fitDropdownHeights();
@@ -636,6 +727,19 @@ combos.drug.dropdown.addEventListener('keydown', (ev) => {
 
 Object.values(combos).forEach(c => {
   c.dropdown.addEventListener('click', (ev) => {
+    const fold = ev.target.closest('.fold-sign');
+    if (fold) {  // '생약시험법'/'순도시험' 줄의 +/− 버튼: 하위 항목을 접고 편다(줄을 고른 것은 아니다)
+      ev.stopPropagation();
+      methodFold[fold.dataset.fold] = !methodFold[fold.dataset.fold];
+      applyMethodFold(c.dropdown);
+      return;
+    }
+    const subRow = ev.target.closest('.result-item[data-sub]');
+    if (subRow) {  // 일반시험법 목록의 생약시험법 하위 항목: 생약시험법을 열고 그 항목 제목을 설명창 맨 위로
+      closeDropdown(c);
+      selectMethodSub(subRow.dataset.sub);
+      return;
+    }
     const head = ev.target.closest('.cls-head');
     if (head && head.dataset.cat && !ev.target.closest('.cls-sign')) {  // 통칙 탭 목록의 문서 이름 줄(+/− 기호가 아닌 곳): 그 문서를 고른다
       closeDropdown(c);
@@ -763,6 +867,15 @@ function markPicked(c, id, reveal) {
       if (body.hidden) toggleClsNode(body.previousElementSibling);
     }
   }
+}
+
+async function selectMethodSub(key) {
+  const it = (await getList('method')).find(x => x.ko === '생약시험법');
+  if (!it) return;
+  methodInput.value = it.ko;
+  await runNameSearch('method', it.ko, true);
+  searchDone.method = true;
+  await showEntry(it.id, { anchor: 'sub-' + key });
 }
 
 async function selectFromCombo(c, it) {
@@ -894,7 +1007,7 @@ async function applyNav(st) {
       }
     }
     if (!st.view) hideDetail();
-    else await showEntry(st.view.id, { hl: st.view.hl || '', back: !!st.view.back, backName: st.view.backName || '', rg: st.view.rg || '' });
+    else await showEntry(st.view.id, { hl: st.view.hl || '', back: !!st.view.back, backName: st.view.backName || '', rg: st.view.rg || '', anchor: st.view.anchor || '' });
   } finally {
     navState = JSON.parse(JSON.stringify(st));
     navLast = JSON.stringify(navState);
@@ -1484,6 +1597,7 @@ async function showEntry(id, opts = {}) {
   // 링크로 연 경우(opts.back)에는 상태에도 기록해 두어, 뒤로/앞으로 가기로 이 화면이 복원돼도 '돌아가기' 버튼이 그대로 보이게 한다
   const back = opts.back ? { back: true, backName: opts.backName || '' } : {};
   if (opts.rg) back.rg = opts.rg;  // 시약·시액 항목에서 열 시약 번호(뒤로/앞으로 가기로 복원돼도 그 자리로)
+  if (opts.anchor) back.anchor = opts.anchor;  // 생약시험법 하위 항목의 자리표(뒤로/앞으로 가기로 복원돼도 그 자리로)
   navSet({ view: { id: it.id, hl: opts.hl || '', ...back } }, opts.replace ? 'replace' : 'push');
   const title = `${it.no && it.kind === 'ref' ? it.no + '. ' : ''}${it.ko}`;
   detailBox.dataset.itemId = it.id;
@@ -1509,6 +1623,16 @@ async function showEntry(id, opts = {}) {
   let target = null;
   if (opts.hl) target = highlightIn(detailBox.querySelector('.kp-body'), opts.hl);
   let jumped = false;
+  if (opts.anchor) {  // 생약시험법 하위 항목: 그 항목 제목이 설명창 맨 위(화면 맨 위)에 오게 한다
+    const el = detailBox.querySelector(`#${CSS.escape(opts.anchor)}`);
+    if (el) {
+      el.scrollIntoView({ block: 'start', behavior: 'instant' });
+      jumped = true;
+    }
+    renderMethodPath(opts.anchor, it.id);  // 카드에는 그 항목까지의 계층을 보인다
+  } else if (it.doc === 5 && it.ko === '생약시험법') {
+    renderMethodPath('all', it.id);  // 생약시험법 자체를 고른 경우: 카드에 모든 하위 항목을 보인다
+  }
   if (opts.rg) {  // 시약 이름 링크로 연 경우: 그 시약 문단을 강조하고, 위에서부터 스크롤해 내려가지 않고 처음부터 화면 가운데에 보이게 한다
     const row = detailBox.querySelector(`#rg-${CSS.escape(String(opts.rg))}`);
     if (row) {

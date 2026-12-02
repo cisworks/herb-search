@@ -904,6 +904,28 @@ def _std_counts(body):
     return _STD_HEAD_RE.sub(lambda m: f'{m.group(1)} <span class="kp-cnt">({_count_names(m.group(3)):,})</span>{m.group(2)}{m.group(3)}', body)
 
 
+# ---- 35. 생약시험법의 하위 항목 자리표 -------------------------------------------------------------
+# 일반시험법 목록의 '생약시험법' 아래 하위 항목(검체 채취, 분석용 검체 조제, 현미경 시험, 순도시험, 그 아래 가. 이물 ~ 사. 색소)을 누르면, 설명창에서 그 항목 제목이
+# 맨 위에 오도록 본문의 그 제목 문단에 번호표(id="sub-...")를 달아 둔다(kp.js 의 METHOD_SUBS 와 짝).
+_TM_TOP = (("sample", "검체 채취"), ("prep", "분석용 검체 조제"), ("micro", "현미경 시험"), ("purity", "순도시험"))
+_TM_PURITY = (("ibmul", "가"), ("heavy", "나"), ("pesticide", "다"), ("so2", "라"), ("mycotoxin", "마"), ("bap", "바"), ("dye", "사"))
+
+
+def _tm_anchors(body):
+    for key, name in _TM_TOP:
+        body = re.sub(r'<p class="kp-p"( style="margin-top:1\.75em"><b>' + re.escape(name) + r'</b>)', rf'<p id="sub-{key}" class="kp-p"\1', body, count=1)
+    pos = body.find('id="sub-purity"')
+    if pos < 0:
+        return body
+    for key, letter in _TM_PURITY:  # 순도시험 아래 가. ~ 사. 항목: 차례대로 처음 나오는 머리 문단
+        m = re.compile(r'<p class="kp-p"( style="margin-left:2\.18em;text-indent:-2\.18em">\s*<span class="kp-mk"[^>]*>\s*(?:<b>)?\s*' + letter + r'\.)').search(body, pos)
+        if not m:
+            break
+        body = body[:m.start()] + f'<p id="sub-{key}" class="kp-p"' + m.group(1) + body[m.end():]
+        pos = m.start() + 10
+    return body
+
+
 _rg_entry_json = {}  # 시약·시액/표준액 항목(약 1MB)의 완성된 응답 글: 열 때마다 본문을 다시 처리하지 않도록(시약 링크로 들어올 때 빨리 열린다) 처음 한 번만 만든다
 
 
@@ -940,6 +962,8 @@ def api_entry(entry_id):
             body = _overview_restructure(d, body)
         elif e["doc"] == 5 and e["no"] == "92-1":
             body = _std_counts(body)
+        elif e["doc"] == 5 and e["ko"] == "생약시험법":
+            body = _tm_anchors(body)
         body = _linkify(d, body, e["id"])
         body = _link_reagents(rgs, body)
     if e["doc"] == 5 and e["no"] == "92":  # 92. 표준품, 시약·시액 등 (개요): 하위 항목 92-1 표준품, 92-4 표준액으로도 링크를 건다

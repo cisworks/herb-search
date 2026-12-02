@@ -24,7 +24,7 @@ from html import escape as _html_escape
 from pathlib import Path
 from urllib.parse import quote, urlencode
 
-from flask import Flask, Response, abort, jsonify, render_template, request, url_for
+from flask import Flask, Response, abort, jsonify, render_template, request, send_file, url_for
 
 import sensory_photos
 from parse_hwpx import finalize_method_section, khp_doc_html, parse_hwpx, parse_khp_doc_hwpx, parse_method_hwpx
@@ -38,6 +38,7 @@ from parse_test_methods import parse_test_methods, read_test_method_image
 BASE_DIR = Path(__file__).resolve().parent
 # 생약 검색에 쓰는 원본 파일(hwpx 7개, 같은 이름의 PDF 7개, 관능검사해설서·사례집·유전자기원감별정보집 PDF)은 이 폴더에 둔다. (약전 검색 파일은 kp_site.py 의 KP_DIR)
 HERB_DIR = BASE_DIR / "생약검색"
+NOTICE_DIR = BASE_DIR / "고시검색"  # '생약규격집·시험항목' 탭의 □ 고시예규 목록: 이 폴더의 파일 이름(고시·예규·해설서 등 hwpx/pdf 파일)
 
 # 일반시험법 "35. 생약시험법"은 약전 검색 폴더의 "[별표 5] 일반시험법 (제2026-44호).hwpx" 안의 한 항목을 읽는다(test_method_path). 생약 상세 화면의 이물/중금속/
 # 잔류농약/이산화황/곰팡이독소/건조감량/회분/산불용성회분 항목이 그 항목의 해당 부분을 보여 준다.
@@ -1622,6 +1623,147 @@ def api_khp_search():
             if it:
                 groups.append({"label": f"{no}. {label}", "items": [it]})
     return jsonify({"q": raw, "total": sum(len(g["items"]) for g in groups), "groups": groups})
+
+
+@app.route("/api/notices")
+def api_notices():
+    """'생약규격집·시험항목' 탭의 □ 고시예규 목록: 고시검색 폴더의 파일 이름(확장자 뺀 이름 + 확장자). 폴더를 읽는 것이라 파일을 넣거나 빼면 바로 반영된다."""
+    items = []
+    if NOTICE_DIR.is_dir():
+        for p in sorted(NOTICE_DIR.iterdir(), key=lambda x: x.name):
+            if p.is_file() and not p.name.startswith((".", "~$")):
+                items.append({"name": p.stem, "ext": p.suffix.lstrip(".").lower(), "file": p.name})
+    resp = jsonify(items)
+    resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
+
+def _notice_path(filename):
+    """고시검색 폴더 안의 파일 경로(폴더 밖이거나 없으면 404)."""
+    path = (NOTICE_DIR / (filename or "")).resolve()
+    if not filename or path.parent != NOTICE_DIR.resolve() or not path.is_file():
+        abort(404)
+    return path
+
+
+@app.route("/api/notice_doc")
+def api_notice_doc():
+    """고시·예규 hwpx 한 개를 설명창에 보일 HTML 로(notice_doc.py). file = 고시검색 폴더의 파일 이름."""
+    import notice_doc
+
+    path = _notice_path(request.args.get("file"))
+    if path.suffix.lower() != ".hwpx":
+        abort(400)
+    try:
+        html = notice_doc.hwpx_to_html(path)
+    except Exception as exc:  # noqa: BLE001
+        print(f"[경고] {path.name} 읽기 실패: {exc}")
+        abort(500)
+    resp = jsonify({"name": path.stem, "html": html})
+    resp.headers["Cache-Control"] = "private, no-cache"
+    resp.add_etag()
+    return resp.make_conditional(request)
+
+
+_NOTICE_TEXT = {}  # (경로, 크기, 수정 시각) -> [쪽마다의 글] (PDF 는 쪽별, hwpx 는 한 덩어리). 파일이 바뀌면 키가 달라져 다시 읽는다
+
+
+def _notice_pages(path):
+    key = (str(path), path.stat().st_size, path.stat().st_mtime_ns)
+    pages = _NOTICE_TEXT.get(key)
+    if pages is None:
+        pages = []
+        try:
+            if path.suffix.lower() == ".pdf":
+                import pymupdf
+
+                with pymupdf.open(path) as doc:
+                    pages = [pg.get_text() for pg in doc]
+            elif path.suffix.lower() == ".hwpx":
+                import notice_doc
+
+                pages = [re.sub(r"<[^>]+>", " ", notice_doc.hwpx_to_html(path))]
+        except Exception as exc:  # noqa: BLE001
+            print(f"[경고] {path.name} 글을 읽지 못했습니다: {exc}")
+        _NOTICE_TEXT.clear() if len(_NOTICE_TEXT) > 40 else None
+        _NOTICE_TEXT[key] = pages
+    return pages
+
+
+@app.route("/api/notice_search")
+def api_notice_search():
+    """□ 고시예규 범위의 검색: 고시검색 폴더 문서의 이름과 본문(PDF 는 쪽별 글)에서 찾는다. 이름에만 있어도, 본문에만 있어도 나온다.
+    돌려주는 것: {items: [{file, name, ext, idx, count(본문에서 일치한 횟수), page(처음 일치한 쪽, 1부터. 모르면 0), snippet, name_hit}]}"""
+    raw = (request.args.get("q") or "").strip()
+    q = re.sub("[" + _DOT_CHARS + "]", "", _normalize(raw))
+    items = []
+    if not q or not NOTICE_DIR.is_dir():
+        return jsonify({"q": raw, "items": items})
+    files = [p for p in sorted(NOTICE_DIR.iterdir(), key=lambda x: x.name) if p.is_file() and not p.name.startswith((".", "~$"))]
+    for idx, p in enumerate(files):
+        name_hit = q in re.sub("[" + _DOT_CHARS + "]", "", _normalize(p.stem))
+        count, page, snippet = 0, 0, None
+        if len(q) >= 2:  # 본문은 두 글자 이상일 때만(한 글자는 거의 모든 문서에 나온다)
+            for pno, text in enumerate(_notice_pages(p), 1):
+                c, snip = _khp_text_hits(text, q)
+                if c:
+                    count += c
+                    if not page:
+                        page, snippet = (pno if p.suffix.lower() == ".pdf" else 0), snip
+        if name_hit or count:
+            items.append({"file": p.name, "name": p.stem, "ext": p.suffix.lstrip(".").lower(), "idx": idx, "count": count, "page": page, "snippet": snippet, "name_hit": name_hit})
+    return jsonify({"q": raw, "items": items})
+
+
+_NOTICE_HL = {}  # (경로, 크기, 수정 시각, 검색어) -> 형광펜을 넣은 PDF 바이트(최근 것 몇 개만)
+
+
+def _notice_highlighted_pdf(path, term):
+    """PDF 사본의 모든 쪽에서 검색어가 있는 자리에 노란 형광펜 표시(주석)를 넣어 돌려준다. 원본 파일은 건드리지 않는다.
+    PDF 안의 글(텍스트 층)에서 찾으므로 글자가 그림인 PDF 는 칠하지 못한다. 줄이 바뀌는 자리에 걸친 구절은 못 찾을 수 있다."""
+    import pymupdf
+
+    st = path.stat()
+    key = (str(path), st.st_size, st.st_mtime_ns, term)
+    data = _NOTICE_HL.get(key)
+    if data is None:
+        with pymupdf.open(path) as doc:
+            terms = [term]
+            if " " in term:
+                terms.append(term.replace(" ", ""))  # 띄어 쓴 검색어가 원문에는 붙어 있는 경우도 찾는다
+            for page in doc:
+                seen = set()
+                for t in terms:
+                    for rect in page.search_for(t):
+                        k = (round(rect.x0), round(rect.y0), round(rect.x1), round(rect.y1))
+                        if k not in seen:
+                            seen.add(k)
+                            page.add_highlight_annot(rect)
+            data = doc.tobytes(garbage=3, deflate=True)
+        if len(_NOTICE_HL) >= 8:
+            _NOTICE_HL.pop(next(iter(_NOTICE_HL)))
+        _NOTICE_HL[key] = data
+    return data
+
+
+@app.route("/api/notice_pdf")
+def api_notice_pdf():
+    """고시·예규 PDF 한 개를 브라우저 PDF 보기로 열리게 돌려준다. hl=검색어(두 글자 이상)가 있으면 그 검색어가 있는 모든 자리에 노란 형광펜을 넣은 사본을 보낸다.
+    형광펜이 없으면 원본 그대로(브라우저는 매번 '안 바뀜(304)'만 확인한다)."""
+    path = _notice_path(request.args.get("file"))
+    if path.suffix.lower() != ".pdf":
+        abort(400)
+    term = (request.args.get("hl") or "").strip()[:60]
+    if len(term.replace(" ", "")) >= 2:
+        try:
+            resp = Response(_notice_highlighted_pdf(path, term), mimetype="application/pdf")
+            resp.headers["Cache-Control"] = "private, no-cache"
+            return resp
+        except Exception as exc:  # noqa: BLE001
+            print(f"[경고] {path.name} 형광펜 넣기 실패: {exc}")  # 실패하면 원본을 보낸다
+    resp = send_file(path, mimetype="application/pdf", conditional=True, max_age=0)
+    resp.headers["Cache-Control"] = "private, no-cache"
+    return resp
 
 
 _REAGENT_HTML_KEYS = ("html", "text_html", "bold_html", "rest_html")

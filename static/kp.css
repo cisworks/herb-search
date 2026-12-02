@@ -131,6 +131,15 @@
 .kp-site .ref-row .ren { margin-left: 8px; }
 /* 92-1. ~ 92-8. (표준품, 시약·시액 ...)은 92. 의 하위 항목: 한 단계 들여 쓰고 글자를 조금 작게 */
 .kp-site .result-item.ref-sub { padding-left: 34px; font-size: 0.92em; }
+.kp-site .result-item.ref-sub2 { padding-left: 52px; }
+.kp-site .result-item[hidden] { display: none; }  /* 접어 둔 하위 항목 줄 */
+.kp-site .ref-row.has-fold .rtext { flex: 0 1 auto; }  /* +/− 버튼이 줄 맨 오른쪽 끝이 아니라 이름 바로 오른쪽에 오게 */
+.kp-site .ref-row .fold-sign { flex: none; margin-left: 8px; align-self: center; cursor: pointer; user-select: none; }  /* 생약시험법·순도시험 줄 오른쪽 +/− 버튼(분류별 목록의 +/− 와 같은 모양) */
+/* 생약시험법 하위 항목: 부모 줄의 이름 글자("35. 생약시험법"의 '생약시험법')보다 더 안쪽에서 시작하게 들여 쓴다 */
+.kp-site .result-item.tm-sub1 { padding-left: 54px; }
+.kp-site .result-item.tm-sub2 { padding-left: 76px; }
+.kp-site .result-item.sub-picked { background: #edf3fb; box-shadow: inset 3px 0 0 var(--main); }  /* 카드에서 고른 하위 항목 줄 */  /* 한 단계 더 아래(생약시험법 > 순도시험 > 가. 이물 ...) */
+.kp-body [id^="sub-"] { scroll-margin-top: 16px; }  /* 하위 항목 제목을 맨 위로 맞출 때 화면 맨 위에서 조금 띄운다 */
 .kp-site .result-item.no-link { cursor: default; }  /* 링크 없는 줄(Ⅱ. 제제 각조): 눌러지지 않고 마우스를 올려도 색이 바뀌지 않는다 */
 .kp-site .result-item.no-link:hover { background: transparent; }
 .kp-site .rno { margin-right: 5px; color: var(--main-dark); font-weight: 400; font-variant-numeric: tabular-nums; }  /* 카드 목록(통칙·제제·시험법·정보 탭, 본문 탭 검색 결과)의 번호는 일반 굵기 */

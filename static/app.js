@@ -759,9 +759,9 @@ async function applyNav(st) {
         testResultsBox.innerHTML = '';
       }
     }
-    if (st.testMode === 'doc' && st.testIdx < 0 && (st.testQ || '') !== (navState.testQ || '')) {  // 생약규격집 본문 검색어
+    if ((st.testMode === 'doc' || st.testMode === 'notice') && st.testIdx < 0 && (st.testQ || '') !== (navState.testQ || '')) {  // 생약규격집·고시예규 검색어
       testItemInput.value = st.testQ || '';
-      if (st.testQ) await doKhpSearch(st.testQ);
+      if (st.testQ) await (st.testMode === 'notice' ? doNoticeSearch(st.testQ) : doKhpSearch(st.testQ));
       else { testResultsBox.style.display = 'none'; testResultsBox.innerHTML = ''; }
     }
     if (!st.view) {
@@ -772,6 +772,8 @@ async function applyNav(st) {
         st.view.filterIdx >= 0 ? TEST_ITEMS[st.view.filterIdx] : undefined,
         { ...(st.view.backId ? { backId: st.view.backId, backName: st.view.backName } : {}), hl: st.view.hl || '' },
       );
+    } else if (st.view.type === 'notice') {
+      await showNotice(st.view.item);
     } else if (st.view.type === 'pdf') {
       setShownKey(st.view.key || '');
       showSensoryDetail(st.view.item);
@@ -831,11 +833,12 @@ const testResultsBox = document.getElementById('testResults');
 // 검색 범위: 'doc' = 생약규격집(기본), 'item' = 시험항목
 const testScopeEl = document.getElementById('testScope');
 const testScopeItemEl = testScopeEl.querySelector('input[value=item]');
-const testMode = () => (testScopeItemEl.checked ? 'item' : 'doc');
+const testScopeNoticeEl = testScopeEl.querySelector('input[value=notice]');
+const testMode = () => (testScopeItemEl.checked ? 'item' : testScopeNoticeEl.checked ? 'notice' : 'doc');  // 'notice' = 고시예규(고시검색 폴더의 파일 이름 목록)
 const testList = () => (testMode() === 'item' ? TEST_ITEMS : KHP_TABS);
 function syncTestPlaceholder() {
   // 시험항목 범위는 목록에서만 고르는 읽기 전용 칸, 생약규격집 범위는 검색어를 입력할 수 있다(1.~4. 본문에서 찾는다)
-  testItemInput.readOnly = testMode() === 'item';
+  testItemInput.readOnly = testMode() === 'item';  // 시험항목 범위만 목록에서 고른다(생약규격집·고시예규는 검색어를 입력할 수 있다)
   testItemInput.placeholder = testMode() === 'item' ? '시험항목을 선택하세요.' : '검색어를 입력하거나 목록에서 선택하세요.';
 }
 syncTestPlaceholder();
@@ -884,7 +887,50 @@ function khpResultRowHtml(it) {
   `;
 }
 
-function openTestItemDropdown() {
+// 고시예규 목록: 고시검색 폴더의 파일 이름(서버 /api/notices). 열 때마다 새로 읽는다(폴더에 파일을 넣거나 빼면 바로 반영)
+let noticeList = [];
+async function fetchNotices() {
+  try { noticeList = await (await fetch('/api/notices')).json(); } catch (e) { /* 못 받으면 이전 목록 그대로 */ }
+  return noticeList;
+}
+function noticeNameHtml(n) {
+  // 이름 끝의 "(" 로 시작하는 부분("(식약처 고시 제2019-21호, 2019.03.18)")은 글자를 줄여 다음 줄에 보인다(이름 가운데의 "한약(생약)의 ..."는 이름의 일부라 나누지 않는다)
+  const m = /^(.*?)\s*(\([^()]*\))$/.exec(n.name);
+  const main = m ? m[1] : n.name;
+  const badge = `<span class="source-badge">${escapeHtml((n.ext || '').toUpperCase())}</span>`;
+  // 괄호 부분이 있으면 파일 종류 배지는 그 줄(작은 글자 줄) 끝에 둔다: 이름 줄이 배지 폭만큼 더 넓어져 글자를 덜 줄여도 한 줄에 들어간다
+  const sub = m ? `<span class="notice-sub">${escapeHtml(m[2])} ${badge}</span>` : '';
+  return `<span class="rname"><span class="notice-line"><span class="notice-main" title="${escapeHtml(n.name)}">${escapeHtml(main)}</span>${m ? '' : badge}</span>${sub}</span>`;
+}
+function noticeRowHtml(n, idx, selected) {
+  return `<div class="result-item notice-row${selected ? ' notice-picked' : ''}" data-idx="${idx}">${noticeNameHtml(n)}</div>`;
+}
+// 이름 줄은 줄바꿈하지 않는다: 한 줄에 다 안 들어가는 이름은 글자 크기를 줄여(최소 11px) 한 줄에 맞추고, 그래도 안 들어가면 끝을 …로 줄인다(가로 스크롤이 생기지 않게)
+function fitNoticeNames(root) {
+  root.querySelectorAll('.notice-main').forEach((el) => {
+    el.style.fontSize = '';
+    if (el.clientWidth && el.scrollWidth > el.clientWidth + 1) {
+      const base = parseFloat(getComputedStyle(el).fontSize) || 16;
+      el.style.fontSize = Math.max(11, Math.floor(base * el.clientWidth / el.scrollWidth * 10) / 10) + 'px';
+    }
+  });
+}
+window.addEventListener('resize', () => { fitNoticeNames(testItemDropdown); fitNoticeNames(testResultsBox); });
+async function openTestItemDropdown() {
+  if (testMode() === 'notice') {
+    const list = await fetchNotices();
+    if (testMode() !== 'notice') return;  // 기다리는 사이 범위를 바꿨다
+    testItemDropdown.innerHTML = `<div class="group-label">고시·예규 전체 목록 (${list.length})</div>`
+      + (list.length ? list.map((n, i) => noticeRowHtml(n, i, n.name === testItemInput.value)).join('') : '<div class="empty-msg">고시검색 폴더에 파일이 없습니다.</div>');
+    testItemDropdown.querySelectorAll('.result-item[data-idx]').forEach(el => {
+      el.addEventListener('click', () => selectTestEntry(Number(el.dataset.idx)));
+    });
+    testItemDropdown.style.display = 'block';
+    syncDropdownOpenClass();
+    fitTestItemDropdownHeight();
+    fitNoticeNames(testItemDropdown);
+    return;
+  }
   testItemDropdown.innerHTML = testList().map((t, i) => `
     <div class="result-item" data-idx="${i}">
       <span class="rname">${escapeHtml(t.label)}</span>
@@ -918,7 +964,98 @@ function fitTestItemDropdownHeight() {
 window.addEventListener('resize', fitTestItemDropdownHeight);
 
 function selectTestEntry(idx) {
+  if (testMode() === 'notice') return selectNotice(idx);
   return testMode() === 'item' ? selectTestItem(TEST_ITEMS[idx]) : selectKhpTab(idx);
+}
+
+// 고시예규 고르기: 검색칸에 그 파일 이름을 넣고, 아래 카드에 고시·예규 목록(고른 것을 표시)을 보인다
+async function selectNotice(idx) {
+  closeTestItemDropdown();
+  const list = noticeList.length ? noticeList : await fetchNotices();
+  const n = list[idx];
+  if (!n) return;
+  testItemInput.value = n.name;
+  khpSearchSeq++;
+  khpSearchDone = true;  // (고른 뒤 칸을 누르면 이름 전체를 블록 선택한다)
+  navSet({ testMode: 'notice', testIdx: idx, testQ: '' });
+  testResultsBox.style.display = 'flex';
+  testResultsBox.innerHTML = `<div class="result-group"><div class="group-label">고시·예규 (${list.length})</div>${list.map((x, i) => noticeRowHtml(x, i, i === idx)).join('')}</div>`;
+  testResultsBox.querySelectorAll('.result-item[data-idx]').forEach(el => {
+    el.addEventListener('click', () => selectNotice(Number(el.dataset.idx)));
+  });
+  fitTestResultsHeight();
+  fitNoticeNames(testResultsBox);
+  if (!navRestoring) showNotice(n);  // 오른쪽 설명창에 그 고시·예규의 내용을 연다(뒤로/앞으로 가기로 복원하는 중에는 설명창 복원이 따로 한다)
+}
+
+// 고시예규 검색(검색칸에 입력): 문서 이름과 본문에서 찾는다(서버 /api/notice_search). 결과는 생약규격집 검색과 같은 모양(요약 줄, 카드, 줄마다 일치 쪽·횟수와 둘레의 글)이다.
+// 줄을 누르면 그 문서가 설명창에 열리고, PDF 는 처음 일치한 쪽이 열린다.
+async function doNoticeSearch(q) {
+  const seq = ++khpSearchSeq;
+  closeTestItemDropdown();
+  let data = null;
+  try { data = await (await fetch('/api/notice_search?q=' + encodeURIComponent(q))).json(); } catch (e) { data = null; }
+  if (seq !== khpSearchSeq) return data;
+  const items = data ? data.items : [];
+  testResultsBox.style.display = 'flex';
+  if (!items.length) {
+    testResultsBox.innerHTML = `<div class="empty-msg">${data ? `고시·예규의 이름이나 본문에 "${escapeHtml(q)}"이(가) 들어 있는 문서가 없습니다.` : '검색 결과를 받지 못했습니다.'}</div>`;
+  } else {
+    testResultsBox.innerHTML = `<div class="khp-hit-summary">"${escapeHtml(q)}" 검색 결과 ${items.length}건</div>`
+      + `<div class="result-group"><div class="group-label">고시·예규 (${items.length})</div>${items.map((it, i) => {
+        const sn = it.snippet;
+        const where = it.count ? `${it.page ? `${it.page}쪽 · ` : ''}${it.count}곳` : '이름';
+        return `<div class="result-item khp-hit notice-row notice-hit" data-i="${i}">${noticeNameHtml(it)}`
+          + `<span class="khp-hit-snip"><span class="khp-hit-count">${where}</span>${sn ? ` ${escapeHtml(sn[0])}<mark>${escapeHtml(sn[1])}</mark>${escapeHtml(sn[2])}` : ''}</span></div>`;
+      }).join('')}</div>`;
+    testResultsBox.onclick = (ev) => {
+      const row = ev.target.closest('.notice-hit');
+      const it = row && items[Number(row.dataset.i)];
+      if (it) showNotice({ name: it.name, ext: it.ext, file: it.file }, { page: it.page, hl: q });
+    };
+    fitTestResultsHeight();
+    fitNoticeNames(testResultsBox);
+  }
+  navSet({ testMode: 'notice', testIdx: -1, testQ: q }, 'replace');
+  khpSearchDone = true;
+  return data;
+}
+
+// 고시·예규 내용 보기: PDF 는 PDF 보기(관능검사해설서와 같은 방식), hwpx 는 글과 표를 읽어 설명창에 보인다(서버 /api/notice_doc)
+async function showNotice(n, opts = {}) {
+  if (!n) return;
+  if (n.ext === 'pdf') {
+    // 검색해서 연 경우(opts.hl)에는 서버가 검색어 자리에 노란 형광펜을 넣은 PDF 를 보낸다
+    showSensoryDetail({ pdf_url: `/api/notice_pdf?file=${encodeURIComponent(n.file)}${opts.hl ? `&hl=${encodeURIComponent(opts.hl)}` : ''}`, korean_name: n.name, source_file: n.file, page_start: 0, page_end: 0, page: opts.page || 1 }, opts);
+    return;
+  }
+  let data = null;
+  try {
+    const res = await fetch('/api/notice_doc?file=' + encodeURIComponent(n.file));
+    if (res.ok) data = await res.json();
+  } catch (e) { data = null; }
+  navSet({ view: { type: 'notice', item: { name: n.name, ext: n.ext, file: n.file } } }, opts.replace ? 'replace' : 'push');
+  detailBox.classList.remove('sensory-mode');
+  detailBox.dataset.itemId = '';
+  detailBox.dataset.itemName = n.name;
+  detailBox.innerHTML = `
+    <div class="detail-header">
+      <div class="detail-title-row">
+        <div class="detail-name-line">
+          <h2>${escapeHtml(n.name)}<span class="source-badge">${escapeHtml((n.ext || '').toUpperCase())}</span></h2>
+          <span class="detail-name-gap" aria-hidden="true"></span>
+          <div class="detail-zoom" role="group" aria-label="글자 크기">
+            <button type="button" class="detail-zoom-btn" data-dir="-1" aria-label="글자 작게">가−</button>
+            <span class="detail-zoom-pct" aria-live="polite">100%</span>
+            <button type="button" class="detail-zoom-btn" data-dir="1" aria-label="글자 크게">가+</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    ${data ? data.html : '<div class="empty-msg">문서를 읽지 못했습니다.</div>'}
+  `;
+  refreshDetailZoomUi();
+  _showDetailBox();
 }
 
 async function selectTestItem(testItem) {
@@ -1063,8 +1200,9 @@ let khpWasAllSelected = false;  // 이번 누름 직전에 검색어 전체가 �
 let khpJustSelected = false;    // 이번 누름이 검색어 전체를 선택했는가(이 누름으로는 목록을 열지 않는다)
 testItemInput.addEventListener('mousedown', () => {
   const v = testItemInput.value;
-  khpWasAllSelected = testMode() === 'doc' && !!v && document.activeElement === testItemInput && testItemInput.selectionStart === 0 && testItemInput.selectionEnd === v.length;
-  khpSelectAllOnMouseUp = testMode() === 'doc' && !!v && (khpSearchDone || document.activeElement !== testItemInput);
+  const typable = testMode() !== 'item';  // 검색어를 입력할 수 있는 범위(생약규격집·고시예규)
+  khpWasAllSelected = typable && !!v && document.activeElement === testItemInput && testItemInput.selectionStart === 0 && testItemInput.selectionEnd === v.length;
+  khpSelectAllOnMouseUp = typable && !!v && (khpSearchDone || document.activeElement !== testItemInput);
 });
 testItemInput.addEventListener('mouseup', (ev) => {
   const select = khpSelectAllOnMouseUp || khpWasAllSelected;
@@ -1076,7 +1214,8 @@ testItemInput.addEventListener('mouseup', (ev) => {
 });
 testItemInput.addEventListener('input', () => {
   khpSearchDone = false;
-  if (testMode() !== 'doc') return;
+  if (testMode() === 'item') return;
+  const run = testMode() === 'notice' ? doNoticeSearch : doKhpSearch;
   clearTimeout(khpSearchTimer);
   closeTestItemDropdown();
   const q = testItemInput.value.trim();
@@ -1088,16 +1227,22 @@ testItemInput.addEventListener('input', () => {
     return;
   }
   if (q.replace(/\s+/g, '').length < 2) { khpSearchSeq++; testResultsBox.style.display = 'none'; testResultsBox.innerHTML = ''; return; }
-  khpSearchTimer = setTimeout(() => doKhpSearch(q), 400);
+  khpSearchTimer = setTimeout(() => run(q), 400);
 });
 testItemInput.addEventListener('keydown', async (ev) => {
-  if (ev.key !== 'Enter' || testMode() !== 'doc') return;
+  if (ev.key !== 'Enter' || testMode() === 'item') return;
   ev.preventDefault();
   clearTimeout(khpSearchTimer);
   const q = testItemInput.value.trim();
   if (!q) return;
   closeTestItemDropdown();
   if (window.matchMedia('(pointer: coarse)').matches) testItemInput.blur();
+  if (testMode() === 'notice') {  // 고시예규: 첫 결과 문서를 설명창에 연다
+    const nd = await doNoticeSearch(q);
+    const f = nd && nd.items && nd.items[0];
+    if (f && !navRestoring) showNotice({ name: f.name, ext: f.ext, file: f.file }, { page: f.page, hl: q });
+    return;
+  }
   const data = await doKhpSearch(q);
   const first = data && data.groups && data.groups[0] && data.groups[0].items[0];
   if (first && !navRestoring) {  // 첫 결과를 오른쪽 설명창에 연다
@@ -1407,14 +1552,16 @@ testItemInput.addEventListener('click', () => {
   // 시험항목 범위(읽기 전용)는 누르면 늘 목록이 열린다.
   // 생약규격집 범위: 이번 누름이 검색어 전체를 선택한 것이면 목록은 열지 않는다. 이미 전체 선택된 상태에서 다시 누르면 목록을 펼치고, 또 누르면 닫는다.
   // 검색어를 고치는 중(일부만 선택·커서만 있을 때)에는 목록이 결과를 가리지 않게 열지 않는다. 칸이 비어 있거나 목록에서 고른 이름이 들어 있을 때는 누르면 목록이 열린다.
-  if (testMode() === 'doc') {
+  if (testMode() !== 'item') {
     if (khpJustSelected) { khpJustSelected = false; return; }
     const v = testItemInput.value.trim();
-    if (v && !khpWasAllSelected && !KHP_TABS.some(t => t.label === v)) return;
+    const isPickedName = testMode() === 'notice' ? noticeList.some(n => n.name === v) : KHP_TABS.some(t => t.label === v);
+    if (v && !khpWasAllSelected && !isPickedName) return;
     if (testItemDropdown.style.display === 'block') closeTestItemDropdown(); else openTestItemDropdown();
     return;
   }
-  if (testItemDropdown.style.display !== 'block') openTestItemDropdown();
+  // 시험항목·고시예규 범위(읽기 전용 칸): 목록이 닫혀 있으면 열고, 열려 있을 때 칸을 다시 누르면 닫는다
+  if (testItemDropdown.style.display === 'block') closeTestItemDropdown(); else openTestItemDropdown();
 });
 
 document.addEventListener('click', (ev) => {
@@ -2383,7 +2530,7 @@ function showSensoryDetail(item, opts = {}) {
   // 뒤로 가기·새로고침으로 화면을 복원하는 중(navRestoring)에는 이동하지 않는다.
   if (!navRestoring && window.matchMedia('(pointer: coarse), (hover: none)').matches) {
     setShownKey(prevShownKey);  // 목록의 선택 표시도 설명 화면에 남아 있는 항목 그대로 둔다
-    const pdfUrl = `/api/sensory_pdf?file=${encodeURIComponent(item.source_file)}&start=${item.page_start}&end=${item.page_end}#page=1`;
+    const pdfUrl = item.pdf_url ? `${item.pdf_url}#page=${item.page || 1}` : `/api/sensory_pdf?file=${encodeURIComponent(item.source_file)}&start=${item.page_start}&end=${item.page_end}#page=1`;
     showPdfLoading();
     location.href = pdfUrl;
     return;
@@ -2398,6 +2545,8 @@ function showSensoryDetail(item, opts = {}) {
           page_start: item.page_start,
           page_end: item.page_end,
           korean_name: item.korean_name,
+          pdf_url: item.pdf_url || '',
+          page: item.page || 0,
         },
       },
     },
@@ -2406,7 +2555,7 @@ function showSensoryDetail(item, opts = {}) {
   // 끝에 붙인 "#page=1"은 PDF 뷰어 공통 오픈 파라미터로, 브라우저 내장
   // 뷰어가 같은 PDF를 이전에 열었을 때의 스크롤 위치를 기억해뒀다가
   // 복원하는 것을 막고 항상 문서 맨 위(1쪽)부터 보이게 한다.
-  const pdfUrl = `/api/sensory_pdf?file=${encodeURIComponent(item.source_file)}&start=${item.page_start}&end=${item.page_end}#page=1`;
+  const pdfUrl = item.pdf_url ? `${item.pdf_url}#page=${item.page || 1}` : `/api/sensory_pdf?file=${encodeURIComponent(item.source_file)}&start=${item.page_start}&end=${item.page_end}#page=1`;
   // 생약 내용(.detail) 쪽에서 좌우 모서리 드래그로 width/max-width/margin에
   // 인라인 스타일이 남아있을 수 있다. 관능검사해설서 화면은 원래부터 항상
   // 전체 폭을 꽉 채우는 고정 레이아웃(.sensory-mode)이라 그 설정과
