@@ -257,17 +257,63 @@
   /* 생약제제 탭의 전체 목록·검색 결과: 이름이 길면 줄바꿈한다(가로 스크롤이 생기지 않게) */
   #prepTab .result-item { white-space: normal; }
   #prepTab .result-item .rname { min-width: 0; overflow-wrap: anywhere; }
-  /* 고시·예규 hwpx 본문(notice_doc.py): 제목, 장 제목, 조문(제N조(제목) 굵게), 번호 단계별 들여쓰기, 표 */
+  /* 고시·예규 hwpx 본문(notice_doc.py): 제목, 개정 이력(오른쪽 정렬·작게), 장 제목, 조문(제N조(제목) 굵게), 번호 단계별 들여쓰기, [별표] 제목 블록, 처방 제목 묶음, 표 */
   .notice-doc { line-height: 1.75; }
-  .notice-doc .nd-title { margin: 0 0 14px; font-size: 1.25em; font-weight: 700; text-align: center; color: var(--main-dark); }
+  .notice-doc .nd-title { margin: 0 0 8px; font-size: 1.25em; font-weight: 700; text-align: center; color: var(--main-dark); }
+  .notice-doc .nd-rev { margin: 0; text-align: right; font-size: 0.8em; line-height: 1.55; color: var(--sub); }  /* 제정·개정 이력 줄: 오른쪽 정렬, 작은 글자 */
+  .notice-doc .nd-rev + .nd-p { margin-top: 14px; }
   .notice-doc .nd-chap { margin: 1.6em 0 0.6em; font-weight: 700; text-align: center; color: var(--main-dark); }
   .notice-doc .nd-p { margin: 0 0 0.45em; overflow-wrap: break-word; }
-  .notice-doc .nd-i1 { padding-left: 1.2em; }
-  .notice-doc .nd-i2 { padding-left: 2.4em; }
-  .notice-doc .nd-i3 { padding-left: 3.6em; }
+  /* 번호 항목: 번호(머리글)는 고정 폭 칸, 설명글은 그 오른쪽 칸. 설명글이 여러 줄이면 다음 줄도 첫 줄 설명글과 같은 세로선에서 시작한다(번호 폭이 달라도 흔들리지 않는다) */
+  .notice-doc .nd-i1, .notice-doc .nd-i2, .notice-doc .nd-i3 { display: flex; gap: 0.35em; align-items: baseline; }
+  .notice-doc .nd-i1 { margin-left: 0.6em; }
+  .notice-doc .nd-i2 { margin-left: 2.4em; }
+  .notice-doc .nd-i3 { margin-left: 4.2em; }
+  .notice-doc .nd-mk { flex: none; min-width: 1.7em; white-space: nowrap; }
+  .notice-doc .nd-tx { flex: 1 1 0; min-width: 0; overflow-wrap: break-word; }
+  /* [별표 N] 제목 블록: [별표 1] 총 칙 (제4조 제1항 관련) */
+  .notice-doc .nd-annex { margin: 30px 0 10px; }
+  .notice-doc .nd-annex-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin: 0 0 14px; padding: 9px 14px; font-size: 1em; background: #eef3ee; border-left: 4px solid var(--main); border-radius: 0 6px 6px 0; }
+  .notice-doc .nd-annex-no { font-weight: 700; color: var(--main-dark); }
+  .notice-doc .nd-annex-title { font-size: 1.12em; font-weight: 700; }
+  .notice-doc .nd-annex-ref { font-size: 0.82em; font-weight: 400; color: var(--sub); }
+  /* 별표 2 의 한약처방 한 건: 제목(번호 + 이름) 아래에 【출 전】【조 성】【용 법】【효 능】【적응증】 */
+  .notice-doc .nd-rx { margin: 22px 0 8px; scroll-margin-top: 16px; }
+  .notice-doc .nd-rx-title { display: flex; align-items: baseline; gap: 8px; margin: 0 0 8px; padding: 6px 12px; font-size: 1.08em; font-weight: 700; color: var(--main-dark); background: #eef3ee; border-left: 4px solid var(--main); border-radius: 0 6px 6px 0; }  /* 제목줄은 들여쓰지 않는다(왼쪽 끝에서 시작) */
+  .notice-doc .nd-rx-no { flex: none; font-variant-numeric: tabular-nums; }
+  .notice-doc .nd-rx .nd-p { padding-left: 0.8em; text-indent: 0; }
+  .notice-doc .nd-rx .nd-field b { color: var(--main); }  /* 【출 전】【조 성】【용 법】【효 능】【적응증】 : 생약 검색 테마색 */
+  /* 표: 머리 행은 생약 검색 테마색(초록) */
   .notice-doc .nd-tblwrap { max-width: 100%; overflow-x: auto; margin: 10px 0; }
   .notice-doc .nd-tbl { border-collapse: collapse; font-size: 0.9em; line-height: 1.5; margin: 0 auto; }
   .notice-doc .nd-tbl td { border: 1px solid var(--border); padding: 4px 8px; vertical-align: middle; }
+  .notice-doc .nd-tbl th { border: 1px solid var(--main); padding: 5px 8px; vertical-align: middle; font-weight: 600; color: #fff; background: var(--main); }
+  /* 【조 성】 약재 표: 약재마다 한 줄. 분량은 정수/소수/단위 칸으로 나뉘어 소수점과 단위(g)가 세로로 가지런하다 */
+  .notice-doc .nd-comp { border-collapse: collapse; margin: 2px 0 10px 0.8em; line-height: 1.6; font-variant-numeric: tabular-nums; }
+  .notice-doc .nd-comp .nd-int, .notice-doc .nd-comp .nd-frac, .notice-doc .nd-comp .nd-dose-text { color: var(--main); font-weight: 600; }
+  .notice-doc .nd-comp td { padding: 1px 6px; border: none; vertical-align: baseline; }
+  .notice-doc .nd-herb { min-width: 9em; white-space: pre; }
+  .notice-doc .nd-hj { color: var(--main-dark); }  /* 약재 한자 이름 */
+  .notice-doc .nd-hg { margin-left: 8px; font-size: 0.92em; font-weight: 400; color: #000; }  /* 한자 오른쪽의 한글 이름: 검은색, 일반 굵기 */
+  .notice-doc .nd-rx-ko, .notice-doc .nd-ko { margin-left: 8px; font-size: 0.92em; font-weight: 400; color: #000; }  /* 처방 제목·출전 한자 오른쪽의 한글: 검은색, 일반 굵기 */
+  .notice-doc .nd-dose { white-space: nowrap; }
+  .notice-doc .nd-int { display: inline-block; min-width: 2.2ch; text-align: right; }
+  .notice-doc .nd-int.nd-range { min-width: 4.6ch; }
+  .notice-doc .nd-frac { display: inline-block; min-width: 2.6ch; text-align: left; }
+  .notice-doc .nd-unit { display: inline-block; min-width: 1.2em; }
+  .notice-doc .nd-dose-text { text-align: center; min-width: 3em; }
+  .notice-doc .nd-gap { width: 2.4em; }
+  /* 별표 2 목록 표: 좌우 두 표(1~50, 51~100)를 나란히. 처방명은 그 처방으로 가는 링크, 오른쪽에 한자(괄호) */
+  .notice-doc .nd-side { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-start; margin: 10px 0; }
+  .notice-doc .nd-side .nd-tblwrap { flex: 1 1 300px; margin: 0; min-width: 0; }
+  /* 한 줄에 모두 보이게: 연번·처방명(+한자)·출전(+한자)은 줄바꿈하지 않고 글자를 줄이지 않는다. 설명창이 좁으면 표 상자 안에서 가로로 스크롤된다 */
+  .notice-doc .nd-list { width: 100%; font-size: 1em; }
+  .notice-doc .nd-list th, .notice-doc .nd-list td { white-space: nowrap; }
+  .notice-doc .nd-list td:first-child, .notice-doc .nd-list th:first-child { text-align: center; font-variant-numeric: tabular-nums; }
+  .notice-doc .nd-hanja { margin-left: 4px; color: var(--sub); white-space: nowrap; }
+  .notice-doc .nd-rx-link { color: var(--main-dark); text-decoration: none; border-bottom: 1px dotted var(--main); cursor: pointer; }
+  .notice-doc .nd-rx-link:hover { color: var(--main); border-bottom-style: solid; }
+  .detail-name-line h2 .notice-h2-sub { margin-left: 8px; font-size: 0.6em; font-weight: 500; color: var(--sub); }  /* 설명창 제목의 "(복지부 고시 제2025-241호, 2025.12.30)" 부분은 작게 */
   /* 고시예규(고시검색 폴더의 파일 이름) 목록 줄: 이름이 길면 줄바꿈하고, 고른 줄은 옅은 바탕 */
   .result-item.notice-row { white-space: normal; }
   .result-item.notice-row .rname { display: block; min-width: 0; flex: 1 1 auto; }

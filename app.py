@@ -18,6 +18,7 @@ import json
 import os
 import pickle
 import re
+import unicodedata
 import sys
 import threading
 from html import escape as _html_escape
@@ -1646,16 +1647,93 @@ def _notice_path(filename):
     return path
 
 
+# ---- 한약처방(고시) 약재 이름의 한글 읽기 --------------------------------------------------------------
+# 한약처방의 약재는 한자 이름("羌活")만 적혀 있어서, 이 사이트의 공정서·생약규격집 생약 이름("강활"=羌活)에서 한자 글자별 읽기를 모아 한글 이름을 만든다.
+# 글자 수가 같은 (한자, 한글) 이름 짝에서 글자마다 읽기(첫 글자 / 그 밖의 자리를 따로)를 세어 가장 많은 것을 쓰고, 첫 글자 읽기가 없으면 두음법칙을 적용한다.
+# 이 사이트 데이터에 없는 글자(이체자 등)는 _HANJA_VARIANTS 에 직접 적은 읽기를 쓴다. 한 글자라도 못 읽으면 한글 이름을 붙이지 않는다.
+_HANJA_VARIANTS = {"笭": "령", "盧": "로", "杞": "기", "冲": "충", "沖": "충", "稜": "릉", "蓬": "봉", "蓗": "종", "牧": "목", "耆": "기", "身": "신",
+                   "薑": "강", "汁": "즙", "浦": "포", "免": "토", "蒬": "완", "皀": "조", "陣": "진", "拘": "구", "莢": "협", "蘇": "소",
+                   "鹿": "록", "炮": "포", "灸": "구", "服": "복", "去": "거", "洗": "세", "制": "제", "煆": "하", "泡": "포", "蘆": "로", "良": "량"}
+# 이 사이트 데이터의 읽기보다 먼저 쓰는 바로잡은 읽기(데이터에서 가장 많이 나온 읽기가 약재 이름에서는 다른 경우)
+_HANJA_FIX = {"椒": "초", "蛻": "태"}
+_hanja_tables = None
+
+
+def _dueum(syllable):
+    """한글 한 글자의 첫소리에 두음법칙을 적용한다(ㄹ→ㄴ/ㅇ, ㄴ→ㅇ)."""
+    code = ord(syllable) - 0xAC00
+    if not 0 <= code < 11172:
+        return syllable
+    cho, rest = divmod(code, 588)
+    jung = rest // 28
+    palatal = jung in (2, 3, 6, 7, 12, 17, 20)  # ㅑ ㅒ ㅕ ㅖ ㅛ ㅠ ㅣ
+    if cho == 5:  # ㄹ
+        cho = 11 if palatal else 2
+    elif cho == 2 and palatal:  # ㄴ
+        cho = 11
+    return chr(0xAC00 + cho * 588 + rest)
+
+
+def _hanja_reader():
+    global _hanja_tables
+    if _hanja_tables is None:
+        votes, whole = {}, {}
+        for lst in (ENTRIES, SENSORY_ENTRIES, PREP_ENTRIES):
+            for e in lst:
+                ko = re.sub(r"\s+", "", e.get("name_only") or "")
+                hj = re.sub(r"\(.*?\)", "", re.sub(r"\s+", "", e.get("hanja") or ""))
+                if ko and hj and len(ko) == len(hj) and all("\u4e00" <= c <= "\u9fff" or "\uf900" <= c <= "\ufaff" for c in hj):
+                    whole.setdefault(hj, ko)
+                    for i, (c, k) in enumerate(zip(hj, ko)):
+                        votes.setdefault((c, i == 0), {}).setdefault(k, 0)
+                        votes[(c, i == 0)][k] += 1
+        _hanja_tables = (votes, whole)
+    votes, whole = _hanja_tables
+
+    def char_reading(c, initial):
+        if c in _HANJA_FIX:
+            r = _HANJA_FIX[c]
+            return _dueum(r[0]) + r[1:] if initial else r
+        v = votes.get((c, initial))
+        if v:
+            return max(v.items(), key=lambda kv: kv[1])[0]
+        v = votes.get((c, not initial))
+        r = max(v.items(), key=lambda kv: kv[1])[0] if v else _HANJA_VARIANTS.get(c)
+        if r and initial:
+            r = _dueum(r[0]) + r[1:]
+        return r
+
+    def read(word):
+        word = unicodedata.normalize("NFKC", word)  # 호환 한자(盧 U+F933 등)를 보통 한자로 바꿔 읽는다
+        if word in whole:
+            return whole[word]
+        out = []
+        for i, c in enumerate(word):
+            r = char_reading(c, i == 0)
+            if r is None:
+                return None
+            out.append(r)
+        return "".join(out)
+
+    return read
+
+
+def _notice_html(path):
+    """hwpx 고시 -> HTML(notice_doc). 한약처방 약재 이름 앞에 한글 이름을 붙이도록 읽기 함수를 정해 둔다."""
+    import notice_doc
+
+    notice_doc.set_hangul_reader(_hanja_reader())
+    return notice_doc.hwpx_to_html(path)
+
+
 @app.route("/api/notice_doc")
 def api_notice_doc():
     """고시·예규 hwpx 한 개를 설명창에 보일 HTML 로(notice_doc.py). file = 고시검색 폴더의 파일 이름."""
-    import notice_doc
-
     path = _notice_path(request.args.get("file"))
     if path.suffix.lower() != ".hwpx":
         abort(400)
     try:
-        html = notice_doc.hwpx_to_html(path)
+        html = _notice_html(path)
     except Exception as exc:  # noqa: BLE001
         print(f"[경고] {path.name} 읽기 실패: {exc}")
         abort(500)
@@ -1680,9 +1758,7 @@ def _notice_pages(path):
                 with pymupdf.open(path) as doc:
                     pages = [pg.get_text() for pg in doc]
             elif path.suffix.lower() == ".hwpx":
-                import notice_doc
-
-                pages = [re.sub(r"<[^>]+>", " ", notice_doc.hwpx_to_html(path))]
+                pages = [re.sub(r"<[^>]+>", " ", _notice_html(path))]
         except Exception as exc:  # noqa: BLE001
             print(f"[경고] {path.name} 글을 읽지 못했습니다: {exc}")
         _NOTICE_TEXT.clear() if len(_NOTICE_TEXT) > 40 else None

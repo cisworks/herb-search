@@ -773,7 +773,7 @@ async function applyNav(st) {
         { ...(st.view.backId ? { backId: st.view.backId, backName: st.view.backName } : {}), hl: st.view.hl || '' },
       );
     } else if (st.view.type === 'notice') {
-      await showNotice(st.view.item);
+      await showNotice(st.view.item, { hl: st.view.item.hl || '' });
     } else if (st.view.type === 'pdf') {
       setShownKey(st.view.key || '');
       showSensoryDetail(st.view.item);
@@ -844,6 +844,7 @@ function syncTestPlaceholder() {
 syncTestPlaceholder();
 // 범위 칸 표시를 mode 에 맞춘다(뒤로/앞으로 가기로 화면을 복원할 때도 쓴다)
 function setTestMode(mode) {
+  noticeEnterQ = '';
   testScopeEl.querySelectorAll('input').forEach(i => { i.checked = i.value === mode; });
   syncTestPlaceholder();
   closeTestItemDropdown();
@@ -1021,6 +1022,15 @@ async function doNoticeSearch(q) {
   return data;
 }
 
+// 한약처방 목록 표의 처방명(링크)을 누르면 설명창의 그 처방(제목줄)으로 이동한다(제목줄이 화면 맨 위로)
+detailBox.addEventListener('click', (ev) => {
+  const a = ev.target.closest('.nd-rx-link');
+  if (!a) return;
+  ev.preventDefault();
+  const target = detailBox.querySelector('#nd-rx-' + CSS.escape(a.dataset.rx));
+  if (target) target.scrollIntoView({ block: 'start', behavior: 'instant' });
+});
+
 // 고시·예규 내용 보기: PDF 는 PDF 보기(관능검사해설서와 같은 방식), hwpx 는 글과 표를 읽어 설명창에 보인다(서버 /api/notice_doc)
 async function showNotice(n, opts = {}) {
   if (!n) return;
@@ -1034,7 +1044,11 @@ async function showNotice(n, opts = {}) {
     const res = await fetch('/api/notice_doc?file=' + encodeURIComponent(n.file));
     if (res.ok) data = await res.json();
   } catch (e) { data = null; }
-  navSet({ view: { type: 'notice', item: { name: n.name, ext: n.ext, file: n.file } } }, opts.replace ? 'replace' : 'push');
+  navSet({ view: { type: 'notice', item: { name: n.name, ext: n.ext, file: n.file, hl: opts.hl || '' } } }, opts.replace ? 'replace' : 'push');
+  // 제목 끝의 "(복지부 고시 제2025-241호, 2025.12.30)"는 글자를 줄여 보인다
+  const nm = /^(.*?)\s*(\([^()]*\))$/.exec(n.name);
+  const nameMain = escapeHtml(nm ? nm[1] : n.name);
+  const nameSub = nm ? `<span class="notice-h2-sub">${escapeHtml(nm[2])}</span>` : '';
   detailBox.classList.remove('sensory-mode');
   detailBox.dataset.itemId = '';
   detailBox.dataset.itemName = n.name;
@@ -1042,7 +1056,7 @@ async function showNotice(n, opts = {}) {
     <div class="detail-header">
       <div class="detail-title-row">
         <div class="detail-name-line">
-          <h2>${escapeHtml(n.name)}<span class="source-badge">${escapeHtml((n.ext || '').toUpperCase())}</span></h2>
+          <h2>${nameMain}${nameSub}<span class="source-badge">${escapeHtml((n.ext || '').toUpperCase())}</span></h2>
           <span class="detail-name-gap" aria-hidden="true"></span>
           <div class="detail-zoom" role="group" aria-label="글자 크기">
             <button type="button" class="detail-zoom-btn" data-dir="-1" aria-label="글자 작게">가−</button>
@@ -1056,6 +1070,11 @@ async function showNotice(n, opts = {}) {
   `;
   refreshDetailZoomUi();
   _showDetailBox();
+  // 검색해서 연 경우: 본문의 검색어를 노랗게 칠하고 처음 나오는 곳으로 간다(PDF 는 서버가 형광펜을 넣어 보낸다)
+  if (opts.hl && data) {
+    const first = highlightIn(detailBox.querySelector('.notice-doc'), opts.hl);
+    if (first) setTimeout(() => first.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60);
+  }
 }
 
 async function selectTestItem(testItem) {
@@ -1139,6 +1158,7 @@ async function selectKhpTab(idx) {
 // 줄을 누르면 그 항목이 오른쪽 설명창에 열리고 본문의 검색어가 노랗게 표시된다.
 let khpSearchSeq = 0;
 let khpSearchTimer = null;
+let noticeEnterQ = '';  // 고시예규: Enter 로 첫 문서를 연 검색어. 같은 검색어로 Enter 를 또 누르면 목록만 새로 고치고 설명창(보던 문서)은 그대로 둔다. 검색어를 고치거나 범위를 바꾸면 비운다
 let khpSearchDone = false;  // 검색을 마친 상태(입력하면 false). 이때 검색칸을 다시 누르면 검색어 전체를 블록 선택한다
 let khpSelectAllOnMouseUp = false;
 const KHP_HIT_PAGE = 100;
@@ -1214,6 +1234,7 @@ testItemInput.addEventListener('mouseup', (ev) => {
 });
 testItemInput.addEventListener('input', () => {
   khpSearchDone = false;
+  noticeEnterQ = '';
   if (testMode() === 'item') return;
   const run = testMode() === 'notice' ? doNoticeSearch : doKhpSearch;
   clearTimeout(khpSearchTimer);
@@ -1237,10 +1258,15 @@ testItemInput.addEventListener('keydown', async (ev) => {
   if (!q) return;
   closeTestItemDropdown();
   if (window.matchMedia('(pointer: coarse)').matches) testItemInput.blur();
-  if (testMode() === 'notice') {  // 고시예규: 첫 결과 문서를 설명창에 연다
-    const nd = await doNoticeSearch(q);
+  if (testMode() === 'notice') {
+    const again = q === noticeEnterQ;  // 같은 검색어로 Enter 를 또 눌렀다
+    const nd = await doNoticeSearch(q);  // (목록은 늘 새로 받아 다시 그린다)
+    if (again) return;  // 같은 검색어: 목록만 새로 고치고, 설명창에 보던 문서는 그대로 둔다
     const f = nd && nd.items && nd.items[0];
-    if (f && !navRestoring) showNotice({ name: f.name, ext: f.ext, file: f.file }, { page: f.page, hl: q });
+    if (f && !navRestoring) {  // 새 검색어: 첫 결과 문서를 설명창에 연다
+      noticeEnterQ = q;
+      showNotice({ name: f.name, ext: f.ext, file: f.file }, { page: f.page, hl: q });
+    }
     return;
   }
   const data = await doKhpSearch(q);
