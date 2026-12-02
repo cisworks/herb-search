@@ -2567,12 +2567,13 @@ document.addEventListener('click', closeLinkMenus);
 // PDF 열기 변수 "#page=쪽&zoom=배율(%),왼쪽,위쪽"을 쓴다(이 보기 창에서는 위쪽 값이 쪽 위에서 창 맨 위까지의 pt 로 먹는 것을 재서 맞췄다).
 // 배율은 쪽 너비가 창에 맞는 크기(썸네일 칸이 열린 넓은 창이면 그 폭을 뺀다)로 어림해 글자가 읽을 만하게 하고,
 // 도구 막대와 쪽 위 여백으로 가려지는 높이(약 175px)는 재서 얻은 어림값이다.
-function pdfCenterHash(page, geo, frame) {
+function pdfCenterHash(page, geo, frame, fixedZoom) {
   const w = frame.clientWidth, h = frame.clientHeight;
   if (!geo || !geo.ph || !w || !h) return `#page=${page || 1}`;
   const sidebar = w > 700 ? 175 : 0;
-  const perPt = Math.max(40, w - sidebar - 15) / geo.pw;  // 쪽 너비에 맞춘 보기에서 1pt 가 차지하는 화면 px
-  const zoom = Math.min(160, Math.max(40, Math.round(perPt / 1.3333 * 100)));  // 100% = 1pt 당 약 1.333px
+  // fixedZoom(고시예규 PDF: 100)이 있으면 그 배율로 열고, 없으면 쪽 너비가 창에 맞는 배율로 어림한다
+  const perPt = fixedZoom ? fixedZoom / 100 * 1.3333 : Math.max(40, w - sidebar - 15) / geo.pw;  // 1pt 가 차지하는 화면 px
+  const zoom = fixedZoom || Math.min(160, Math.max(40, Math.round(perPt / 1.3333 * 100)));  // 100% = 1pt 당 약 1.333px
   const top = Math.max(0, geo.y - Math.max(0, h / 2 - 175) / perPt);  // 쪽 위에서 창 맨 위까지(pt)
   return `#page=${page || 1}&zoom=${zoom},0,${Math.round(top)}`;
 }
@@ -2610,7 +2611,9 @@ function showSensoryDetail(item, opts = {}) {
   // 끝에 붙인 "#page=1"은 PDF 뷰어 공통 오픈 파라미터로, 브라우저 내장
   // 뷰어가 같은 PDF를 이전에 열었을 때의 스크롤 위치를 기억해뒀다가
   // 복원하는 것을 막고 항상 문서 맨 위(1쪽)부터 보이게 한다.
-  const pdfUrl = item.pdf_url ? `${item.pdf_url}#page=${item.page || 1}` : `/api/sensory_pdf?file=${encodeURIComponent(item.source_file)}&start=${item.page_start}&end=${item.page_end}#page=1`;
+  // 고시예규 PDF(/api/notice_pdf)는 설명창에 배율 100%로 연다(그 밖의 PDF 는 뷰어 기본 배율 그대로)
+  const noticeZoom = (item.pdf_url || '').startsWith('/api/notice_pdf') ? 100 : 0;
+  const pdfUrl = item.pdf_url ? `${item.pdf_url}#page=${item.page || 1}${noticeZoom ? `&zoom=${noticeZoom}` : ''}` : `/api/sensory_pdf?file=${encodeURIComponent(item.source_file)}&start=${item.page_start}&end=${item.page_end}#page=1`;
   // 생약 내용(.detail) 쪽에서 좌우 모서리 드래그로 width/max-width/margin에
   // 인라인 스타일이 남아있을 수 있다. 관능검사해설서 화면은 원래부터 항상
   // 전체 폭을 꽉 채우는 고정 레이아웃(.sensory-mode)이라 그 설정과
@@ -2629,7 +2632,7 @@ function showSensoryDetail(item, opts = {}) {
   _showDetailBox();
   if (item.geo && item.pdf_url) {
     const frame = detailBox.querySelector('.sensory-frame');
-    frame.src = item.pdf_url + pdfCenterHash(item.page, item.geo, frame);
+    frame.src = item.pdf_url + pdfCenterHash(item.page, item.geo, frame, noticeZoom);
   }
 }
 
