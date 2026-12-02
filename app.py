@@ -1766,6 +1766,23 @@ def _notice_pages(path):
     return pages
 
 
+def _notice_hit_geometry(path, page_no, term):
+    """PDF 한 쪽에서 검색어가 처음 나오는 자리(쪽 위에서 글줄 가운데까지의 pt, 쪽 너비·높이 pt). 못 찾으면 None. 화면에서 그 자리를 설명창 가운데에 오게 하는 데 쓴다."""
+    import pymupdf
+
+    try:
+        with pymupdf.open(path) as doc:
+            pg = doc[page_no - 1]
+            for t in ([term, term.replace(" ", "")] if " " in term else [term]):
+                rects = pg.search_for(t)
+                if rects:
+                    r = min(rects, key=lambda q: (q.y0, q.x0))
+                    return {"y": round((r.y0 + r.y1) / 2, 1), "pw": round(pg.rect.width, 1), "ph": round(pg.rect.height, 1)}
+    except Exception:  # noqa: BLE001
+        pass
+    return None
+
+
 @app.route("/api/notice_search")
 def api_notice_search():
     """□ 고시예규 범위의 검색: 고시검색 폴더 문서의 이름과 본문(PDF 는 쪽별 글)에서 찾는다. 이름에만 있어도, 본문에만 있어도 나온다.
@@ -1787,7 +1804,12 @@ def api_notice_search():
                     if not page:
                         page, snippet = (pno if p.suffix.lower() == ".pdf" else 0), snip
         if name_hit or count:
-            items.append({"file": p.name, "name": p.stem, "ext": p.suffix.lstrip(".").lower(), "idx": idx, "count": count, "page": page, "snippet": snippet, "name_hit": name_hit})
+            item = {"file": p.name, "name": p.stem, "ext": p.suffix.lstrip(".").lower(), "idx": idx, "count": count, "page": page, "snippet": snippet, "name_hit": name_hit}
+            if page and p.suffix.lower() == ".pdf":
+                geo = _notice_hit_geometry(p, page, raw)
+                if geo:
+                    item.update(geo)
+            items.append(item)
     return jsonify({"q": raw, "items": items})
 
 

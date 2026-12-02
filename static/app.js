@@ -991,6 +991,8 @@ async function selectNotice(idx) {
 
 // 고시예규 검색(검색칸에 입력): 문서 이름과 본문에서 찾는다(서버 /api/notice_search). 결과는 생약규격집 검색과 같은 모양(요약 줄, 카드, 줄마다 일치 쪽·횟수와 둘레의 글)이다.
 // 줄을 누르면 그 문서가 설명창에 열리고, PDF 는 처음 일치한 쪽이 열린다.
+// 검색 결과 줄에서 PDF 검색어 위치(쪽 위에서의 pt, 쪽 크기)를 꺼낸다(없으면 null)
+const noticeGeo = (it) => (it && it.y != null && it.ph ? { y: it.y, pw: it.pw, ph: it.ph } : null);
 async function doNoticeSearch(q) {
   const seq = ++khpSearchSeq;
   closeTestItemDropdown();
@@ -1012,7 +1014,7 @@ async function doNoticeSearch(q) {
     testResultsBox.onclick = (ev) => {
       const row = ev.target.closest('.notice-hit');
       const it = row && items[Number(row.dataset.i)];
-      if (it) showNotice({ name: it.name, ext: it.ext, file: it.file }, { page: it.page, hl: q });
+      if (it) showNotice({ name: it.name, ext: it.ext, file: it.file }, { page: it.page, hl: q, geo: noticeGeo(it) });
     };
     fitTestResultsHeight();
     fitNoticeNames(testResultsBox);
@@ -1034,9 +1036,14 @@ detailBox.addEventListener('click', (ev) => {
 // 고시·예규 내용 보기: PDF 는 PDF 보기(관능검사해설서와 같은 방식), hwpx 는 글과 표를 읽어 설명창에 보인다(서버 /api/notice_doc)
 async function showNotice(n, opts = {}) {
   if (!n) return;
+  // 지금 설명창에 같은 문서가 같은 검색어로 이미 열려 있으면 다시 읽지 않는다(카드 목록의 같은 줄을 다시 눌러도 PDF·문서를 새로 받지 않는다)
+  const sig = `${n.file}|${opts.hl || ''}`;
+  if (!opts.force && detailBox.classList.contains('show') && [...detailBox.querySelectorAll('[data-notice]')].some(el => el.dataset.notice === sig)) return;
   if (n.ext === 'pdf') {
     // 검색해서 연 경우(opts.hl)에는 서버가 검색어 자리에 노란 형광펜을 넣은 PDF 를 보낸다
-    showSensoryDetail({ pdf_url: `/api/notice_pdf?file=${encodeURIComponent(n.file)}${opts.hl ? `&hl=${encodeURIComponent(opts.hl)}` : ''}`, korean_name: n.name, source_file: n.file, page_start: 0, page_end: 0, page: opts.page || 1 }, opts);
+    showSensoryDetail({ pdf_url: `/api/notice_pdf?file=${encodeURIComponent(n.file)}${opts.hl ? `&hl=${encodeURIComponent(opts.hl)}` : ''}`, korean_name: n.name, source_file: n.file, page_start: 0, page_end: 0, page: opts.page || 1, geo: opts.geo || null }, opts);
+    const frame = detailBox.querySelector('.sensory-frame');
+    if (frame) frame.dataset.notice = sig;
     return;
   }
   let data = null;
@@ -1070,10 +1077,17 @@ async function showNotice(n, opts = {}) {
   `;
   refreshDetailZoomUi();
   _showDetailBox();
-  // 검색해서 연 경우: 본문의 검색어를 노랗게 칠하고 처음 나오는 곳으로 간다(PDF 는 서버가 형광펜을 넣어 보낸다)
+  const doc = detailBox.querySelector('.notice-doc');
+  if (doc) doc.dataset.notice = sig;
+  // 검색해서 연 경우: 본문의 검색어를 노랗게 칠하고, 처음 나오는 곳이 화면 가운데에 오게 한다(PDF 는 서버가 형광펜을 넣어 보낸다).
+  // 설명창을 여는 부드러운 스크롤(_showDetailBox)이 끝난 뒤에 한 번, 레이아웃이 자리를 잡은 뒤 한 번 더 바로(애니메이션 없이) 맞춘다
   if (opts.hl && data) {
-    const first = highlightIn(detailBox.querySelector('.notice-doc'), opts.hl);
-    if (first) setTimeout(() => first.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60);
+    const first = highlightIn(doc, opts.hl);
+    if (first) {
+      const center = () => first.scrollIntoView({ behavior: 'instant', block: 'center', inline: 'nearest' });
+      setTimeout(center, 80);
+      setTimeout(center, 700);
+    }
   }
 }
 
@@ -1265,7 +1279,7 @@ testItemInput.addEventListener('keydown', async (ev) => {
     const f = nd && nd.items && nd.items[0];
     if (f && !navRestoring) {  // 새 검색어: 첫 결과 문서를 설명창에 연다
       noticeEnterQ = q;
-      showNotice({ name: f.name, ext: f.ext, file: f.file }, { page: f.page, hl: q });
+      showNotice({ name: f.name, ext: f.ext, file: f.file }, { page: f.page, hl: q, geo: noticeGeo(f) });
     }
     return;
   }
@@ -2549,6 +2563,20 @@ function closeLinkMenus() {
 
 document.addEventListener('click', closeLinkMenus);
 
+// 검색어가 처음 나오는 자리(item.geo: 쪽 위에서 글줄 가운데까지 pt, 쪽 너비·높이 pt)가 PDF 보기 창의 가운데에 오도록 열 위치를 계산한다.
+// PDF 열기 변수 "#page=쪽&zoom=배율(%),왼쪽,위쪽"을 쓴다(이 보기 창에서는 위쪽 값이 쪽 위에서 창 맨 위까지의 pt 로 먹는 것을 재서 맞췄다).
+// 배율은 쪽 너비가 창에 맞는 크기(썸네일 칸이 열린 넓은 창이면 그 폭을 뺀다)로 어림해 글자가 읽을 만하게 하고,
+// 도구 막대와 쪽 위 여백으로 가려지는 높이(약 175px)는 재서 얻은 어림값이다.
+function pdfCenterHash(page, geo, frame) {
+  const w = frame.clientWidth, h = frame.clientHeight;
+  if (!geo || !geo.ph || !w || !h) return `#page=${page || 1}`;
+  const sidebar = w > 700 ? 175 : 0;
+  const perPt = Math.max(40, w - sidebar - 15) / geo.pw;  // 쪽 너비에 맞춘 보기에서 1pt 가 차지하는 화면 px
+  const zoom = Math.min(160, Math.max(40, Math.round(perPt / 1.3333 * 100)));  // 100% = 1pt 당 약 1.333px
+  const top = Math.max(0, geo.y - Math.max(0, h / 2 - 175) / perPt);  // 쪽 위에서 창 맨 위까지(pt)
+  return `#page=${page || 1}&zoom=${zoom},0,${Math.round(top)}`;
+}
+
 function showSensoryDetail(item, opts = {}) {
   // 아이폰·아이패드 같은 터치 기기: 사파리는 iframe 안의 PDF를 첫 쪽만 보여 주므로, 오른쪽 설명 화면은 건드리지 않고 같은 탭에서
   // 바로 사파리의 PDF 보기로 넘어간다. 화면 상태(기록)도 바꾸지 않아서, 사파리 뒤로 가기로 돌아오면 넘어가기 전 설명 화면 그대로다.
@@ -2573,6 +2601,7 @@ function showSensoryDetail(item, opts = {}) {
           korean_name: item.korean_name,
           pdf_url: item.pdf_url || '',
           page: item.page || 0,
+          geo: item.geo || null,
         },
       },
     },
@@ -2592,11 +2621,16 @@ function showSensoryDetail(item, opts = {}) {
   detailBox.style.marginLeft = '';
   detailBox.style.marginRight = '';
   detailBox.classList.add('sensory-mode');
+  // 검색어 위치(item.geo)를 알면, 창 크기를 잰 뒤에 열 위치를 계산해 src 를 정한다(검색어가 창 가운데에 오게). 모르면 그냥 그 쪽 맨 위부터.
   detailBox.innerHTML = `
     <a class="pdf-open-link" href="${pdfUrl}" target="_blank" rel="noopener">PDF 새 창으로 열기</a>
-    <iframe class="sensory-frame" src="${pdfUrl}" title="${escapeHtml(item.korean_name)} 원본 페이지"></iframe>
+    <iframe class="sensory-frame"${item.geo ? '' : ` src="${pdfUrl}"`} title="${escapeHtml(item.korean_name)} 원본 페이지"></iframe>
   `;
   _showDetailBox();
+  if (item.geo && item.pdf_url) {
+    const frame = detailBox.querySelector('.sensory-frame');
+    frame.src = item.pdf_url + pdfCenterHash(item.page, item.geo, frame);
+  }
 }
 
 // 터치 기기에서 PDF 로 넘어가는 동안(서버가 해당 쪽을 잘라 보내는 데 시간이 걸린다) 보여 주는 "여는 중" 안내.
