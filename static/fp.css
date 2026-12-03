@@ -1,0 +1,84 @@
+/* 식품원료 검색(/fp): 약전 검색(kp.css)의 화면 틀을 그대로 쓰고, 색 테마(파랑 -> 황토)와 원료 설명 전용 스타일만 덧붙인다. */
+:root {
+  --main: #a35f1a;
+  --main-dark: #7c4510;
+  --bg: #faf5ee;
+  --label-bg: #f1e8db;
+  --card: #ffffff;
+  --border: #e6d9c6;
+  --text: #2b2620;
+  --sub: #7a6f61;
+  --pop-tint: #fbf1e3;
+  --fp-tint: #fbf1e3;
+}
+/* kp.css 에 파랑으로 쓴 곳들을 황토 계열로 */
+.fp-site .combo-toggle:hover { background: #f5e6d1; }
+.fp-site .result-item:hover,
+.fp-site .result-item.kb-active,
+.fp-site .result-item.selected { background: var(--fp-tint); }
+.fp-site .detail-back-btn { background: var(--fp-tint); }
+.fp-site .detail-width-tip { border-color: #8a7a66; }
+.fp-site .detail-placeholder::after { background-image: url("fp_illustration.svg"); }
+/* 탭 세 개가 같은 폭을 나눠 쓴다. 이름은 두 줄(줄 안에서는 쪼개지지 않는다) */
+.fp-site .tab-bar .tab-btn { flex: 1 1 0; min-width: 0; white-space: normal; line-height: 1.3; padding: 6px 2px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }  /* 이름은 탭의 가로·세로 가운데 */
+.fp-site .tab-btn .tab-line { display: block; white-space: nowrap; }
+@media (max-width: 860px) {
+  .fp-site .tab-bar .tab-btn { --tab-fs: min(0.95rem, calc(((100vw - 28px) / 3.75 - 8px) / 6.4)); }
+}
+/* '식품중 농약잔류' 탭(app.css 의 .pest-* 와 pest.js): kp.css 의 줄 배치 대신 이름 왼쪽·개수 오른쪽 */
+.fp-site .result-item.pest-row { flex-wrap: nowrap; align-items: center; justify-content: space-between; }
+.fp-site .pest-see { background: var(--fp-tint); }
+
+/* 검색 범위·거르기 줄 */
+.fp-site .search-scope { gap: 4px 12px; }
+.fp-site .search-scope.fp-filter { justify-content: flex-start; margin-top: 6px; padding-left: 2px; }
+.fp-site .search-scope.fp-filter .fp-fl { flex: none; width: 2.4em; font-weight: 600; color: var(--sub); }
+.fp-site #fpTab .search-scope:not(.fp-filter) { margin-top: 10px; }
+
+/* 목록/결과 줄: 이름(+기타명칭) 한 줄, 학명은 아래 줄 */
+.fp-site .result-item.fp-row { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; row-gap: 0; padding-top: 6px; padding-bottom: 6px; }
+.fp-site .fp-main { flex: 1 1 0; min-width: 0; }
+.fp-site .fp-main .rname { overflow-wrap: anywhere; }
+.fp-site .fp-main .ren { display: block; margin-left: 0; font-style: normal; overflow-wrap: anywhere; }
+.fp-site .fp-n { flex: none; font-size: 0.74rem; color: var(--sub); white-space: nowrap; }
+.fp-site .fp-sci { flex: 0 0 100%; font-size: 0.8rem; font-style: italic; color: var(--sub); overflow-wrap: anywhere; }
+.fp-site .fp-more { padding: 8px 4px; font-size: 0.8rem; color: var(--sub); }
+.fp-site .result-item .pm, .fp-doc .pm { margin-left: 1px; font-size: 0.7em; font-weight: 600; color: #a05a00; vertical-align: super; line-height: 0; }
+
+/* 오른쪽 설명창 */
+.fp-doc { line-height: 1.6; }
+.fp-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 12px; }
+.fp-chip { display: inline-block; padding: 2px 10px; font-size: 0.85em; color: #fff; background: var(--main); border-radius: 12px; }
+.fp-chip.no { color: var(--main-dark); background: var(--fp-tint); border: 1px solid var(--border); }
+.fp-info { width: 100%; border-collapse: collapse; }
+.fp-info th, .fp-info td { padding: 8px 10px; border: 1px solid var(--border); vertical-align: top; text-align: left; }
+.fp-info th { width: 6.5em; font-weight: 600; color: var(--main-dark); background: var(--fp-tint); }
+.fp-tok { display: inline-block; margin: 0 8px 2px 0; }
+.fp-tok:not(:last-child)::after { content: ","; margin-left: -1px; color: var(--sub); }
+.fp-latin { font-style: italic; }
+.fp-part { display: inline-block; margin: 0 6px 4px 0; padding: 1px 10px; background: #f3f7ec; border: 1px solid #cfe0b8; border-radius: 12px; }
+.fp-herb { margin-left: 4px; font-size: 0.85em; color: var(--sub); }
+.fp-herb::before { content: "("; }
+.fp-herb::after { content: ")"; }
+.fp-cond { margin: 0 0 6px; }
+.fp-cond:last-child { margin-bottom: 0; }
+.fp-ch { display: inline-block; margin-right: 4px; padding: 0 8px; font-size: 0.85em; color: var(--main-dark); background: var(--fp-tint); border: 1px solid var(--border); border-radius: 4px; }
+.fp-cp { display: inline-block; margin-right: 4px; padding: 0 8px; font-size: 0.85em; font-weight: 600; color: #fff; background: #8a7a66; border-radius: 4px; }
+.fp-same { margin: 14px 0 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
+.fp-same > b { font-weight: 600; color: var(--sub); }
+.fp-doc .pest-see { background: var(--fp-tint); }
+.fp-lnk { color: var(--main-dark); font-weight: 600; text-decoration: none; }
+.pest-table .fp-lnk { font-weight: 400; }
+.fp-lnk:hover { text-decoration: underline; text-decoration-style: dotted; }
+.fp-doc .pest-link { color: var(--main-dark); }
+
+/* 동물용의약품·설정불필요 물질 탭(vet.js) */
+.vet-matrix td.num { white-space: nowrap; }
+.vet-matrix td:first-child { white-space: nowrap; }
+.vet-cell { cursor: pointer; }
+.vet-cell:hover { background: var(--fp-tint); }
+.vet-skin { display: block; margin-top: -2px; font-size: 0.7em; color: var(--sub); text-align: right; }
+.vet-none { color: var(--border); }
+.vet-unit { margin-left: 6px; font-size: 0.8em; font-weight: 400; opacity: 0.85; }
+.pest-cell.ex-cur { background: var(--fp-tint); font-weight: 600; }
+.fp-same small { color: var(--sub); }

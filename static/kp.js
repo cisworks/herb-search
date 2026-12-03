@@ -66,7 +66,8 @@ function computeInitialLeftWidth(leftPanel) {
     });
     tabsNeeded += 6 * btns.length + 16;  // 버튼 사이 간격 + 접기 버튼(◀)
   }
-  return Math.ceil(Math.max(inputNeeded, tabBar ? tabBar.scrollWidth : 0, tabsNeeded, 200));
+  // 생약 검색 화면의 왼쪽 패널 너비(369px)와 같게 맞춘다(안내 문구·탭 이름이 더 넓어야 하면 그만큼)
+  return Math.ceil(Math.max(inputNeeded, tabBar ? tabBar.scrollWidth : 0, tabsNeeded, 369));
 }
 
 (function initPanelResizer() {

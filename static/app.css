@@ -28,6 +28,7 @@
     width: 100%;
     max-width: 100%;
     overflow: hidden;  /* 머리글 안의 글자·로고가 화면 밖으로 삐져나가 가로 스크롤이 생기지 않게 */
+    overflow-x: clip; overflow-y: visible;  /* 가로만 자른다(세로는 보이게 해서 펼침 목록이 머리글 아래로 내려오게). clip 을 모르는 브라우저는 위 hidden */
     background: var(--main);
     color: #fff;
     padding: 22px 20px 8px;
@@ -1481,22 +1482,7 @@
 /* 본문 검색으로 연 설명창: 본문 속 검색어 칠하기(노란색) */
 .detail mark { background: #ffe58a; color: inherit; border-radius: 2px; padding: 0 1px; }
 
-/* ---- 식품중 농약잔류 탭([별표 4] 식품 중 농약 잔류허용기준) ---- */
-/* 탭 버튼은 '식품중 / 농약잔류' 두 줄. PC 는 #testTabBtn 처럼 글자 폭만큼, 모바일은 네 탭이 한 줄에 들어가게 글자를 줄인다 */
-#pestTabBtn { flex: 0 0 auto; padding-left: 5px; padding-right: 5px; }
-/* PC: '생약규격집·시험항목'과 '식품중 농약잔류' 탭은 가장 좁게(두 줄로 줄바꿈된 글자 폭 = min-content), 남는 폭은 '생약'·'생약제제' 탭이 나눠 가져 네 탭의 균형을 맞춘다 */
-@media (min-width: 861px) {
-  /* 네 탭의 가로폭을 같게 한다: 모두 같은 몫(flex 1 1 0). 글자가 긴 두 탭은 좌우 여백을 2px 로 줄여 줄바꿈된 글자 폭(min-content)이 같은 몫 안에 들어가게 한다 */
-  #testTabBtn, #pestTabBtn { flex: 1 1 0; white-space: normal; padding-left: 2px; padding-right: 2px; }
-  /* 탭 줄이 패널 너비를 정하지 않게 한다(탭 줄 자신의 내용 폭을 0 으로 쳐서, 패널은 검색칸 등 다른 내용이 정한 너비 = 농약잔류 탭이 생기기 전 너비가 된다).
-     그 너비 안에서 '생약'·'생약제제' 탭이 남는 폭을 똑같이 나눠 가지므로, 두 탭이 그만큼 줄어든다. */
-  .left-panel > .tab-bar { contain: inline-size; }
-}
-@media (max-width: 860px) {
-  .tab-bar .tab-btn { --tab-fs: min(0.95rem, calc(((100vw - 28px) / 4.75 - 8px) / 5.2)); }
-  .tab-bar #pestTabBtn { flex: 1 1 0; padding-left: 2px; padding-right: 2px; }
-  .tab-bar #pestTabBtn .tab-line { display: block; }
-}
+/* ---- 식품 중 농약 잔류허용기준([별표 4]) 설명창·목록(식품원료 검색 /fp 의 '식품중 농약잔류' 탭이 쓴다) ---- */
 .result-item.pest-row { white-space: normal; align-items: center; }
 .result-item.pest-row .rname { min-width: 0; flex: 1 1 auto; overflow-wrap: anywhere; }
 .pest-en { margin-left: 6px; font-size: 0.8em; color: var(--sub); }
@@ -1537,7 +1523,7 @@
 .pest-table { width: 100%; border-collapse: collapse; }
 .pest-table th { position: sticky; top: 0; z-index: 2;  /* 위치 지정된 수치(.pvt)가 스크롤될 때 제목줄 위로 비쳐 보이지 않게 */ text-align: left; padding: 6px 8px; font-size: 0.85em; font-weight: 400; color: #fff; background: var(--main); }
 .pest-table td { padding: 5px 8px; border-bottom: 1px solid var(--border); }
-.pest-table .en { color: var(--sub); font-size: 0.88em; }
+.pest-table .en { color: var(--sub); }  /* 영문명도 농약명과 같은 글자 크기 */
 .pest-table .num, .pest-table th.num { text-align: right; white-space: nowrap; }
 .pest-legend { width: fit-content; max-width: 100%; margin-top: 20px; padding-top: 10px; font-size: 0.82em; color: var(--sub); }  /* 가로줄 길이 = 설명 줄 중 가장 긴 줄 */
 .pest-legend > b { display: block; padding-bottom: 6px; margin-bottom: 4px; border-bottom: 1px solid var(--border); }
@@ -1545,3 +1531,14 @@
 .pest-legend .pm-key { flex: none; }
 .pest-legend .pm-txt { flex: 1 1 auto; min-width: 0; }
 .pm-key { display: inline-block; width: 2.2em; margin-right: 6px; text-align: center; font-weight: 700; color: #a05a00; }  /* (E)·T·† 는 폭이 달라도 가운데가 같은 세로선 위에 오게 한다 */
+
+/* 생약 검색 헤더 오른쪽 위의 다른 사이트 목록: '대한민국약전 검색 ∨' 한 줄 버튼, 누르면 대한민국약전 검색·식품 검색이 펼쳐진다 */
+.site-menu .site-menu-btn { font: inherit; color: inherit; background: none; border: none; padding: 0; margin: 0; cursor: pointer; white-space: nowrap; }
+.site-menu .site-menu-btn:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+.site-menu .sm-arrow { display: inline-block; margin-left: 2px; font-size: 0.8em; transition: transform .15s; }
+.site-menu.open .sm-arrow { transform: rotate(180deg); }
+.site-menu .site-menu-list { position: absolute; right: 0; top: calc(100% + 6px); min-width: 100%; display: flex; flex-direction: column; background: #fff; border-radius: 7px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25); overflow: hidden; z-index: 5; }
+.site-menu .site-menu-list[hidden] { display: none; }
+.site-menu .site-menu-list a { display: block; padding: 8px 12px; color: var(--main-dark); font-size: inherit; font-weight: 600; text-decoration: none; white-space: nowrap; }
+.site-menu .site-menu-list a:hover, .site-menu .site-menu-list a:focus-visible { background: #eef3ec; outline: none; }
+.site-menu .site-menu-list a + a { border-top: 1px solid #e3ebe0; }

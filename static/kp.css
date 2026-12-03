@@ -59,6 +59,7 @@
   .kp-site header { padding-top: 8px; }
   .kp-site .org-badge { position: static; order: 1; flex: 0 0 auto; margin: 0 auto 4px 0; }
   .kp-site .site-link { position: static; order: 2; margin: 0 0 4px auto; }
+  .kp-site .site-link.site-menu { position: relative; }  /* 펼침 목록의 기준 */
   .kp-site header h1 { order: 3; }
   .kp-site .header-meta { order: 4; }
 }

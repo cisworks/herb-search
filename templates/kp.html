@@ -29,7 +29,14 @@ if (/[?&](?:rg|id)=\d/.test(location.search)) {
       <div class="org-short">검사소</div>
     </div>
   </a>
-  <a class="site-link" href="{{ url_for('index') }}" title="생약 검색 홈페이지로 이동">생약 검색</a>
+  <!-- 다른 검색 사이트 목록: 누르면 펼쳐진다 -->
+  <div class="site-link site-menu" id="siteMenu">
+    <button type="button" class="site-menu-btn" id="siteMenuBtn" aria-haspopup="true" aria-expanded="false">생약 검색 <span class="sm-arrow" aria-hidden="true">∨</span></button>
+    <div class="site-menu-list" id="siteMenuList" hidden>
+      <a href="{{ url_for('index') }}" title="생약 검색 홈페이지로 이동">생약 검색</a>
+      <a href="{{ url_for('fp.index') }}" title="식품 검색 홈페이지로 이동">식품 검색</a>
+    </div>
+  </div>
   <div class="header-inner">
     <h1>대한민국약전 검색</h1>
     <div class="header-meta">
@@ -74,7 +81,7 @@ if (/[?&](?:rg|id)=\d/.test(location.search)) {
 
     <div class="tab-panel" id="methodTab">
       <div class="search-box">
-        <input type="text" id="methodInput" placeholder="시험법 이름을 입력하거나 목록에서 선택하세요." autocomplete="off">
+        <input type="text" id="methodInput" placeholder="시험법명을 입력하거나 목록에서 선택하세요." autocomplete="off">
         <button type="button" class="combo-toggle" id="methodToggle" aria-label="일반시험법 전체 목록 보기" title="일반시험법 전체 목록 보기">▾</button>
         <div class="combo-dropdown" id="methodDropdown" style="display:none;"></div>
       </div>
@@ -101,5 +108,6 @@ if (/[?&](?:rg|id)=\d/.test(location.search)) {
 <script src="{{ asset('ref-popup.js') }}"></script>
 <script src="{{ asset('search-icon.js') }}"></script>
 <script src="{{ asset('kp.js') }}"></script>
+<script src="{{ asset('site-menu.js') }}"></script>
 </body>
 </html>

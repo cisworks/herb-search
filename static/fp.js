@@ -1,0 +1,861 @@
+// 식품 검색(/fp) 화면: 탭 '식품원료 검색'("식품에 사용할 수 있는 원료 목록" [별표 1~3])과 탭 '식품중 농약잔류'([별표 4], pest.js).
+// 이 파일은 화면 틀과 '식품원료 검색' 탭을 맡고, pest.js 는 이 파일의 detailBox, navSet, setupDropdownKeys 등을 그대로 쓴다.
+// 생약 검색·약전 검색과 같은 틀(왼쪽 검색 패널, 오른쪽 설명창, 끌어서 너비 조절, 글자 크기)을 쓴다. 데이터는 서버(/fp/api/*)가 foodmat.json 에서 읽어 준다.
+// (왼쪽 패널·설명창 크기 조절 코드는 kp.js 와 같은 동작이다.)
+const FP = '/fp';
+const input = document.getElementById('fpInput');
+const toggle = document.getElementById('fpToggle');
+const dropdown = document.getElementById('fpDropdown');
+const resultsBox = document.getElementById('fpResults');
+const scopeEl = document.getElementById('fpScope');
+const bpEl = document.getElementById('fpBp');
+const grpEl = document.getElementById('fpGrp');
+const detailBox = document.getElementById('detail');
+const detailPlaceholder = document.getElementById('detailPlaceholder');
+const leftPanelEl = document.querySelector('.left-panel');
+
+function escapeHtml(str) {
+  const div = document.createElement('div');
+  div.textContent = str == null ? '' : String(str);
+  return div.innerHTML;
+}
+const esc = escapeHtml;
+
+// ---- 왼쪽 패널 너비 / 접기 / 설명창 너비 ------------------------------------------------------------------
+function measureTextWidth(text, font) {
+  const canvas = measureTextWidth._canvas || (measureTextWidth._canvas = document.createElement('canvas'));
+  const ctx = canvas.getContext('2d');
+  ctx.font = font;
+  return ctx.measureText(text).width;
+}
+// 처음 너비: 검색칸 안내 문구가 잘리지 않고 다 보이는 만큼, 그리고 거르기 줄(별표·분류)이 한 줄에 들어가는 만큼
+function computeInitialLeftWidth(leftPanel) {
+  const st = getComputedStyle(input);
+  const font = `${st.fontWeight} ${st.fontSize} ${st.fontFamily}`;
+  const w = measureTextWidth(input.placeholder, font) * (parseFloat(st.fontSize) - 1.33) / parseFloat(st.fontSize);  // 안내 문구는 1pt 작게
+  const inputNeeded = Math.ceil(w + parseFloat(st.paddingLeft) + parseFloat(st.paddingRight) + parseFloat(st.borderLeftWidth) + parseFloat(st.borderRightWidth) + 4);
+  let rowNeeded = 0;
+  leftPanel.querySelectorAll('.search-scope').forEach(row => {
+    const rs = getComputedStyle(row);
+    let sum = 0, n = 0;
+    [...row.children].forEach(ch => {
+      const cs = getComputedStyle(ch);
+      sum += measureTextWidth(ch.textContent.trim(), `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`) + (ch.tagName === 'LABEL' ? 13 + 5 : 0);
+      n += 1;
+    });
+    rowNeeded = Math.max(rowNeeded, Math.ceil(sum + (n - 1) * 14 + 24 + parseFloat(rs.paddingLeft || 0) + parseFloat(rs.paddingRight || 0)));
+  });
+  // 탭 이름(두 줄 중 긴 줄)이 잘리지 않을 폭
+  let tabsNeeded = 0;
+  const tabBar = leftPanel.querySelector('.tab-bar');
+  if (tabBar) {
+    const btns = [...tabBar.querySelectorAll('.tab-btn')];
+    btns.forEach(b => {
+      const bs = getComputedStyle(b);
+      const lines = [...b.querySelectorAll('.tab-line')].map(l => l.textContent);
+      const longest = Math.max(0, ...(lines.length ? lines : [b.textContent.trim()]).map(t => measureTextWidth(t, `${bs.fontWeight} ${bs.fontSize} ${bs.fontFamily}`)));
+      tabsNeeded += longest + 4 + parseFloat(bs.borderLeftWidth) + parseFloat(bs.borderRightWidth) + 2;
+    });
+    const cb = tabBar.querySelector('.collapse-btn');
+    tabsNeeded += 6 * btns.length + (cb ? cb.offsetWidth || 28 : 0) + 8;
+  }
+  // 생약 검색 화면의 왼쪽 패널 너비(369px)와 같게 맞춘다(검색칸·거르기 줄·탭 이름이 이 너비 안에 들어간다. 더 넓어야 하면 그만큼)
+  return Math.ceil(Math.max(inputNeeded, rowNeeded, tabsNeeded, 369));
+}
+
+(function initPanelResizer() {
+  const panelResizer = document.getElementById('panelResizer');
+  const wrapEl = document.querySelector('.wrap');
+  if (!leftPanelEl || !panelResizer || !wrapEl) return;
+  const baseLeftWidth = computeInitialLeftWidth(leftPanelEl);
+  leftPanelEl.style.width = baseLeftWidth + 'px';
+  syncLeftWidthVar();
+  let dragging = false, moved = false, startX = 0, startWidth = 0, lastEv = null;
+  // 분할선을 누르면 "100%"(처음 너비 대비 지금 너비), 끄는 동안은 "90%"·"120%"처럼 바뀌는 수치 풍선을 마우스 옆에 보인다
+  const widthTip = createPanelWidthTip();
+  const pctOf = (w) => Math.round((w / baseLeftWidth) * 100);
+  const minWidth = baseLeftWidth / 2;  // 왼쪽으로 줄일 수 있는 한계: 처음 너비의 50%
+  const clampWidth = (w) => Math.min(Math.max(minWidth, wrapEl.clientWidth * 0.6), Math.max(minWidth, w));
+  const detailWrapEl = document.getElementById('detailWrap');
+  // 설명창이 오른쪽 화면 가득(최대 폭)일 때는 분할선을 끌어 오른쪽 화면 폭이 바뀌면 설명창 폭도 그에 맞춰 따라 바뀐다.
+  const detailIsMax = () => {
+    if (!detailWrapEl || !detailBox.classList.contains('show')) return false;
+    const set = /px$/.test(detailBox.style.width) ? parseFloat(detailBox.style.width) : NaN;
+    return Math.abs(set - detailWrapEl.getBoundingClientRect().width) <= 1;
+  };
+  const followDetailMax = () => { detailBox.style.width = '100%'; positionDetailResizer(); };
+  const settleDetailMax = () => { detailBox.style.width = detailWrapEl.getBoundingClientRect().width + 'px'; positionDetailResizer(); };
+  let followMax = false;
+  panelResizer.addEventListener('mousedown', (e) => {
+    dragging = true;
+    moved = false;
+    lastEv = e;
+    startX = e.clientX;
+    startWidth = parseFloat(leftPanelEl.style.width) || leftPanelEl.getBoundingClientRect().width;
+    followMax = detailIsMax();
+    panelResizer.classList.add('dragging');
+    document.body.style.userSelect = 'none';
+    document.body.style.cursor = 'col-resize';
+    widthTip.show(pctOf(startWidth), e);
+    e.preventDefault();
+  });
+  document.addEventListener('mousemove', (e) => {
+    if (!dragging) return;
+    moved = true;
+    lastEv = e;
+    const w = clampWidth(startWidth + (e.clientX - startX));
+    leftPanelEl.style.width = w + 'px';
+    syncLeftWidthVar();
+    if (followMax) followDetailMax(); else positionDetailResizer();
+    widthTip.show(pctOf(w), e);
+  });
+  document.addEventListener('mouseup', () => {
+    if (!dragging) return;
+    dragging = false;
+    panelResizer.classList.remove('dragging');
+    document.body.style.userSelect = '';
+    document.body.style.cursor = '';
+    if (moved) widthTip.hide();
+    else if (lastEv) widthTip.flash(pctOf(startWidth), lastEv);
+    fitAll();
+    if (followMax) { settleDetailMax(); followMax = false; }
+  });
+  // 분할선 더블 클릭: 끌어서 바꾼 너비를 처음 크기(100%)로 되돌린다
+  panelResizer.addEventListener('dblclick', (e) => {
+    const wasMax = detailIsMax();
+    leftPanelEl.style.width = baseLeftWidth + 'px';
+    syncLeftWidthVar();
+    if (wasMax) { followDetailMax(); settleDetailMax(); }
+    fitAll();
+    widthTip.flash(100, e);
+    e.preventDefault();
+  });
+})();
+
+(function initLeftPanelCollapse() {
+  const panelResizer = document.getElementById('panelResizer');
+  const collapseBtn = document.getElementById('leftPanelCollapseBtn');
+  if (!leftPanelEl || !panelResizer || !collapseBtn) return;
+  const COLLAPSED_WIDTH = 44 * 0.3;
+  let savedWidth = null;
+  let peekTimer = null;
+  function openPeek() {
+    if (!leftPanelEl.classList.contains('collapsed')) return;
+    clearTimeout(peekTimer);
+    leftPanelEl.style.setProperty('--peek-width', savedWidth || '400px');
+    leftPanelEl.classList.add('peek');
+  }
+  function closePeek() {
+    clearTimeout(peekTimer);
+    leftPanelEl.classList.remove('peek');
+    closeAllDropdowns();
+  }
+  collapseBtn.addEventListener('mouseenter', openPeek);
+  leftPanelEl.addEventListener('mouseenter', () => clearTimeout(peekTimer));
+  leftPanelEl.addEventListener('mouseleave', () => {
+    if (leftPanelEl.classList.contains('peek')) peekTimer = setTimeout(closePeek, 120);
+  });
+  collapseBtn.addEventListener('click', () => {
+    clearTimeout(peekTimer);
+    leftPanelEl.classList.remove('peek');
+    const collapsed = leftPanelEl.classList.toggle('collapsed');
+    if (collapsed) {
+      savedWidth = leftPanelEl.style.width;
+      leftPanelEl.style.width = COLLAPSED_WIDTH + 'px';
+      panelResizer.style.display = 'none';
+      collapseBtn.textContent = '▶';
+      collapseBtn.title = '왼쪽 화면 펼치기';
+      collapseBtn.setAttribute('aria-label', '왼쪽 화면 펼치기');
+    } else {
+      if (savedWidth) { leftPanelEl.style.width = savedWidth; syncLeftWidthVar(); }
+      panelResizer.style.display = '';
+      collapseBtn.textContent = '◀';
+      collapseBtn.title = '왼쪽 화면 접기';
+      collapseBtn.setAttribute('aria-label', '왼쪽 화면 접기');
+    }
+    fitAll();
+  });
+})();
+
+// 설명창(.detail)은 항상 오른쪽 화면 가운데에 두고, 왼쪽/오른쪽 모서리를 끌면 가운데를 기준으로 너비가 바뀐다.
+// 모서리를 더블 클릭하면: 기본 너비(100%)이면 최대로, 아니면 100%로.
+function positionDetailResizer() {
+  const detailWrap = document.getElementById('detailWrap');
+  const resizerLeft = document.getElementById('detailResizerLeft');
+  const resizerRight = document.getElementById('detailResizerRight');
+  if (!detailWrap || !resizerLeft || !resizerRight) return;
+  const shown = detailBox.classList.contains('show');
+  detailWrap.classList.toggle('show', shown);
+  if (!shown) return;
+  resizerLeft.style.left = detailBox.offsetLeft + 'px';
+  resizerRight.style.left = (detailBox.offsetLeft + detailBox.offsetWidth) + 'px';
+}
+
+(function initDetailResizer() {
+  const detailWrap = document.getElementById('detailWrap');
+  const resizerLeft = document.getElementById('detailResizerLeft');
+  const resizerRight = document.getElementById('detailResizerRight');
+  if (!detailWrap || !resizerLeft || !resizerRight) return;
+  let dragging = false, moved = false, centerX = 0, baseWidth = 900, dragSide = 'right', saved = null;
+  const widthTip = document.createElement('div');
+  widthTip.className = 'detail-width-tip';
+  widthTip.setAttribute('aria-hidden', 'true');
+  document.body.appendChild(widthTip);
+
+  function showWidthTip(width, e) {
+    widthTip.textContent = `${Math.round((width / baseWidth) * 100)}%`;
+    widthTip.style.display = 'block';
+    const w = widthTip.offsetWidth, h = widthTip.offsetHeight;
+    const wantLeft = dragSide === 'left' ? e.clientX - 14 - w : e.clientX + 14;
+    widthTip.style.left = Math.min(window.innerWidth - w - 4, Math.max(4, wantLeft)) + 'px';
+    widthTip.style.top = Math.min(window.innerHeight - h - 4, Math.max(4, e.clientY - h - 12)) + 'px';
+  }
+  let hintTimer = null, hintShown = false, lastMouse = null;
+  function placeHint(side, e) {
+    const w = widthTip.offsetWidth, h = widthTip.offsetHeight;
+    const r = (side === 'left' ? resizerLeft : resizerRight).getBoundingClientRect();
+    const edgeX = r.left + r.width / 2;
+    const wantLeft = side === 'left' ? edgeX - 8 - w : edgeX + 8;
+    widthTip.style.left = Math.min(window.innerWidth - w - 4, Math.max(4, wantLeft)) + 'px';
+    widthTip.style.top = Math.min(window.innerHeight - h - 4, Math.max(4, e.clientY + 18)) + 'px';
+  }
+  function showHint(side) {
+    if (dragging || !lastMouse) return;
+    widthTip.textContent = '끌어서 너비 조절';
+    widthTip.style.display = 'block';
+    hintShown = true;
+    placeHint(side, lastMouse);
+  }
+  function hideHint() {
+    clearTimeout(hintTimer);
+    if (hintShown && !dragging) widthTip.style.display = 'none';
+    hintShown = false;
+  }
+  function bindHint(el, side) {
+    el.addEventListener('mouseenter', (e) => {
+      if (dragging) return;
+      lastMouse = e;
+      clearTimeout(hintTimer);
+      hintTimer = setTimeout(() => showHint(side), 250);
+    });
+    el.addEventListener('mousemove', (e) => {
+      lastMouse = e;
+      if (hintShown && !dragging) placeHint(side, e);
+    });
+    el.addEventListener('mouseleave', hideHint);
+  }
+  const clampWidth = (w) => {
+    const min = 400;
+    return Math.min(Math.max(min, detailWrap.getBoundingClientRect().width), Math.max(min, w));
+  };
+  function startDrag(resizerEl) {
+    return (e) => {
+      dragging = true;
+      moved = false;
+      const rect = detailBox.getBoundingClientRect();
+      centerX = rect.left + rect.width / 2;
+      saved = { width: detailBox.style.width, maxWidth: detailBox.style.maxWidth, marginLeft: detailBox.style.marginLeft, marginRight: detailBox.style.marginRight };
+      detailBox.style.width = rect.width + 'px';
+      detailBox.style.maxWidth = '100%';
+      detailBox.style.marginLeft = 'auto';
+      detailBox.style.marginRight = 'auto';
+      baseWidth = Math.min(900, detailWrap.getBoundingClientRect().width);
+      dragSide = resizerEl === resizerLeft ? 'left' : 'right';
+      hideHint();
+      showWidthTip(rect.width, e);
+      resizerEl.classList.add('dragging');
+      document.body.style.userSelect = 'none';
+      document.body.style.cursor = 'ew-resize';
+      e.preventDefault();
+    };
+  }
+  let resetTipTimer = null;
+  function resetWidth(e) {
+    clearTimeout(hintTimer);
+    hintShown = false;
+    const wrapW = detailWrap.getBoundingClientRect().width;
+    const curW = detailBox.getBoundingClientRect().width;
+    const isDefault = Math.abs(curW - Math.min(900, wrapW)) <= 1;
+    if (!isDefault) {
+      detailBox.style.width = '';
+      detailBox.style.maxWidth = '';
+      detailBox.style.marginLeft = '';
+      detailBox.style.marginRight = '';
+    } else {
+      detailBox.style.width = wrapW + 'px';
+      detailBox.style.maxWidth = '100%';
+      detailBox.style.marginLeft = 'auto';
+      detailBox.style.marginRight = 'auto';
+    }
+    positionDetailResizer();
+    dragSide = e.currentTarget === resizerLeft ? 'left' : 'right';
+    baseWidth = Math.min(900, wrapW);
+    showWidthTip(detailBox.getBoundingClientRect().width, e);
+    clearTimeout(resetTipTimer);
+    resetTipTimer = setTimeout(() => { if (!dragging) widthTip.style.display = 'none'; }, 800);
+    e.preventDefault();
+  }
+  bindHint(resizerLeft, 'left');
+  bindHint(resizerRight, 'right');
+  resizerLeft.addEventListener('dblclick', resetWidth);
+  resizerRight.addEventListener('dblclick', resetWidth);
+  resizerLeft.addEventListener('mousedown', startDrag(resizerLeft));
+  resizerRight.addEventListener('mousedown', startDrag(resizerRight));
+  document.addEventListener('mousemove', (e) => {
+    if (!dragging) return;
+    moved = true;
+    const w = clampWidth(2 * Math.abs(e.clientX - centerX));
+    detailBox.style.width = w + 'px';
+    positionDetailResizer();
+    showWidthTip(w, e);
+  });
+  document.addEventListener('mouseup', () => {
+    if (!dragging) return;
+    dragging = false;
+    widthTip.style.display = 'none';
+    if (!moved && saved) {
+      detailBox.style.width = saved.width;
+      detailBox.style.maxWidth = saved.maxWidth;
+      detailBox.style.marginLeft = saved.marginLeft;
+      detailBox.style.marginRight = saved.marginRight;
+      positionDetailResizer();
+    }
+    resizerLeft.classList.remove('dragging');
+    resizerRight.classList.remove('dragging');
+    document.body.style.userSelect = '';
+    document.body.style.cursor = '';
+  });
+  window.addEventListener('resize', positionDetailResizer);
+})();
+
+// 왼쪽 패널은 따라다니는(sticky) 상태라 내용이 길면 패널 안에서 스크롤되게 높이를 제한한다.
+function fitLeftPanelHeight() {
+  if (!leftPanelEl) return;
+  if (window.matchMedia('(max-width: 860px)').matches || leftPanelEl.classList.contains('collapsed')) {
+    leftPanelEl.style.maxHeight = '';
+    return;
+  }
+  const top = Math.max(leftPanelEl.getBoundingClientRect().top, 24);
+  leftPanelEl.style.maxHeight = Math.max(200, window.innerHeight - top - 24) + 'px';
+  updateLeftPanelScrollGap();
+}
+function updateLeftPanelScrollGap() {
+  leftPanelEl.classList.toggle('has-scroll', leftPanelEl.scrollHeight > leftPanelEl.clientHeight + 1);
+  syncLeftWidthVar();
+}
+// 패널이 스크롤될 때 막대 자리(12px)만큼 상자를 넓히는 kp.css 규칙이 JS 가 정한 너비를 알도록 --lp-w 로 옮겨 둔다.
+function syncLeftWidthVar() {
+  if (leftPanelEl.style.width && leftPanelEl.style.getPropertyValue('--lp-w') !== leftPanelEl.style.width) {
+    leftPanelEl.style.setProperty('--lp-w', leftPanelEl.style.width);
+  }
+}
+window.addEventListener('resize', fitLeftPanelHeight);
+window.addEventListener('scroll', fitLeftPanelHeight, { passive: true });
+if (leftPanelEl && window.ResizeObserver) {
+  const ro = new ResizeObserver(updateLeftPanelScrollGap);
+  leftPanelEl.querySelectorAll('.tab-panel, .tab-bar').forEach(el => ro.observe(el));
+}
+
+function fitDetailPlaceholderHeight() {
+  if (detailPlaceholder.classList.contains('hide')) return;
+  const top = detailPlaceholder.getBoundingClientRect().top;
+  detailPlaceholder.style.height = Math.max(200, window.innerHeight - top - 24) + 'px';
+}
+window.addEventListener('resize', fitDetailPlaceholderHeight);
+
+// PC: 배경 그림의 가로 위치를 상단 제목처럼 왼쪽·오른쪽 패널 전체 가로폭의 가운데에 맞춘다.
+function centerPlaceholderArt() {
+  const ph = detailPlaceholder;
+  const wrap = ph.closest('.wrap');
+  if (!wrap || ph.classList.contains('hide') || window.matchMedia('(max-width: 860px)').matches) {
+    ph.style.removeProperty('--art-shift');
+    return;
+  }
+  const r = ph.getBoundingClientRect();
+  const wr = wrap.getBoundingClientRect();
+  const shift = Math.min(Math.max(r.left + r.width / 2 - (wr.left + wr.width / 2), 0), r.width * 0.325);
+  ph.style.setProperty('--art-shift', shift.toFixed(1) + 'px');
+}
+window.addEventListener('resize', centerPlaceholderArt);
+if (window.ResizeObserver) new ResizeObserver(centerPlaceholderArt).observe(detailPlaceholder);
+centerPlaceholderArt();
+
+// 검색 결과 카드는 목록이 길면 화면 아래끝(창 아래 24px 위)까지 늘어난다. 카드가 여럿이면 높이를 나눠 쓴다. 그 안에서 스크롤된다.
+function fitResultsHeight() {
+  const groups = [...resultsBox.querySelectorAll('.result-group')];
+  if (!groups.length || resultsBox.style.display === 'none') return;
+  if (window.matchMedia('(max-width: 860px)').matches) {  // 모바일은 페이지 전체가 스크롤되므로 기본 높이를 쓴다
+    groups.forEach(g => { g.style.maxHeight = ''; });
+    return;
+  }
+  const top = groups[0].getBoundingClientRect().top;
+  if (top <= 0) return;
+  const avail = window.innerHeight - top - 24 - 48 * (groups.length - 1);
+  groups.forEach(g => { g.style.maxHeight = Math.max(160, avail / groups.length) + 'px'; });
+}
+window.addEventListener('resize', fitResultsHeight);
+
+function fitDropdownHeight() {
+  document.querySelectorAll('.combo-dropdown').forEach(dd => {
+    if (dd.style.display !== 'block') return;
+    const top = dd.getBoundingClientRect().top;
+    const gap = window.matchMedia('(max-width: 860px)').matches ? 6 : 24;  // 좁은 화면은 화면 아래 끝까지 펼친다
+    dd.style.maxHeight = Math.max(160, window.innerHeight - top - gap) + 'px';
+  });
+}
+window.addEventListener('resize', fitDropdownHeight);
+
+function fitAll() {
+  fitResultsHeight();
+  fitDetailPlaceholderHeight();
+  fitDropdownHeight();
+  fitLeftPanelHeight();
+  positionDetailResizer();
+}
+fitLeftPanelHeight();
+fitDetailPlaceholderHeight();
+
+// ---- 설명창 글자 크기(다른 화면과 같은 저장값 'detailZoom') -----------------------------------------------------
+const DETAIL_ZOOM_STEPS = [0.8, 0.9, 1, 1.1, 1.2, 1.35, 1.5];
+let detailZoomIdx = DETAIL_ZOOM_STEPS.indexOf(1);
+try {
+  const savedZoom = DETAIL_ZOOM_STEPS.indexOf(parseFloat(localStorage.getItem('detailZoom')));
+  if (savedZoom >= 0) detailZoomIdx = savedZoom;
+} catch (e) { /* 기본 크기 */ }
+function refreshDetailZoomUi() {
+  const z = DETAIL_ZOOM_STEPS[detailZoomIdx];
+  detailBox.style.setProperty('--detail-zoom', z);
+  detailBox.querySelectorAll('.detail-zoom-pct').forEach(s => { s.textContent = Math.round(z * 100) + '%'; s.title = z === 1 ? '' : '더블 클릭하면 100%로'; });
+  detailBox.querySelectorAll('.detail-zoom-btn').forEach(b => {
+    const dir = Number(b.dataset.dir);
+    b.disabled = (dir < 0 && detailZoomIdx === 0) || (dir > 0 && detailZoomIdx === DETAIL_ZOOM_STEPS.length - 1);
+    b.title = `${dir < 0 ? '글자 작게' : '글자 크게'} (현재 ${Math.round(z * 100)}%)`;
+  });
+}
+detailBox.addEventListener('dblclick', (e) => {
+  if (!e.target.closest('.detail-zoom-pct')) return;
+  const base = DETAIL_ZOOM_STEPS.indexOf(1);
+  if (detailZoomIdx === base) return;
+  detailZoomIdx = base;
+  try { localStorage.setItem('detailZoom', '1'); } catch (err) { /* 저장 실패는 무시 */ }
+  refreshDetailZoomUi();
+  window.getSelection && window.getSelection().removeAllRanges();
+});
+detailBox.addEventListener('click', (e) => {
+  const btn = e.target.closest('.detail-zoom-btn');
+  if (!btn || btn.disabled) return;
+  detailZoomIdx = Math.min(DETAIL_ZOOM_STEPS.length - 1, Math.max(0, detailZoomIdx + Number(btn.dataset.dir)));
+  try { localStorage.setItem('detailZoom', String(DETAIL_ZOOM_STEPS[detailZoomIdx])); } catch (err) { /* 저장 실패는 무시 */ }
+  refreshDetailZoomUi();
+});
+
+// ---- 상태(브라우저 뒤로/앞으로) ---------------------------------------------------------------------------------
+// tab: 보이는 탭, q·i: 식품원료 탭의 검색어와 설명창 원료 번호, pq·pv: 농약잔류 탭의 검색어와 설명창 항목('p:농약번호' / 'f:식품명' / 'r:폐지연번', pest.js 가 채우고 복원한다)
+// 설명창에는 원료(i)나 농약 항목(pv) 중 하나만 열려 있다.
+// vq·vv: 동물용의약품 탭(vet.js), eq·ev: 설정불필요 물질 탭(vet.js)
+const DETAIL_KEYS = ['i', 'pv', 'vv', 'ev'];
+let navState = { tab: 'fpTab', q: '', i: null, pq: '', pv: null, vq: '', vv: null, eq: '', ev: null, view: null };
+let navLast = JSON.stringify(navState);
+let navRestoring = false;
+history.replaceState(JSON.parse(navLast), '');
+history.scrollRestoration = 'manual';  // 뒤로/앞으로 가기에서 브라우저가 화면 전체를 움직이며 깜빡이지 않게
+function navSet(patch, mode = 'push') {
+  Object.assign(navState, patch);
+  // 설명창에는 항목 하나만 열려 있다: 새 항목을 열면 다른 탭의 항목 표시는 지운다
+  if (DETAIL_KEYS.some(k => patch[k] != null)) DETAIL_KEYS.forEach(k => { if (!(k in patch)) navState[k] = null; });
+  if (navRestoring) return;
+  const s = JSON.stringify(navState);
+  if (s === navLast) return;
+  navLast = s;
+  if (mode === 'replace') history.replaceState(JSON.parse(s), '');
+  else history.pushState(JSON.parse(s), '');
+}
+
+// ---- 조건(범위·별표·분류) -----------------------------------------------------------------------------------------
+const checked = (el) => [...el.querySelectorAll('input:checked')].map(i => i.value);
+const scopes = () => checked(scopeEl);
+const filterQS = () => `bp=${checked(bpEl).join(',') || '0'}&grp=${checked(grpEl).join(',') || '-'}`;
+const JAMO_ONLY = /^[ㄱ-ㆎ\s]+$/;  // 'ㄱ'·'ㅏ' 처럼 글자가 되다 만 자음·모음만 있으면(한글을 치는 도중) 찾지 않는다
+const GRP_ORDER = ['식물성', '동물성', '미생물', '기타', ''];
+const BP_SHORT = { 1: '별표 1', 2: '별표 2', 3: '별표 3' };
+const BP_NAME = { 1: '사용가능 원료', 2: '제한적 사용 원료', 3: '한시적 기준·규격 전환 원료' };
+const bpTitle = (bp) => `별표 ${bp}. ${BP_NAME[bp]}`;  // 예: 별표 1. 사용가능 원료
+const groupName = (bp, grp) => (bp === 3 ? bpTitle(3) : `${bpTitle(bp)} > ${grp}`);
+const tagText = (it) => (it.bp === 3 ? '별표 3' : `별표 ${it.bp} ${it.grp}`);
+
+const cache = {};
+async function getJson(url, keep = true) {
+  if (keep && cache[url]) return cache[url];
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(url);
+  const data = await res.json();
+  if (keep) cache[url] = data;
+  return data;
+}
+
+// ---- 검색 결과·목록 줄 --------------------------------------------------------------------------------------------
+// 찾은 글자에 노란 표시: 줄 글자 안에서 검색어(대소문자 구분 없이)가 그대로 들어 있는 곳만
+function hl(text, q) {
+  const t = String(text == null ? '' : text);
+  const k = (q || '').trim().toLowerCase();
+  const at = k ? t.toLowerCase().indexOf(k) : -1;
+  if (at < 0) return esc(t);
+  return esc(t.slice(0, at)) + '<mark>' + esc(t.slice(at, at + k.length)) + '</mark>' + esc(t.slice(at + k.length));
+}
+function rowHtml(it, q, withTag) {
+  // 전체 목록(▾, withTag)은 5천여 줄이라 이름과 분류만 한 줄로 보인다. 기타명칭·학명은 검색 결과 줄에서 보인다
+  const alt = !withTag && it.alt.length ? `<span class="ren fp-alt">${hl(it.alt.join(', '), q)}</span>` : '';
+  const sci = !withTag && it.sci.length ? `<span class="fp-sci">${hl(it.sci.join(' / '), q)}</span>` : '';
+  const tag = withTag ? `<span class="fp-n">${esc(tagText(it))}</span>` : '';
+  return `<div class="result-item fp-row" data-i="${it.i}" data-key="${it.i}">
+      <span class="fp-main"><span class="rname">${hl(it.name, q)}${it.mk ? '<sup class="pm">※</sup>' : ''}</span>${alt}</span>${tag}${sci}</div>`;
+}
+
+let shownI = null;  // 지금 설명창에 보이는 원료(줄에 선택 표시)
+function markSelected() {
+  [resultsBox, dropdown].forEach(box => box.querySelectorAll('.result-item').forEach(el => el.classList.toggle('selected', shownI !== null && Number(el.dataset.i) === shownI)));
+}
+
+function renderResults(data) {
+  resultsBox.style.display = 'flex';
+  const NONE = '검색 결과가 없습니다.';
+  if (!scopes().length) { resultsBox.innerHTML = '<div class="result-group"><div class="empty-msg">검색 범위를 선택하세요.</div></div>'; return; }
+  const items = data.items || [];
+  if (!items.length) { resultsBox.innerHTML = `<div class="result-group"><div class="empty-msg">${NONE}</div></div>`; return; }
+  // 별표·분류별 카드
+  const groups = new Map();
+  items.forEach(it => {
+    const key = `${it.bp}|${it.grp}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(it);
+  });
+  const keys = [...groups.keys()].sort((a, b) => {
+    const [ab, ag] = a.split('|'), [bb, bg] = b.split('|');
+    return (ab - bb) || (GRP_ORDER.indexOf(ag) - GRP_ORDER.indexOf(bg));
+  });
+  const q = data.q;
+  let html = keys.map(k => {
+    const [bp, grp] = k.split('|');
+    const rows = groups.get(k);
+    return `<div class="result-group"><div class="group-label">${esc(groupName(Number(bp), grp))} (${rows.length})</div>${rows.map(it => rowHtml(it, q, false)).join('')}</div>`;
+  }).join('');
+  if (data.truncated) html += `<div class="fp-more">검색 결과 ${data.total.toLocaleString()}건 중 앞의 ${items.length.toLocaleString()}건만 보입니다. 검색어를 더 자세히 입력하세요.</div>`;
+  resultsBox.innerHTML = html;
+  markSelected();
+  fitResultsHeight();
+}
+
+let seq = 0, timer = null, done = false;
+function clearResults() { resultsBox.style.display = 'none'; resultsBox.innerHTML = ''; }
+async function doSearch(q) {
+  const my = ++seq;
+  if (!q || JAMO_ONLY.test(q)) { clearResults(); return null; }
+  const sc = scopes();
+  if (!sc.length) { renderResults({ q, items: [] }); return null; }
+  const data = await getJson(`${FP}/api/search?scope=${sc.join(',')}&${filterQS()}&q=${encodeURIComponent(q)}`, false);
+  if (my === seq) renderResults(data);
+  return data;
+}
+
+// ---- ▾ 전체 목록 -----------------------------------------------------------------------------------------------
+let openToken = 0;
+const pointerPos = { x: -1, y: -1 };
+document.addEventListener('mousemove', (ev) => { pointerPos.x = ev.clientX; pointerPos.y = ev.clientY; });
+function syncDropdownOpenClass() {
+  leftPanelEl.classList.toggle('dropdown-open', [...document.querySelectorAll('.combo-dropdown')].some(d => d.style.display === 'block'));
+}
+function closeAllDropdowns() {
+  closeDropdown();
+  document.querySelectorAll('.combo-dropdown').forEach(d => { d.style.display = 'none'; });
+  syncDropdownOpenClass();
+}
+function closeDropdown() {
+  openToken += 1;
+  dropdown.style.display = 'none';
+  syncDropdownOpenClass();
+}
+async function openDropdown() {
+  const my = ++openToken;
+  const items = await getJson(`${FP}/api/list?${filterQS()}`);
+  if (my !== openToken) return;
+  dropdown.innerHTML = items.length
+    ? `<div class="group-label">원료 전체 목록 (${items.length.toLocaleString()})</div>${items.map(it => rowHtml(it, '', true)).join('')}`
+    : '<div class="empty-msg">선택한 별표·분류에 원료가 없습니다.</div>';
+  dropdown.scrollTop = 0;
+  dropdown.style.display = 'block';
+  syncDropdownOpenClass();
+  markSelected();
+  // 위아래로 쌓이는 좁은 화면: 검색칸을 화면 위쪽으로 올려 목록이 가려지지 않고 충분히 보이게 한다
+  if (window.matchMedia('(max-width: 860px)').matches) input.closest('.search-box').scrollIntoView({ block: 'start', behavior: 'instant' });
+  fitDropdownHeight();
+}
+// 목록 키 조작: ↑↓ 로 고르고 PageUp/PageDown 으로 한 화면씩, Enter 로 열고 Esc 로 닫는다. 검색칸에서 ↓ 를 누르면 목록이 열린다.
+// (탭마다 목록(dd)과 검색칸(inp)이 따로라서 탭마다 한 번씩 부른다. pest.js 도 쓴다)
+function setupDropdownKeys(dd, inp, openFn, closeFn) {
+  const rows = () => [...dd.querySelectorAll('.result-item')];
+  const setActive = (el) => {
+    dd.querySelectorAll('.kb-active').forEach(e => e.classList.remove('kb-active'));
+    el.classList.add('kb-active');
+    el.scrollIntoView({ block: 'nearest' });
+  };
+  document.addEventListener('keydown', (ev) => {
+    if (dd.style.display !== 'block') {
+      if (ev.key === 'ArrowDown' && document.activeElement === inp) { ev.preventDefault(); openFn(); }
+      return;
+    }
+    if (ev.key === 'Escape') { ev.preventDefault(); closeFn(); return; }
+    const list = rows();
+    if (!list.length) return;
+    const cur = list.findIndex(el => el.classList.contains('kb-active'));
+    if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+      ev.preventDefault();
+      const next = ev.key === 'ArrowDown' ? Math.min(cur + 1, list.length - 1) : Math.max(cur - 1, 0);
+      setActive(list[cur < 0 && ev.key === 'ArrowUp' ? 0 : next]);
+    } else if (ev.key === 'PageDown' || ev.key === 'PageUp') {
+      ev.preventDefault();
+      const dir = ev.key === 'PageDown' ? 1 : -1;
+      const box = dd.getBoundingClientRect();
+      const offset = cur >= 0 ? list[cur].getBoundingClientRect().top - box.top : (dir > 0 ? 0 : dd.clientHeight - 30);
+      dd.scrollTop += dir * Math.max(dd.clientHeight - 40, 40);
+      const target = box.top + offset;
+      let idx = list.findIndex(el => el.getBoundingClientRect().bottom > target + 1);
+      if (idx < 0) idx = list.length - 1;
+      setActive(list[idx]);
+    } else if (ev.key === 'Enter' && cur >= 0) {
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+      list[cur].click();
+    }
+  }, true);
+  dd.addEventListener('mousemove', (ev) => {
+    if (ev.clientX === pointerPos.x && ev.clientY === pointerPos.y) return;
+    const row = ev.target.closest('.result-item');
+    if (row && !row.classList.contains('kb-active')) setActive(row);
+  });
+}
+setupDropdownKeys(dropdown, input, openDropdown, closeDropdown);
+
+// ---- 설명창 ------------------------------------------------------------------------------------------------------
+function showDetailBox() {
+  detailBox.classList.add('show');
+  detailPlaceholder.classList.add('hide');
+  positionDetailResizer();
+}
+// 설명창을 연다: 좁은 화면은 설명창 위치로, PC 는 페이지가 아래로 내려가 있으면 맨 위로 부드럽게 스크롤한다(pest.js 도 쓴다)
+function _showDetailBox() {
+  showDetailBox();
+  if (window.matchMedia('(max-width: 860px)').matches) detailBox.scrollIntoView({ behavior: _showDetailBox.instant ? 'instant' : 'smooth', block: 'start' });
+  else if (detailBox.getBoundingClientRect().top < 0) window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+function hideDetail() {
+  detailBox.classList.remove('show');
+  detailBox.innerHTML = '';
+  detailPlaceholder.classList.remove('hide');
+  fitDetailPlaceholderHeight();
+  shownI = null;
+  markSelected();
+  positionDetailResizer();
+}
+
+// 사용조건: 줄바꿈마다 문단, '<제조 조건>'·'<사용 조건>' 머리말은 새 문단으로 나눠 굵게, '[부위] …' 줄은 부위 이름표를 붙인다
+function condHtml(cond) {
+  const out = [];
+  String(cond || '').split('\n').forEach(line => {
+    let part = '';
+    const m = line.match(/^\[([^\]]+)\]\s*(.*)$/);
+    if (m) { part = m[1]; line = m[2]; }
+    const pieces = esc(line).split(/(?=&lt;(?:제조|사용) 조건&gt;)/).filter(s => s.trim());
+    pieces.forEach((s, k) => {
+      s = s.replace(/^&lt;((?:제조|사용) 조건)&gt;\s*/, '<b class="fp-ch">$1</b> ');
+      out.push(`<p class="fp-cond">${k === 0 && part ? `<span class="fp-cp">${esc(part)}</span> ` : ''}${s}</p>`);
+    });
+  });
+  return out.join('');
+}
+function partsHtml(parts) {
+  return parts.map(p => `<span class="fp-part">${esc(p.n)}${p.mk ? '<sup class="pm">※</sup>' : ''}${p.herb ? `<span class="fp-herb">${esc(p.herb)}</span>` : ''}</span>`).join('');
+}
+const infoRow = (label, html) => (html ? `<tr><th>${label}</th><td>${html}</td></tr>` : '');
+
+async function showItem(i, opts = {}) {
+  let d;
+  try { d = await getJson(`${FP}/api/detail?i=${i}`); } catch (e) { return; }
+  const r = d.rec;
+  const partMk = r.parts.some(p => p.mk);
+  // 표 아래 설명문: '※ 표시' 설명은 ※ 가 붙은 원료에만, 그 밖의 안내(미생물 원료 안내·별표 3 주)는 해당 분류에 늘 붙인다
+  const notes = (d.notes || []).filter(t => !/^상기의 ※/.test(t) || r.mk || partMk).filter(t => r.bp !== 3 || r.note3)
+    .map(t => `<p class="pest-note">${esc(t)}</p>`).join('');
+  const altLabel = r.bp === 3 || r.alt.some(a => /^[A-Za-z]/.test(a)) ? '기타명칭·시장명칭' : '기타명칭';
+  const same = d.same.length
+    ? `<div class="fp-same"><b>같은 이름의 다른 원료</b>${d.same.map(s => `<a href="#" class="fp-lnk fp-link" data-i="${s.i}">${esc(groupName(s.bp, s.grp))}</a>`).join('')}</div>` : '';
+  const ref6 = r.ref6 ? `<div class="pest-see">별표 6(식품 중 농약 및 동물용의약품의 잔류허용기준 설정이 필요없는 물질)의 생약재 목록에 같은 이름의 항목 <b>${esc(r.ref6)}</b>이(가) 올라 있습니다.</div>` : '';
+  const body = `
+    <div class="fp-chips"><span class="fp-chip">${esc(groupName(r.bp, r.grp))}</span><span class="fp-chip no">고유번호 ${esc(r.no)}</span></div>
+    <table class="fp-info"><tbody>
+      ${infoRow('명칭', `<b>${esc(r.name)}</b>${r.mk ? '<sup class="pm">※</sup>' : ''}`)}
+      ${infoRow(altLabel, r.alt.map(a => `<span class="fp-tok">${esc(a)}</span>`).join(''))}
+      ${infoRow(r.grp === '미생물' || !r.sci.some(s => /[A-Za-z]/.test(s)) ? '학명·특성' : '학명', r.sci.map(s => `<span class="fp-tok fp-latin">${esc(s)}</span>`).join(''))}
+      ${infoRow(partMk ? '사용부위(생약명)' : '사용부위', partsHtml(r.parts))}
+      ${infoRow(r.bp === 3 ? '제조·사용 조건' : '사용조건', condHtml(r.cond))}
+      ${infoRow('비고', r.rem ? `<p class="fp-cond">${esc(r.rem)}</p>` : '')}
+    </tbody></table>
+    ${ref6}${same}${notes}`;
+  detailBox.classList.remove('sensory-mode');
+  detailBox.dataset.itemId = String(r.i);
+  detailBox.innerHTML = `
+    <div class="detail-header">
+      <div class="detail-title-row">
+        <div class="detail-name-line">
+          <h2>${esc(r.name)}${r.mk ? '<sup class="pm">※</sup>' : ''}<span class="source-badge">${esc(bpTitle(r.bp))}</span></h2>
+          <span class="detail-name-gap" aria-hidden="true"></span>
+          <div class="detail-zoom" role="group" aria-label="글자 크기">
+            <button type="button" class="detail-zoom-btn" data-dir="-1" aria-label="글자 작게">가−</button>
+            <span class="detail-zoom-pct" aria-live="polite">100%</span>
+            <button type="button" class="detail-zoom-btn" data-dir="1" aria-label="글자 크게">가+</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="fp-doc">${body}</div>`;
+  refreshDetailZoomUi();
+  if (navRestoring) {
+    // 뒤로/앞으로 가기로 다시 그릴 때는 화면을 위로 부드럽게 끌어올리지 않는다(화면 전체가 움직여 깜빡이는 것을 막는다)
+    detailBox.classList.add('show');
+    detailPlaceholder.classList.add('hide');
+    positionDetailResizer();
+  } else {
+    _showDetailBox.instant = !!opts.instant;
+    _showDetailBox();
+    _showDetailBox.instant = false;
+  }
+  shownI = r.i;
+  markSelected();
+  navSet({ i: r.i, q: input.value.trim(), pv: null, view: null });
+}
+
+detailBox.addEventListener('click', (ev) => {
+  const a = ev.target.closest('.fp-link');
+  if (!a) return;
+  ev.preventDefault();
+  showItem(Number(a.dataset.i));
+});
+function openRow(row) { if (row) showItem(Number(row.dataset.i)); }
+resultsBox.addEventListener('click', (ev) => openRow(ev.target.closest('.result-item')));
+dropdown.addEventListener('click', (ev) => {
+  const row = ev.target.closest('.result-item');
+  if (!row) return;
+  // 목록에서 고른 항목: 검색칸에 이름을 채우고, 그 이름이 든 결과 카드를 보여 준 뒤 설명창에 연다
+  const name = row.querySelector('.rname').firstChild.textContent;
+  closeDropdown();
+  input.value = name;
+  done = true;
+  doSearch(name);
+  openRow(row);
+});
+
+// ---- 검색칸·범위·거르기 -------------------------------------------------------------------------------------------
+// 각 묶음에서 마지막 하나는 해제되지 않는다(아무것도 안 고른 상태를 막는다)
+[scopeEl, bpEl, grpEl].forEach(group => group.addEventListener('change', (ev) => {
+  if (!group.querySelector('input:checked')) ev.target.checked = true;
+  clearTimeout(timer);
+  closeDropdown();
+  const q = input.value.trim();
+  if (q) doSearch(q);
+}));
+toggle.addEventListener('click', () => { if (dropdown.style.display === 'block') closeDropdown(); else openDropdown(); });
+input.addEventListener('click', () => { if (dropdown.style.display === 'block') closeDropdown(); else openDropdown(); });  // 검색칸을 누르면 전체 목록을 펼친다(펼쳐져 있으면 닫는다)
+input.addEventListener('input', () => {
+  done = false;
+  clearTimeout(timer);
+  closeDropdown();
+  const q = input.value.trim();
+  navSet({ q }, 'replace');  // 검색어는 글자마다 쌓지 않고 현재 기록만 고친다
+  if (!q) { clearResults(); return; }
+  timer = setTimeout(() => doSearch(q), 200);
+});
+// 배타적 선택 칸(체크박스 모양): 하나를 고르면 나머지는 해제되고, 고른 것은 다른 것을 고르기 전에는 해제되지 않는다(pest.js, vet.js 도 쓴다)
+function makeExclusive(group, target) {
+  group.querySelectorAll('input').forEach(i => { if (i !== target) i.checked = false; });
+  target.checked = true;
+}
+function dismissKeyboard(el) { if (window.matchMedia('(pointer: coarse)').matches) el.blur(); }
+input.addEventListener('keydown', async (ev) => {
+  if (ev.key !== 'Enter') return;
+  ev.preventDefault();
+  clearTimeout(timer);
+  const q = input.value.trim();
+  if (!q) return;
+  closeDropdown();
+  dismissKeyboard(input);
+  const data = await doSearch(q);
+  done = true;
+  if (data && data.items && data.items[0]) showItem(data.items[0].i);
+});
+let selectAllOnMouseUp = false;
+input.addEventListener('mousedown', () => { selectAllOnMouseUp = !!input.value && (done || document.activeElement !== input); });
+input.addEventListener('mouseup', (ev) => {
+  if (!selectAllOnMouseUp) return;
+  selectAllOnMouseUp = false;
+  ev.preventDefault();
+  input.select();
+});
+document.addEventListener('click', (ev) => { if (!ev.target.closest('#fpTab .search-box')) closeDropdown(); });
+
+// 뒤로/앞으로 가기: 그 시점의 탭·검색어·검색 결과·설명창을 다시 그린다
+async function applyNav(st) {
+  navRestoring = true;
+  try {
+    activateTab(st.tab || 'fpTab');
+    const q = st.q || '';
+    if (input.value.trim() !== q) {
+      clearTimeout(timer);
+      closeDropdown();
+      input.value = q;
+      if (q) await doSearch(q); else clearResults();
+    }
+    if (st.pv || st.vv || st.ev) { /* 다른 탭의 설명창은 아래 pestRestore·vetRestore·exRestore 가 다시 그린다 */ }
+    else if (st.i === null || st.i === undefined) hideDetail();
+    else if (st.i !== shownI || !detailBox.querySelector('.fp-doc')) await showItem(st.i);
+    if (window.pestRestore) await window.pestRestore(st);
+    if (window.vetRestore) await window.vetRestore(st);
+    if (window.exRestore) await window.exRestore(st);
+  } finally {
+    navState = JSON.parse(JSON.stringify(st));
+    navLast = JSON.stringify(navState);
+    navRestoring = false;
+  }
+}
+window.addEventListener('popstate', (ev) => {
+  if (ev.state && ev.state.tab) applyNav(ev.state);
+});
+
+// ---- 탭 ------------------------------------------------------------------------------------------------------
+const tabButtons = document.querySelectorAll('.tab-btn');
+function activateTab(tabId) {
+  tabButtons.forEach(b => b.classList.toggle('active', b.dataset.tab === tabId));
+  document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === tabId));
+  closeAllDropdowns();
+  fitAll();
+}
+tabButtons.forEach(btn => btn.addEventListener('click', () => {
+  activateTab(btn.dataset.tab);
+  navSet({ tab: btn.dataset.tab });
+  const inp = document.querySelector('#' + btn.dataset.tab + ' .search-box input');
+  if (inp) inp.focus({ preventScroll: true });
+}));
+
+// 다른 화면에서 이름으로 들어오는 주소(/fp/?q=인삼): 그 이름으로 찾아 첫 결과를 연다
+(async function openFromUrl() {
+  const q = (new URLSearchParams(location.search).get('q') || '').trim();
+  if (!q) return;
+  input.value = q;
+  const data = await doSearch(q);
+  done = true;
+  history.replaceState(history.state, '', location.pathname);
+  if (data && data.items && data.items[0]) await showItem(data.items[0].i, { instant: true });
+})();
+
+window.addEventListener('load', () => { fitAll(); input.focus({ preventScroll: true }); });
+// 처음 크기(왼쪽 칸 너비, 배경 그림 칸 높이)가 모두 정해졌으니 숨겨 둔 본문을 보인다(templates 의 head 스크립트 참조)
+fitAll();
+document.documentElement.classList.remove('ui-pending');

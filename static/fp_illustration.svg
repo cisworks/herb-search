@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 420" fill="none">
+  <ellipse cx="320" cy="388" rx="270" ry="18" fill="#f0e6d8"/>
+  <!-- 바구니 -->
+  <path d="M150 220h340l-30 150a24 24 0 0 1-24 20H204a24 24 0 0 1-24-20z" fill="#f6e9d6" stroke="#d3b58a" stroke-width="3"/>
+  <path d="M164 262h312M172 304h296M180 346h280" stroke="#e2c9a3" stroke-width="4" stroke-linecap="round"/>
+  <path d="M240 220l-12 170M320 220v170M400 220l12 170" stroke="#e2c9a3" stroke-width="4" stroke-linecap="round"/>
+  <rect x="140" y="204" width="360" height="26" rx="13" fill="#efd9b8" stroke="#d3b58a" stroke-width="3"/>
+  <!-- 잎 -->
+  <path d="M320 204C300 150 250 120 200 118c4 54 40 92 120 86z" fill="#cfe3b8" stroke="#8fb36a" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M320 204C340 140 392 100 450 98c-2 62-46 100-130 106z" fill="#dcecc6" stroke="#8fb36a" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M320 204C300 168 262 142 214 128M320 204c24-48 66-84 118-102" stroke="#8fb36a" stroke-width="3" stroke-linecap="round"/>
+  <!-- 열매 -->
+  <circle cx="262" cy="196" r="22" fill="#f2b36b" stroke="#c97d2a" stroke-width="3"/>
+  <circle cx="384" cy="192" r="18" fill="#e98b6a" stroke="#b9553a" stroke-width="3"/>
+  <circle cx="330" cy="168" r="16" fill="#f3d36b" stroke="#c9a52a" stroke-width="3"/>
+</svg>

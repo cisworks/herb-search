@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0">
+<title>식품 검색</title>
+<script>
+/* 화면이 처음 그려질 때 왼쪽 칸 너비·배경 그림 칸 높이가 스크립트 실행 뒤에 바뀌며 흔들리지 않게, 스크립트가 크기를 정할 때까지 본문(.wrap)을 숨긴다.
+   스크립트가 오래 걸리거나 실패해도 2.5초 뒤에는 보이게 한다. */
+document.documentElement.classList.add('ui-pending');
+setTimeout(function () { document.documentElement.classList.remove('ui-pending'); }, 2500);
+</script>
+<link rel="stylesheet" href="{{ asset('app.css') }}">
+<link rel="stylesheet" href="{{ asset('kp.css') }}">
+<link rel="stylesheet" href="{{ asset('fp.css') }}">
+</head>
+<body class="kp-site fp-site">
+<header>
+  <a class="org-badge" href="{{ url_for('fp.index') }}" title="식품 검색 홈">
+    <img src="{{ url_for('static', filename='seoul_logo.png') }}" alt="서울시 휘장">
+    <div class="org-name">
+      <div class="org-full">서울시보건환경연구원</div>
+      <div class="org-full">강북농수산물검사소</div>
+      <div class="org-short">강북농수산물</div>
+      <div class="org-short">검사소</div>
+    </div>
+  </a>
+  <!-- 다른 검색 사이트 목록: 누르면 펼쳐진다 -->
+  <div class="site-link site-menu" id="siteMenu">
+    <button type="button" class="site-menu-btn" id="siteMenuBtn" aria-haspopup="true" aria-expanded="false">생약 검색 <span class="sm-arrow" aria-hidden="true">∨</span></button>
+    <div class="site-menu-list" id="siteMenuList" hidden>
+      <a href="{{ url_for('index') }}" title="생약 검색 홈페이지로 이동">생약 검색</a>
+      <a href="{{ url_for('kp.index') }}" title="대한민국약전 검색 홈페이지로 이동">대한민국약전 검색</a>
+    </div>
+  </div>
+  <div class="header-inner">
+    <h1>식품 검색</h1>
+    <div class="header-meta">
+      <p>식품원료 {{ '{:,}'.format(total) }}건 ([별표 1~3]), 농약 잔류허용기준 ([별표 4])</p>
+      <p class="header-cite">원료: 별표 1 {{ '{:,}'.format(c1) }} · 별표 2 {{ c2 }} · 별표 3 {{ c3 }}</p>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="left-panel">
+    <div class="tab-bar">
+      <button type="button" class="tab-btn active" id="fpTabBtn" data-tab="fpTab" title="식품에 사용할 수 있는 원료 목록(별표 1~3)"><span class="tab-line">식품원료</span> <span class="tab-line">검색</span></button>
+      <button type="button" class="tab-btn" id="pestTabBtn" data-tab="pestTab" title="식품 중 농약 잔류허용기준(별표 4)"><span class="tab-line">농약</span> <span class="tab-line">잔류허용기준</span></button>
+      <button type="button" class="tab-btn" id="vetTabBtn" data-tab="vetTab" title="식품 중 동물용의약품의 잔류허용기준(별표 5)"><span class="tab-line">동물용의약품</span> <span class="tab-line">잔류허용기준</span></button>
+      <button type="button" class="collapse-btn" id="leftPanelCollapseBtn" title="왼쪽 화면 접기" aria-label="왼쪽 화면 접기">◀</button>
+    </div>
+
+    <div class="tab-panel active" id="fpTab">
+      <div class="search-box">
+        <input type="text" id="fpInput" placeholder="원료명·학명을 입력하세요." autocomplete="off">
+        <button type="button" class="combo-toggle" id="fpToggle" aria-label="원료 전체 목록 보기" title="원료 전체 목록 보기">▾</button>
+        <div class="combo-dropdown" id="fpDropdown" style="display:none;"></div>
+      </div>
+      <!-- 검색 범위(여러 개 선택 가능): 명칭(기타·시장명칭 포함) / 학명·특성 / 사용부위·생약명 / 사용조건·비고. 기본은 명칭+학명 -->
+      <div class="search-scope" id="fpScope" role="group" aria-label="검색 범위">
+        <label><input type="checkbox" value="name" checked> 명칭</label>
+        <label><input type="checkbox" value="sci" checked> 학명</label>
+        <label><input type="checkbox" value="part"> 사용부위</label>
+        <label><input type="checkbox" value="cond"> 조건·비고</label>
+      </div>
+      <!-- 거르기: 별표(1 사용 가능 / 2 제한적 사용 / 3 한시적 기준·규격에서 전환) · 분류(별표 3 은 분류가 없다) -->
+      <div class="search-scope fp-filter" id="fpBp" role="group" aria-label="별표 선택">
+        <span class="fp-fl">별표</span>
+        <label title="식품에 사용할 수 있는 원료"><input type="checkbox" value="1" checked> 1 사용</label>
+        <label title="식품에 제한적으로 사용할 수 있는 원료"><input type="checkbox" value="2" checked> 2 제한</label>
+        <label title="한시적 기준·규격에서 전환된 원료"><input type="checkbox" value="3" checked> 3 전환</label>
+      </div>
+      <div class="search-scope fp-filter" id="fpGrp" role="group" aria-label="분류 선택">
+        <span class="fp-fl">분류</span>
+        <label><input type="checkbox" value="식물성" checked> 식물성</label>
+        <label><input type="checkbox" value="동물성" checked> 동물성</label>
+        <label><input type="checkbox" value="미생물" checked> 미생물</label>
+        <label><input type="checkbox" value="기타" checked> 기타</label>
+      </div>
+      <div class="results" id="fpResults" style="display:none;"></div>
+    </div>
+
+    <!-- 식품 중 농약 잔류허용기준([별표 4]): 농약명(한글·영문)으로 찾으면 그 농약의 식품별 기준, 식품명으로 찾으면 그 식품에 기준이 있는 농약들을 보여 준다 -->
+    <div class="tab-panel" id="pestTab">
+      <div class="search-box">
+        <input type="text" id="pestInput" placeholder="농약명 또는 식품명을 입력하세요." autocomplete="off">
+        <button type="button" class="combo-toggle" id="pestToggle" aria-label="목록 보기" title="목록 보기">▾</button>
+        <div class="combo-dropdown" id="pestDropdown" style="display:none;"></div>
+      </div>
+      <div class="search-scope" id="pestScope" role="group" aria-label="검색 범위">
+        <label><input type="checkbox" value="allow" checked> 잔류허용</label>
+        <label title="잔류허용기준 설정이 필요없는 물질([별표 6] 농약)"><input type="checkbox" value="exempt"> 면제물질</label>
+      </div>
+      <div class="results" id="pestResults" style="display:none;"></div>
+    </div>
+
+    <!-- 식품 중 동물용의약품의 잔류허용기준([별표 5]): 약품명(한글·영문)·용도로 찾으면 그 약품의 식품별 기준, 식품명으로 찾으면 그 식품에 기준이 있는 약품들을 보여 준다 -->
+    <div class="tab-panel" id="vetTab">
+      <div class="search-box">
+        <input type="text" id="vetInput" placeholder="약품명 또는 식품명을 입력하세요." autocomplete="off">
+        <button type="button" class="combo-toggle" id="vetToggle" aria-label="목록 보기" title="목록 보기">▾</button>
+        <div class="combo-dropdown" id="vetDropdown" style="display:none;"></div>
+      </div>
+      <div class="search-scope" id="vetScope" role="group" aria-label="검색 범위">
+        <label><input type="checkbox" value="allow" checked> 잔류허용</label>
+        <label title="잔류허용기준 설정이 필요없는 물질([별표 6] 동물용의약품)"><input type="checkbox" value="exempt"> 면제물질</label>
+      </div>
+      <div class="results" id="vetResults" style="display:none;"></div>
+    </div>
+
+  </div>
+  <div class="panel-resizer" id="panelResizer"></div>
+  <div class="right-panel">
+    <div class="detail-placeholder" id="detailPlaceholder"></div>
+    <div class="detail-wrap" id="detailWrap">
+      <div class="detail-resizer" id="detailResizerLeft" aria-label="끌어서 너비 조절"></div>
+      <div class="detail" id="detail"></div>
+      <div class="detail-resizer" id="detailResizerRight" aria-label="끌어서 너비 조절"></div>
+    </div>
+  </div>
+</div>
+
+<script src="{{ asset('panel-scroll.js') }}"></script>
+<script src="{{ asset('ref-popup.js') }}"></script>
+<script src="{{ asset('search-icon.js') }}"></script>
+<script src="{{ asset('fp.js') }}"></script>
+<script src="{{ asset('pest.js') }}"></script>
+<script src="{{ asset('vet.js') }}"></script>
+<script src="{{ asset('site-menu.js') }}"></script>
+</body>
+</html>

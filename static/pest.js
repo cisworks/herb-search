@@ -1,7 +1,7 @@
-// ---- 식품중 농약잔류 탭([별표 4] 식품 중 농약 잔류허용기준) ----------------------------------------------------
+// ---- 식품중 농약잔류 탭([별표 4] 식품 중 농약 잔류허용기준, 식품 검색 /fp 안의 탭) -------------------------------------------
 // 검색칸 하나에서 농약명(한글·영문)과 식품명을 함께(또는 하나만) 찾는다. 농약 카드를 누르면 그 농약의 식품별 기준을, 식품 카드를 누르면 그 식품에
 // 기준이 있는 농약들을 오른쪽 설명창에 보여 준다. 데이터는 서버(/api/pest_*)가 pesticide_mrl.json 에서 읽어 준다.
-// app.js 의 detailBox, _showDetailBox, setupDropdownKeys, escapeHtml, refreshDetailZoomUi, dismissKeyboard, navSet 등을 그대로 쓴다.
+// fp.js 의 detailBox, _showDetailBox, setupDropdownKeys, escapeHtml, refreshDetailZoomUi, dismissKeyboard, navSet 등을 그대로 쓴다.
 (function () {
   const input = document.getElementById('pestInput');
   const toggle = document.getElementById('pestToggle');
@@ -19,7 +19,9 @@
   const cache = {};
 
   const esc = escapeHtml;
-  const scopes = () => [...scopeEl.querySelectorAll('input:checked')].map(i => i.value);
+  // 검색 범위(배타적 선택): 잔류허용 = [별표 4]에서 농약명·식품명을 함께 찾는다 / 면제물질 = [별표 6]의 농약(유효성분) 목록에서만 찾는다
+  const isExempt = () => !!scopeEl.querySelector('input[value=exempt]:checked');
+  const scopes = () => (isExempt() ? ['exempt'] : ['pest', 'food']);
   const getJson = async (url) => {
     if (cache[url]) return cache[url];
     const res = await fetch(url);
@@ -35,6 +37,8 @@
       <span class="pest-n">${p.n ? `식품 ${p.n}` : '다른 농약 기준 적용'}</span></div>`;
   const foodRow = (f) => `<div class="result-item pest-row" data-kind="food" data-name="${esc(f.name)}" data-key="f:${esc(f.name)}">
       <span class="rname">${esc(f.name)}</span><span class="pest-n">농약 ${f.n}</span></div>`;
+  const exRow = (it) => `<div class="result-item pest-row" data-kind="ex" data-i="${it.i}" data-key="x:pest:${it.i}">
+      <span class="rname">${esc(it.ko)}${it.en ? `<span class="pest-en">${esc(it.en)}</span>` : ''}</span><span class="pest-n">면제</span></div>`;
   const revokedRow = (r) => `<div class="result-item pest-row" data-kind="revoked" data-no="${r.no}" data-key="r:${r.no}">
       <span class="rname">${esc(r.ko)}<span class="pest-en">${esc(r.en)}</span></span><span class="pest-n">폐지</span></div>`;
 
@@ -55,6 +59,13 @@
 
   function renderResults(data, sc) {
     resultsBox.style.display = 'flex';
+    if (sc[0] === 'exempt') {  // 면제물질: [별표 6] 농약 목록에서 찾은 것
+      const items = (data.groups && data.groups[0] ? data.groups[0].items : []);
+      resultsBox.innerHTML = `<div class="result-group"><div class="group-label">잔류허용기준 설정이 필요없는 농약 (${items.length})</div>${items.length ? items.map(exRow).join('') : '<div class="empty-msg">검색 결과가 없습니다.</div>'}</div>`;
+      markSelected();
+      fitResultsHeight();
+      return;
+    }
     const q = data.q;
     const card = (label, rows, empty) => `<div class="result-group">
         <div class="group-label">${label} (${rows.length})</div>
@@ -78,7 +89,7 @@
     const my = ++seq;
     const sc = scopes();
     if (!sc.length) { renderResults({ q, pest: [], food: [], revoked: [] }, sc); return null; }
-    const data = await getJson('/api/pest_search?scope=' + sc.join(',') + '&q=' + encodeURIComponent(q));
+    const data = await getJson(sc[0] === 'exempt' ? '/api/exempt_search?scope=pest&q=' + encodeURIComponent(q) : '/api/pest_search?scope=' + sc.join(',') + '&q=' + encodeURIComponent(q));
     if (my === seq) renderResults(data, sc);
     return data;
   }
@@ -99,6 +110,19 @@
   async function openDropdown() {
     const my = ++openToken;
     const sc = scopes();
+    if (sc[0] === 'exempt') {
+      const all = await getJson('/api/exempt_list');
+      if (my !== openToken) return;
+      const g = all.find(x => x.key === 'pest');
+      dropdown.innerHTML = `<div class="group-label">잔류허용기준 설정이 필요없는 농약 전체 목록 (${g.items.length})</div>${g.items.map(exRow).join('')}`;
+      dropdown.scrollTop = 0;
+      dropdown.style.display = 'block';
+      document.querySelector('.left-panel').classList.add('dropdown-open');
+      markSelected();
+      if (window.matchMedia('(max-width: 860px)').matches) input.closest('.search-box').scrollIntoView({ block: 'start', behavior: 'instant' });
+      fitDropdownHeight();
+      return;
+    }
     const [pests, foods] = await Promise.all([
       sc.includes('pest') ? getJson('/api/pest_list') : [],
       sc.includes('food') ? getJson('/api/pest_foods') : [],
@@ -170,7 +194,7 @@
     }
     shownKey = key;
     markSelected();
-    navSet({ pv: key, pq: input.value.trim(), view: null });  // 브라우저 뒤로/앞으로(Alt+←/→)로 돌아올 수 있게 기록한다(링크·카드·목록으로 화면이 바뀔 때마다)
+    navSet({ pv: key, pq: input.value.trim(), i: null, view: null });  // 브라우저 뒤로/앞으로(Alt+←/→)로 돌아올 수 있게 기록한다(링크·카드·목록으로 화면이 바뀔 때마다)
   }
 
   const cellHtml = (r, marks) => `<div class="pest-cell" data-n="${esc(r[0])}"><span class="pn">${esc(r[0])}</span>${valueHtml(r[1], r[2], marks)}</div>`;
@@ -283,6 +307,7 @@
     if (k === 'pest') showPest(Number(row.dataset.id));
     else if (k === 'food') showFood(row.dataset.name);
     else if (k === 'revoked') showRevoked(Number(row.dataset.no));
+    else if (k === 'ex') window.showExempt('pest', Number(row.dataset.i));  // 면제물질: [별표 6] 설명(vet.js)
   }
   resultsBox.addEventListener('click', (ev) => openRow(ev.target.closest('.result-item')));
   dropdown.addEventListener('click', (ev) => {
@@ -298,7 +323,8 @@
   });
 
   // ---- 검색칸·범위·▾ ------------------------------------------------------------
-  scopeEl.addEventListener('change', () => {
+  scopeEl.addEventListener('change', (ev) => {
+    makeExclusive(scopeEl, ev.target);
     clearTimeout(timer);
     closeDropdown();
     const q = input.value.trim();
@@ -326,6 +352,11 @@
     const data = await doSearch(q);
     done = true;
     if (!data) return;
+    if (isExempt()) {
+      const first = data.groups && data.groups[0] && data.groups[0].items[0];
+      if (first) window.showExempt('pest', first.i);
+      return;
+    }
     if (data.pest[0]) showPest(data.pest[0].id);
     else if (data.food[0]) showFood(data.food[0].name);
     else if (data.revoked && data.revoked[0]) showRevoked(data.revoked[0].no);
@@ -341,7 +372,11 @@
   setupDropdownKeys(dropdown, input, openDropdown, closeDropdown);
 
   // 뒤로/앞으로 가기(app.js applyNav)에서 부른다: 그 시점의 검색어·검색 결과·설명창을 다시 그린다
+  const setMode = (m) => scopeEl.querySelectorAll('input').forEach(i => { i.checked = i.value === m; });
+  window.pestSetShown = (k) => { shownKey = k; markSelected(); };  // vet.js 의 면제물질 설명(showExempt)이 열릴 때 카드 줄 선택 표시를 맞춘다
   window.pestRestore = async (st) => {
+    const exv = st.ev && st.ev.startsWith('pest:') ? st.ev : '';
+    if (exv) setMode('exempt'); else if (st.pv) setMode('allow');
     const q = st.pq || '';
     if (input.value.trim() !== q) {
       clearTimeout(timer);
@@ -357,15 +392,12 @@
       else if (kind === 'f') await showFood(val);
       else if (kind === 'r') await showRevoked(Number(val));
     }
+    if (exv && !(window.exShownKey === 'x:' + exv && detailBox.querySelector('.ex-link'))) {
+      done = !!q;
+      await window.showExempt('pest', Number(exv.slice(5)));
+    }
   };
 
-  // 뒤로/앞으로 가기 때 브라우저가 기록마다 저장해 둔 스크롤 위치로 화면 전체를 움직이면(내용이 다시 그려지는 중이라) 화면이 출렁이며 깜빡인다.
-  // 농약잔류 탭에서 만든 기록은 스크롤 위치를 브라우저가 복원하지 않게 하고(manual), 다른 탭에서는 원래대로 둔다.
-  document.querySelectorAll('.tab-btn').forEach(b => b.addEventListener('click', () => { history.scrollRestoration = b.id === 'pestTabBtn' ? 'manual' : 'auto'; }));
-
-  // 탭을 누르면 검색칸에 커서를 놓고, 결과 카드 높이를 맞춘다
-  document.getElementById('pestTabBtn').addEventListener('click', () => {
-    input.focus({ preventScroll: true });
-    fitResultsHeight();
-  });
+  // 탭을 누르면 결과 카드 높이를 맞춘다(검색칸에 커서를 놓는 것은 fp.js 의 탭 처리가 한다)
+  document.getElementById('pestTabBtn').addEventListener('click', fitResultsHeight);
 })();

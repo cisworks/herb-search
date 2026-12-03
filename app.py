@@ -2605,6 +2605,13 @@ app.register_blueprint(_kp_blueprint)
 from pest_site import pest as _pest_blueprint
 
 app.register_blueprint(_pest_blueprint)
+
+# 식품원료 검색(/fp): [별표 1~3] 식품에 사용할 수 있는 원료 목록. build_foodmat.py 가 hwpx 에서 만든 foodmat.json 을 처음 쓸 때 읽는다
+from fp_site import fp as _fp_blueprint
+from vet_site import vet as _vet_blueprint
+
+app.register_blueprint(_fp_blueprint)
+app.register_blueprint(_vet_blueprint)  # 식품 검색의 탭 '동물용의약품'(별표 5)·'설정불필요 물질'(별표 6): build_vetdrug.py 가 만든 vetdrug_mrl.json, exempt_list.json
 if os.environ.get("KP_WARM") == "1" and (__name__ != "__main__" or os.environ.get("WERKZEUG_RUN_MAIN") is not None):
     import threading
 
