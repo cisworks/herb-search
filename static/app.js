@@ -637,7 +637,8 @@ function closeComboDropdown() {
 // 그대로 펼쳐지게 한다.
 function syncDropdownOpenClass() {
   const open = comboDropdown.style.display === 'block' || testItemDropdown.style.display === 'block'
-    || prepDropdown.style.display === 'block' || originDropdown.style.display === 'block';
+    || prepDropdown.style.display === 'block' || originDropdown.style.display === 'block'
+    || (document.getElementById('pestDropdown') || {}).style?.display === 'block';  // 식품중 농약잔류 탭(pest.js)의 목록도 같다
   document.querySelector('.left-panel').classList.toggle('dropdown-open', open);
 }
 
@@ -712,7 +713,8 @@ tabButtons.forEach(btn => {
 // 동작(탭 전환, 시험항목 선택, 상세 열기)마다 history에 쌓는다. 검색어는 글자를 칠
 // 때마다 바뀌므로 쌓지 않고 현재 항목만 갱신(replace)한다. 뒤로/앞으로를 누르면
 // popstate에서 그 시점의 상태를 화면에 다시 그린다(복원 중에는 새로 쌓지 않는다).
-let navState = { tab: 'nameTab', q: '', testMode: 'doc', testIdx: -1, testQ: '', view: null };
+// (pq, pv: 식품중 농약잔류 탭의 검색어와 설명창에 열린 항목 'p:농약번호' / 'f:식품명' / 'r:폐지연번'. pest.js 가 채우고 복원한다)
+let navState = { tab: 'nameTab', q: '', testMode: 'doc', testIdx: -1, testQ: '', view: null, pq: '', pv: null };
 let navLast = JSON.stringify(navState);
 let navRestoring = false;
 history.replaceState(JSON.parse(navLast), '');
@@ -765,7 +767,7 @@ async function applyNav(st) {
       else { testResultsBox.style.display = 'none'; testResultsBox.innerHTML = ''; }
     }
     if (!st.view) {
-      hideDetail();
+      if (!(st.pv && window.pestRestore)) hideDetail();  // (농약잔류 탭의 설명창은 아래 pestRestore 가 다시 그린다)
     } else if (st.view.type === 'item') {
       await showDetail(
         st.view.id,
@@ -778,6 +780,7 @@ async function applyNav(st) {
       setShownKey(st.view.key || '');
       showSensoryDetail(st.view.item);
     }
+    if (window.pestRestore) await window.pestRestore(st);  // 식품중 농약잔류 탭의 검색어·검색 결과·설명창
   } finally {
     navState = JSON.parse(JSON.stringify(st));
     navLast = JSON.stringify(navState);

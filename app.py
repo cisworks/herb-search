@@ -2600,6 +2600,11 @@ def _cut_pdf_bytes(fitz, src, pages, subset=True):
 from kp_site import kp as _kp_blueprint, warm as _kp_warm
 
 app.register_blueprint(_kp_blueprint)
+
+# 식품 중 농약 잔류허용기준 검색(탭 '식품중 농약잔류'): [별표 4] hwpx 에서 build_pesticide.py 로 만든 pesticide_mrl.json 을 처음 쓸 때 읽는다
+from pest_site import pest as _pest_blueprint
+
+app.register_blueprint(_pest_blueprint)
 if os.environ.get("KP_WARM") == "1" and (__name__ != "__main__" or os.environ.get("WERKZEUG_RUN_MAIN") is not None):
     import threading
 

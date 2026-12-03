@@ -39,6 +39,7 @@ setTimeout(function () { document.documentElement.classList.remove('ui-pending')
       <button type="button" class="tab-btn active" id="nameTabBtn" data-tab="nameTab">생약</button>
       <button type="button" class="tab-btn" id="testTabBtn" data-tab="testTab"><span class="tab-line">생약규격집·</span><span class="tab-line">시험항목</span></button>
       <button type="button" class="tab-btn" id="prepTabBtn" data-tab="prepTab">생약제제</button>
+      <button type="button" class="tab-btn" id="pestTabBtn" data-tab="pestTab"><span class="tab-line">식품중</span> <span class="tab-line">농약잔류</span></button>
       <button type="button" class="collapse-btn" id="leftPanelCollapseBtn" title="왼쪽 화면 접기" aria-label="왼쪽 화면 접기">◀</button>
     </div>
 
@@ -87,6 +88,20 @@ setTimeout(function () { document.documentElement.classList.remove('ui-pending')
       </div>
       <div class="results" id="prepResults" style="display:none;"></div>
     </div>
+
+    <!-- 식품 중 농약 잔류허용기준([별표 4]): 농약명(한글·영문)으로 찾으면 그 농약의 식품별 기준, 식품명으로 찾으면 그 식품에 기준이 있는 농약들을 보여 준다 -->
+    <div class="tab-panel" id="pestTab">
+      <div class="search-box">
+        <input type="text" id="pestInput" placeholder="농약명 또는 식품명을 입력하세요." autocomplete="off">
+        <button type="button" class="combo-toggle" id="pestToggle" aria-label="목록 보기" title="목록 보기">▾</button>
+        <div class="combo-dropdown" id="pestDropdown" style="display:none;"></div>
+      </div>
+      <div class="search-scope" id="pestScope" role="group" aria-label="검색 범위">
+        <label><input type="checkbox" value="pest" checked> 농약명</label>
+        <label><input type="checkbox" value="food" checked> 식품명</label>
+      </div>
+      <div class="results" id="pestResults" style="display:none;"></div>
+    </div>
   </div>
   <div class="panel-resizer" id="panelResizer"></div>
   <div class="right-panel">
@@ -124,5 +139,6 @@ setTimeout(function () { document.documentElement.classList.remove('ui-pending')
 <script src="{{ asset('ref-popup.js') }}"></script>
 <script src="{{ asset('search-icon.js') }}"></script>
 <script src="{{ asset('app.js') }}"></script>
+<script src="{{ asset('pest.js') }}"></script>
 </body>
 </html>
