@@ -1486,7 +1486,11 @@
 #pestTabBtn { flex: 0 0 auto; padding-left: 5px; padding-right: 5px; }
 /* PC: '생약규격집·시험항목'과 '식품중 농약잔류' 탭은 가장 좁게(두 줄로 줄바꿈된 글자 폭 = min-content), 남는 폭은 '생약'·'생약제제' 탭이 나눠 가져 네 탭의 균형을 맞춘다 */
 @media (min-width: 861px) {
-  #testTabBtn, #pestTabBtn { flex: 0 0 min-content; white-space: normal; }
+  /* 네 탭의 가로폭을 같게 한다: 모두 같은 몫(flex 1 1 0). 글자가 긴 두 탭은 좌우 여백을 2px 로 줄여 줄바꿈된 글자 폭(min-content)이 같은 몫 안에 들어가게 한다 */
+  #testTabBtn, #pestTabBtn { flex: 1 1 0; white-space: normal; padding-left: 2px; padding-right: 2px; }
+  /* 탭 줄이 패널 너비를 정하지 않게 한다(탭 줄 자신의 내용 폭을 0 으로 쳐서, 패널은 검색칸 등 다른 내용이 정한 너비 = 농약잔류 탭이 생기기 전 너비가 된다).
+     그 너비 안에서 '생약'·'생약제제' 탭이 남는 폭을 똑같이 나눠 가지므로, 두 탭이 그만큼 줄어든다. */
+  .left-panel > .tab-bar { contain: inline-size; }
 }
 @media (max-width: 860px) {
   .tab-bar .tab-btn { --tab-fs: min(0.95rem, calc(((100vw - 28px) / 4.75 - 8px) / 5.2)); }
