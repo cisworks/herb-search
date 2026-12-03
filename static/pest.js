@@ -33,14 +33,14 @@
 
   // ---- 목록 줄 --------------------------------------------------------------
   const pestRow = (p) => `<div class="result-item pest-row" data-kind="pest" data-id="${p.id}" data-key="p:${p.id}">
-      <span class="rname">${esc(p.ko)}<span class="pest-en">${esc(p.en)}</span></span>
+      <span class="rname" title="${esc(p.ko)} ${esc(p.en)}">${esc(p.ko)}<span class="pest-en">${esc(p.en)}</span></span>
       <span class="pest-n">${p.n ? `식품 ${p.n}` : '다른 농약 기준 적용'}</span></div>`;
   const foodRow = (f) => `<div class="result-item pest-row" data-kind="food" data-name="${esc(f.name)}" data-key="f:${esc(f.name)}">
       <span class="rname">${esc(f.name)}</span><span class="pest-n">농약 ${f.n}</span></div>`;
   const exRow = (it) => `<div class="result-item pest-row" data-kind="ex" data-i="${it.i}" data-key="x:pest:${it.i}">
-      <span class="rname">${esc(it.ko)}${it.en ? `<span class="pest-en">${esc(it.en)}</span>` : ''}</span><span class="pest-n">면제</span></div>`;
+      <span class="rname" title="${esc(it.ko)}${it.en ? ' ' + esc(it.en) : ''}">${esc(it.ko)}${it.en ? `<span class="pest-en">${esc(it.en)}</span>` : ''}</span><span class="pest-n">면제</span></div>`;
   const revokedRow = (r) => `<div class="result-item pest-row" data-kind="revoked" data-no="${r.no}" data-key="r:${r.no}">
-      <span class="rname">${esc(r.ko)}<span class="pest-en">${esc(r.en)}</span></span><span class="pest-n">폐지</span></div>`;
+      <span class="rname" title="${esc(r.ko)} ${esc(r.en)}">${esc(r.ko)}<span class="pest-en">${esc(r.en)}</span></span><span class="pest-n">폐지</span></div>`;
 
   // ---- 검색 결과 카드 ---------------------------------------------------------
   function fitResultsHeight() {
@@ -202,9 +202,51 @@
     if (!rows.length) return '';
     rows = rows.slice().sort((a, b) => a[0].localeCompare(b[0], 'ko'));  // 가나다 순(고시 표는 열마다 따로 정렬돼 있어 '차' 같은 항목이 끝에 따로 붙어 있다)
     return `<section class="pest-sec" data-sec="${id}">
-      <h3>${label} <span class="pest-count">${rows.length}</span></h3>
+      <h3>${label}</h3><span class="pest-count">${rows.length}</span>
+      <div class="pest-head" aria-hidden="true"></div>
       <div class="pest-grid">${rows.map(r => cellHtml(r, marks)).join('')}</div></section>`;
   }
+
+  // 농·임산물·축·수산물 버튼 아래 목록 위의 헤더행("식품명 | mg/kg"). 목록은 CSS 칸 나누기(column-width)로 여러 열이 되므로,
+  // 헤더도 같은 열 수·열 너비로 만들어 각 열 맨 위에 하나씩 놓는다(식품이 적어 채워지는 열이 적으면 그 열까지만). 설명창 너비·거르기에 따라 다시 맞춘다.
+  function layoutPestHeads() {
+    detailBox.querySelectorAll('.pest-sec').forEach((sec) => {
+      const grid = sec.querySelector('.pest-grid'), head = sec.querySelector('.pest-head');
+      if (!grid || !head || sec.hidden) return;
+      const W = grid.clientWidth;
+      if (!W) return;
+      const cs = getComputedStyle(grid);
+      const gap = parseFloat(cs.columnGap) || 20;
+      const colw = parseFloat(cs.columnWidth) || 190;
+      const n = Math.max(1, Math.floor((W + gap) / (colw + gap)));  // 열 수(CSS 칸 나누기 규칙)
+      const visible = grid.querySelectorAll('.pest-cell:not([hidden])').length;
+      if (!visible) { head.hidden = true; return; }
+      const filled = Math.ceil(visible / Math.ceil(visible / n));  // 식품이 채워지는 열 수
+      const cw = (W - (n - 1) * gap) / n;
+      head.hidden = false;
+      head.style.width = (filled * cw + (filled - 1) * gap) + 'px';
+      head.style.columnGap = gap + 'px';
+      head.style.gridTemplateColumns = `repeat(${filled}, minmax(0, 1fr))`;
+      if (head.childElementCount !== filled) head.innerHTML = '<span class="pest-hc"><span>식품명</span><span class="pest-hu"><span>mg/kg</span></span></span>'.repeat(filled);
+      // 수치(와 머리글 mg/kg)를 오른쪽으로 가려지지 않는 한계까지 옮긴다: 오른쪽 어긋남(--pvm)을 0 으로 두고, 수치 글자(소수부)·표시 기호(†·T·(E)·(F) …)·머리글 mg/kg 의
+      // 오른쪽 끝이 칸(머리글은 머리글 칸) 안쪽 오른쪽 끝(글자 영역)에서 얼마나 떨어져 있는지 재서, 가장 오른쪽에 오는 글자가 칸 오른쪽 끝에서 2px 떨어지는 곳까지만(칸 사이 줄·옆 칸에 닿지 않게,
+      // 완전히 밀착하지 않게) 그만큼 오른쪽으로 옮긴다. 소수점 자리 맞춤은 그대로이고, 기호가 넘치는 드문 값이 있으면(--pvm 이 양수) 그만큼 왼쪽으로 물린다.
+      sec.style.setProperty('--pvm', '0px');
+      let over = -Infinity;
+      const rg = document.createRange();
+      const rightOf = (el) => { rg.selectNodeContents(el); return rg.getBoundingClientRect().right; };
+      const contentRight = (box) => box.getBoundingClientRect().right - parseFloat(getComputedStyle(box).paddingRight);  // 글자 영역의 오른쪽 끝
+      grid.querySelectorAll('.pest-cell:not([hidden])').forEach((cell) => {
+        const limit = contentRight(cell);
+        cell.querySelectorAll('.pvd .pvt, .pvi .pvt').forEach((p) => { over = Math.max(over, rightOf(p) - limit); });
+        cell.querySelectorAll('.pms').forEach((m) => { over = Math.max(over, m.getBoundingClientRect().right - limit); });
+      });
+      head.querySelectorAll('.pest-hc').forEach((hc) => { over = Math.max(over, rightOf(hc.querySelector('.pest-hu > span')) - contentRight(hc)); });
+      if (!isFinite(over)) over = 0;
+      sec.style.setProperty('--pvm', Math.floor(over * 10) / 10 + 'px');  // 칸 안쪽 여백 2px 는 그대로 비워 둔다: 가장 오른쪽 글자가 칸 오른쪽 끝에서 2px 떨어지게
+    });
+  }
+  if (window.ResizeObserver) new ResizeObserver(layoutPestHeads).observe(detailBox);
 
   async function showPest(id) {
     let d;
@@ -218,6 +260,7 @@
       ${sectionHtml('농·임산물', d.foods, d.marks, 'plant')}${sectionHtml('축·수산물', d.animals, d.marks, 'animal')}
       ${!total && !d.see ? '<div class="empty-msg">식품별 기준이 없습니다.</div>' : ''}${legendHtml(d.marks)}`;
     showDetailHtml(`${esc(d.ko)}<span class="notice-h2-sub">${esc(d.en)}</span>`, body, 'p:' + id);
+    layoutPestHeads();
   }
 
   async function showFood(name) {
@@ -314,6 +357,7 @@
       sec.querySelector('.pest-count').textContent = shown + (q ? ' / ' + sec.querySelectorAll('.pest-cell').length : '');
       sec.hidden = !shown;
     });
+    layoutPestHeads();  // 거르면 열마다 채워지는 식품 수가 달라지므로 헤더행도 다시 맞춘다
     positionDetailResizer();  // 거른 결과에 따라 설명창 높이가 달라지므로 너비 조절선을 다시 맞춘다
   });
 

@@ -191,7 +191,7 @@
   // 동물용의약품([별표 5])
   // =========================================================================================================
   const drugRow = (x) => `<div class="result-item pest-row" data-kind="drug" data-id="${x.id}" data-key="d:${x.id}">
-      <span class="rname">${esc(x.ko)}<span class="pest-en">${esc(x.en)}</span></span>
+      <span class="rname" title="${esc(x.ko)} ${esc(x.en)}">${esc(x.ko)}<span class="pest-en">${esc(x.en)}</span></span>
       <span class="pest-n">${esc(x.cat)}</span></div>`;
   const vfoodRow = (f) => `<div class="result-item pest-row" data-kind="food" data-name="${esc(f.name)}" data-key="f:${esc(f.name)}">
       <span class="rname">${esc(f.name)}</span><span class="pest-n">약품 ${f.n}</span></div>`;
@@ -201,7 +201,7 @@
   const NONE = '검색 결과가 없습니다.';
 
   const exRow = (key, it) => `<div class="result-item pest-row" data-kind="ex" data-gkey="${key}" data-i="${it.i}" data-key="x:${key}:${it.i}">
-      <span class="rname">${esc(it.ko)}${it.en ? `<span class="pest-en">${esc(it.en)}</span>` : ''}</span><span class="pest-n">면제</span></div>`;
+      <span class="rname" title="${esc(it.ko)}${it.en ? ' ' + esc(it.en) : ''}">${esc(it.ko)}${it.en ? `<span class="pest-en">${esc(it.en)}</span>` : ''}</span><span class="pest-n">면제</span></div>`;
   const EX_TITLE = '잔류허용기준 설정이 필요없는 동물용의약품';
 
   const V = makeTab({
@@ -258,16 +258,16 @@
     const parts = PARTS.filter(p => sp.some(s => grid[s][p]));
     let html = '';
     if (sp.length) {
-      html += `<section class="pest-sec"><h3>식육·부산물 <span class="vet-unit">기준 mg/kg</span></h3>
-        <table class="pest-table vet-matrix"><thead><tr><th>동물</th>${parts.map(p => `<th class="num">${p}</th>`).join('')}</tr></thead><tbody>
+      html += `<section class="pest-sec"><h3>식육·부산물</h3><span class="vet-unit">기준 mg/kg</span>
+        <table class="pest-table vet-matrix"><thead><tr><th>동물</th>${parts.map(p => `<th class="num vhd"><span class="vh"><span class="vht">${p}</span></span></th>`).join('')}</tr></thead><tbody>
         ${sp.map(s => `<tr><td>${esc(s)}</td>${parts.map(p => {
           const c = grid[s][p];
           return c ? `<td class="num vet-cell" data-food="${esc(c.name)}" title="${esc(c.name)} — 이 식품의 다른 동물용의약품 보기">${valueHtml(c.val, c.mark, marks)}${c.skin ? '<small class="vet-skin">피부 포함</small>' : ''}</td>` : '<td class="num vet-none">-</td>';
         }).join('')}</tr>`).join('')}</tbody></table></section>`;
     }
     if (other.length) {
-      html += `<section class="pest-sec"><h3>그 밖의 식품 <span class="pest-count">${other.length}</span></h3>
-        <table class="pest-table"><thead><tr><th>식품</th><th class="num">기준(mg/kg)</th></tr></thead><tbody>
+      html += `<section class="pest-sec"><h3>그 밖의 식품</h3><span class="pest-count">${other.length}</span>
+        <table class="pest-table"><thead><tr><th>식품</th><th class="num vhd"><span class="vh"><span class="vht">기준(mg/kg)</span></span></th></tr></thead><tbody>
         ${other.map(r => `<tr><td><a href="#" class="fp-lnk vet-food-link" data-food="${esc(r[0])}">${esc(r[0])}</a></td><td class="num">${valueHtml(r[1], r[2], marks)}</td></tr>`).join('')}</tbody></table></section>`;
     }
     return html;

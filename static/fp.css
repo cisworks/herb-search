@@ -27,6 +27,8 @@
 }
 /* '식품중 농약잔류' 탭(app.css 의 .pest-* 와 pest.js): kp.css 의 줄 배치 대신 이름 왼쪽·개수 오른쪽 */
 .fp-site .result-item.pest-row { flex-wrap: nowrap; align-items: center; justify-content: space-between; }
+/* 농약·동물용의약품 목록: 이름이 길어도 줄을 바꾸지 않고 한 줄로 두어(넘치는 끝은 …) 모든 줄의 세로폭이 같다. 전체 이름은 마우스를 올리면 풍선(title)으로 보인다 */
+.fp-site .result-item.pest-row .rname { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
 .fp-site .pest-see { background: var(--fp-tint); }
 
 /* 검색 범위·거르기 줄 */
@@ -39,10 +41,12 @@
 /* 목록/결과 줄: 이름(+기타명칭) 한 줄, 학명은 아래 줄 */
 .fp-site .result-item.fp-row { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; row-gap: 0; padding-top: 6px; padding-bottom: 6px; }
 .fp-site .fp-main { flex: 1 1 0; min-width: 0; }
-.fp-site .fp-main .rname { overflow-wrap: anywhere; }
-.fp-site .fp-main .ren { display: block; margin-left: 0; font-style: normal; overflow-wrap: anywhere; }
+/* 검색 결과 줄은 2줄: 윗줄 = 한글 명칭(+ 작은 기타명칭), 아랫줄 = 학명(작게). 길면 줄바꿈하지 않고 … 으로 줄이며, 전체는 마우스를 올리면 풍선(title)으로 보인다 */
+.fp-site .fp-main { display: flex; align-items: baseline; column-gap: 8px; }
+.fp-site .fp-main .rname { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fp-site .fp-main .ren { flex: 1 1 0; min-width: 0; margin-left: 0; font-size: 0.78rem; font-style: normal; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fp-site .fp-n { flex: none; min-width: 6.3em; font-size: 0.74rem; color: var(--sub); white-space: nowrap; text-align: left; }  /* 전체 목록(▾)의 오른쪽 "별표 1 식물성"·"별표 3" 표시: 가장 긴 것("별표 1 식물성")의 폭으로 칸을 맞추고 왼쪽부터 써서, 별표 3·기타도 별표 1·2 와 같은 자리에서 시작한다 */
-.fp-site .fp-sci { flex: 0 0 100%; font-size: 0.8rem; color: var(--sub); overflow-wrap: anywhere; }  /* 학명은 속명·종소명만 <i> 로 이탤릭체(fp.js sciHtml), 나머지는 보통 글씨 */
+.fp-site .fp-sci { flex: 0 0 100%; min-width: 0; font-size: 0.74rem; color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }  /* 학명은 속명·종소명만 <i> 로 이탤릭체(fp.js sciHtml), 나머지는 보통 글씨 */
 .fp-site .fp-more { padding: 8px 4px; font-size: 0.8rem; color: var(--sub); }
 .fp-site .result-item .pm, .fp-doc .pm { margin-left: 1px; font-size: 0.7em; font-weight: 600; color: #a05a00; vertical-align: super; line-height: 0; }
 
@@ -72,6 +76,28 @@
 .pest-table .fp-lnk, .pest-cell .fp-lnk { font-weight: 400; }
 .fp-lnk:hover { text-decoration: underline; text-decoration-style: dotted; }
 .fp-doc .pest-link { color: var(--main-dark); }
+/* 동물용의약품 설명창의 표 머리글행: 농약 설명창의 머리행(식품명 | mg/kg)과 같은 옅은 테마색 배경·글자색·아래 줄(정렬 화살표도 같은 글자색) */
+.fp-site .vet-doc .pest-table th { font-weight: 600; color: var(--main-dark); background: var(--fp-tint); border-bottom: 2px solid var(--main); }
+.fp-site .vet-doc .pest-sortbtn { color: var(--main-dark); }
+/* 농약 설명창: 농·임산물·축·수산물 버튼의 개수는 버튼 안이 아니라 버튼 오른쪽에 따로 보인다 */
+.fp-site .pest-sec > .pest-count, .fp-site .pest-sec > .vet-unit { margin-left: 8px; font-size: 0.9em; font-weight: 700; color: var(--main); opacity: 1; }  /* 동물용의약품 설명창의 "기준 mg/kg"·개수도 같은 모양 */
+/* 동물용의약품 설명창 표(식육·부산물 표의 근육·지방·간·신장, 그 밖의 식품 표의 기준(mg/kg)): 머리글을 수치의 가운데에 맞춘다.
+   수치 칸(.pvw)은 정수 2ch + 소수 4ch 에 오른쪽 기호 자리 16px 이고 읽히는 수치는 정수·소수 경계 근처(오른쪽 끝에서 16px + 약 3.75ch)에 모이므로,
+   머리글 글자를 그 자리가 가운데가 되는 폭(7.5ch, 수치와 같은 글자 크기 기준)의 칸 안에 가운데 정렬해 넣는다 */
+.fp-site .vet-doc .pest-table th.vhd { text-align: right; padding-right: 8px; }
+.fp-site .vet-doc .vh { display: inline-block; width: 7.5ch; margin-right: 16px; text-align: center; font-size: calc(1em / 0.85); }
+.fp-site .vet-doc .vht { font-size: 0.85em; white-space: nowrap; }
+/* 농약 설명창: 농·임산물·축·수산물 버튼 아래, 목록 위의 헤더행(식품명 | mg/kg). 열마다 하나씩이고 이름은 왼쪽, 단위는 오른쪽(수치 자리) */
+.fp-site .pest-head { display: grid; margin: 0 0 2px; }
+.fp-site .pest-head[hidden] { display: none; }
+.fp-site .pest-hc { display: flex; justify-content: space-between; align-items: baseline; padding: 4px 2px; font-size: 0.85em; font-weight: 600; color: var(--main-dark); background: var(--fp-tint); border-bottom: 2px solid var(--main); }
+/* 농약 설명창 목록의 "mg/kg" 머리글을 그 아래 수치의 가운데에 맞춘다: 수치는 오른쪽 기호 자리를 16px 에서 8px 로 줄여 오른쪽으로 8px 옮기고(기호 †는 8px 안에 들어간다),
+   머리글은 그 수치 자리(정수 2ch + 소수 4ch 의 읽히는 가운데)가 가운데가 되는 폭(7.5ch, 수치와 같은 글자 크기 기준)의 칸 안에 가운데 정렬해 두어 왼쪽으로 옮긴다 */
+.fp-site .pest-cell .pvw { padding-right: 0; margin-right: var(--pvm, 0px); }  /* --pvm: 수치를 오른쪽으로 옮기는 양(음수 = 오른쪽으로). pest.js layoutPestHeads 가 구역마다 수치·기호가 가려지지 않는 한계로 정한다 */
+.fp-site .pest-hu { display: inline-block; width: 7.5ch; margin-right: var(--pvm, 0px); text-align: center; font-size: calc(1em / 0.85); }
+.fp-site .pest-hu > span { font-size: 0.85em; white-space: nowrap; }
+/* 농약·동물용의약품 설명창 목록(표 .pest-table, 이름 목록 .pest-cell)에서 링크가 아닌 수치(잔류허용기준)는 영문명(.en)과 같은 글자색 */
+.fp-site .pest-cell .pv, .fp-site .pest-table .pv { color: var(--sub); }
 /* 동물용의약품·설정불필요 물질 탭(vet.js) */
 .vet-matrix td.num { white-space: nowrap; }
 .vet-matrix td:first-child { white-space: nowrap; }

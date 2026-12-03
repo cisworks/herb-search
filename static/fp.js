@@ -526,8 +526,8 @@ function sciLineHtml(it, q) {
 }
 function rowHtml(it, q, withTag) {
   // 전체 목록(▾, withTag)은 5천여 줄이라 이름과 분류만 한 줄로 보인다. 기타명칭·학명은 검색 결과 줄에서 보인다
-  const alt = !withTag && it.alt.length ? `<span class="ren fp-alt">${hl(it.alt.join(', '), q)}</span>` : '';
-  const sci = !withTag && it.sci.length ? `<span class="fp-sci">${sciLineHtml(it, q)}</span>` : '';
+  const alt = !withTag && it.alt.length ? `<span class="ren fp-alt" title="${esc(it.alt.join(', '))}">${hl(it.alt.join(', '), q)}</span>` : '';
+  const sci = !withTag && it.sci.length ? `<span class="fp-sci" title="${esc(it.sci.join(' / '))}">${sciLineHtml(it, q)}</span>` : '';
   const tag = withTag ? `<span class="fp-n">${esc(tagText(it))}</span>` : '';
   return `<div class="result-item fp-row" data-i="${it.i}" data-key="${it.i}">
       <span class="fp-main"><span class="rname">${hl(it.name, q)}${it.mk ? '<sup class="pm">※</sup>' : ''}</span>${alt}</span>${tag}${sci}</div>`;
@@ -881,3 +881,31 @@ window.addEventListener('load', () => { fitAll(); input.focus({ preventScroll: t
 // 처음 크기(왼쪽 칸 너비, 배경 그림 칸 높이)가 모두 정해졌으니 숨겨 둔 본문을 보인다(templates 의 head 스크립트 참조)
 fitAll();
 document.documentElement.classList.remove('ui-pending');
+
+// ---- 카드·목록 제목이 길어도 다 보이게 ---------------------------------------------------------------------------
+// 카드·목록 맨 위 제목(.group-label, 예: "잔류허용기준 설정이 필요없는 동물용의약품 전체 목록 (14)")은 한 줄로 두는데, 왼쪽 칸보다 길면 잘려 보인다.
+// 그런 제목만 글자 크기를 칸에 맞게 줄인다(칸 너비를 바꾸거나 내용이 바뀔 때마다 다시 맞춘다). 칸에 들어가는 제목은 원래 크기 그대로다.
+(function fitGroupLabels() {
+  if (!leftPanelEl) return;
+  let raf = 0;
+  const fit = () => {
+    raf = 0;
+    leftPanelEl.querySelectorAll('.group-label').forEach((el) => {
+      el.style.fontSize = '';
+      const cs = getComputedStyle(el);
+      const avail = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+      if (avail <= 0) return;  // 숨겨진 목록
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const need = range.getBoundingClientRect().width;
+      if (need > avail) el.style.fontSize = Math.max(9, Math.floor(parseFloat(cs.fontSize) * avail / need * 10) / 10) + 'px';
+    });
+    mo.takeRecords();  // 방금 바꾼 글자 크기는 다시 맞출 일이 아니다
+  };
+  const schedule = () => { if (!raf) raf = requestAnimationFrame(fit); };
+  const mo = new MutationObserver(schedule);
+  mo.observe(leftPanelEl, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class', 'hidden'] });
+  if (window.ResizeObserver) new ResizeObserver(schedule).observe(leftPanelEl);
+  window.addEventListener('resize', schedule);
+  schedule();
+})();
