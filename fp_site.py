@@ -53,7 +53,7 @@ def _load():
 def _brief(r):
     """목록·검색 결과 한 줄에 필요한 것만"""
     return {"i": r["i"], "name": r["name"], "mk": r["mk"], "bp": r["bp"], "grp": r["grp"],
-            "alt": r["alt"], "sci": r["sci"][:2]}
+            "alt": r["alt"], "sci": r["sci"][:2], "sci_i": r.get("sci_i", [])[:2]}
 
 
 def _filter_args():
@@ -156,7 +156,7 @@ def api_detail():
         abort(404)
     same = [_brief(o) for j in d["by_name"].get(r["_n"], []) if j != i for o in [d["recs"][j]]]
     notes = d["notes"].get(f'{r["bp"]}:{r["grp"]}', [])
-    keep = ("i", "no", "bp", "grp", "name", "mk", "alt", "sci", "parts", "rem", "cond", "ref6", "note3")
+    keep = ("i", "no", "bp", "grp", "name", "mk", "alt", "sci", "sci_i", "parts", "rem", "cond", "ref6", "note3")
     rec = {k: r[k] for k in keep if k in r}
     rec["bp_title"] = d["bp"].get(str(r["bp"]), "")
     return jsonify({"rec": rec, "same": same, "notes": notes})

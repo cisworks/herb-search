@@ -24,41 +24,57 @@ ANIMAL_RE = re.compile(r"^(?:(?:가금류|포유류|소|돼지|양|염소|말|�
 VAL_RE = re.compile(r"^(.*?)\s*(\d+(?:\.\d+)?)\s*(.*)$")
 
 
-def ptext(p):
-    """문단 하나의 글자. 글자 사이의 탭(hp:tab)은 \\t 로 바꾼다(탭 뒤의 값은 hp:tab 의 tail 에 들어 있다)."""
+IT_ON, IT_OFF = "", ""  # 이탤릭체 글자 앞뒤에 넣는 표시 글자(read_items(italic=True))
+
+
+def italic_char_ids(z):
+    """header.xml 에서 이탤릭체인 글자 모양(hh:charPr)의 번호 집합"""
+    h = z.read("Contents/header.xml").decode("utf-8")
+    return {m.group(1) for m in re.finditer(r'<hh:charPr [^>]*?\bid="(\d+)"[^>]*>(.*?)</hh:charPr>', h, re.S) if "<hh:italic" in m.group(2)}
+
+
+def ptext(p, ital=None):
+    """문단 하나의 글자. 글자 사이의 탭(hp:tab)은 \\t 로 바꾼다(탭 뒤의 값은 hp:tab 의 tail 에 들어 있다).
+    ital(이탤릭체 글자 모양 번호 집합)을 주면 이탤릭체인 글자 덩어리를 IT_ON … IT_OFF 로 감싼다."""
     out = []
     for run in p.findall(HP + "run"):
+        seg = []
         for ch in run:
             if ch.tag == HP + "t":
-                out.append(ch.text or "")
+                seg.append(ch.text or "")
                 for sub in ch:
                     if sub.tag == HP + "tab":
-                        out.append("\t")
-                    out.append(sub.tail or "")
+                        seg.append("\t")
+                    seg.append(sub.tail or "")
+        s = "".join(seg)
+        if ital is not None and s and run.get("charPrIDRef") in ital:
+            s = IT_ON + s + IT_OFF
+        out.append(s)
     return "".join(out)
 
 
-def cell_lines(tc):
+def cell_lines(tc, ital=None):
     res = []
     for p in tc.iter(HP + "p"):
-        s = ptext(p)
-        if s.strip():
+        s = ptext(p, ital)
+        if s.replace(IT_ON, "").replace(IT_OFF, "").strip():
             res.append(s)
     return res
 
 
-def read_items(path):
+def read_items(path, italic=False):
     z = zipfile.ZipFile(path)
     root = ET.fromstring(z.read("Contents/section0.xml"))
+    ital = italic_char_ids(z) if italic else None
     items = []
     for p in root.findall(HP + "p"):
         tbls = list(p.iter(HP + "tbl"))
         if tbls:
             for t in tbls:
-                items.append(("tbl", [[cell_lines(c) for c in r.findall(HP + "tc")] for r in t.findall(HP + "tr")]))
+                items.append(("tbl", [[cell_lines(c, ital) for c in r.findall(HP + "tc")] for r in t.findall(HP + "tr")]))
         else:
-            s = ptext(p)
-            if s.strip():
+            s = ptext(p, ital)
+            if s.replace(IT_ON, "").replace(IT_OFF, "").strip():
                 items.append(("p", s))
     return items
 

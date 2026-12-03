@@ -23,7 +23,7 @@ import re
 import sys
 from pathlib import Path
 
-from build_pesticide import read_items
+from build_pesticide import IT_OFF, IT_ON, read_items
 
 HERE = Path(__file__).resolve().parent
 GRP = {"가": "식물성", "나": "동물성", "다": "미생물", "라": "기타"}
@@ -64,6 +64,88 @@ def split_top(s, seps=","):
             cur += ch
     parts.append(cur)
     return [p.strip() for p in parts if p.strip()]
+
+
+def split_sci(marked):
+    """학명 칸 글자(이탤릭체 글자는 IT_ON … IT_OFF 로 감싸져 있다)를 원문 표기 그대로 '/' 로 나누어 (학명, 이탤릭체 구간) 목록으로 만든다.
+    학명은 괄호 밖의 '/' 로 나누고, 앞뒤 공백을 없애고, 연속 공백은 하나로 줄인다(예전 sci 와 같은 결과).
+    이탤릭체 구간은 학명 글자 위치 [시작, 끝) 쌍을 이어 붙인 목록 [a0, b0, a1, b1, …] 이다(공백만 있는 앞뒤는 뺀다)."""
+    chars, flags, on = [], [], False
+    for ch in marked:
+        if ch == IT_ON:
+            on = True
+        elif ch == IT_OFF:
+            on = False
+        else:
+            chars.append(ch)
+            flags.append(on)
+    parts, cur, depth = [], ([], []), 0
+    for ch, fl in zip(chars, flags):
+        if ch in "([（［":
+            depth += 1
+        elif ch in ")]）］":
+            depth = max(0, depth - 1)
+        if ch == "/" and depth == 0:
+            parts.append(cur)
+            cur = ([], [])
+        else:
+            cur[0].append(ch)
+            cur[1].append(fl)
+    parts.append(cur)
+    out = []
+    for pc, pf in parts:
+        # 앞뒤 공백 제거 + 연속 공백 하나로
+        s, f = [], []
+        for ch, fl in zip(pc, pf):
+            if ch.isspace():
+                if not s or s[-1] == " ":
+                    continue
+                s.append(" ")
+                f.append(fl)
+            else:
+                s.append(ch)
+                f.append(fl)
+        while s and s[-1] == " ":
+            s.pop()
+            f.pop()
+        text = "".join(s)
+        if not text or text in ("-", "－"):
+            continue
+        rng, start = [], None
+        for k, (ch, fl) in enumerate(zip(s, f)):
+            if fl and ch != " " and start is None:
+                start = k
+            if start is not None and (not fl or k == len(s) - 1):
+                end = k + 1 if fl else k
+                # 끝의 공백은 뺀다
+                while end > start and s[end - 1] == " ":
+                    end -= 1
+                if end > start:
+                    rng.append([start, end])
+                start = None
+        # 공백만으로 떨어진 이웃 구간은 이어 붙인다(원문에서 속명과 종소명 사이 공백만 이탤릭체가 아닌 경우도 기울임이 끊기지 않게)
+        merged = []
+        for a, b in rng:
+            if merged and text[merged[-1][1]:a].strip() == "":
+                merged[-1][1] = b
+            else:
+                merged.append([a, b])
+        out.append((text, [v for ab in merged for v in ab]))
+    return out
+
+
+SCI_NAME_RE = re.compile(r"^([A-Z][a-z]+)(?: ([x×]))? ([a-z][a-z-]+)")
+
+
+def default_sci_italic(text):
+    """원문에 이탤릭체 표시가 전혀 없는 학명(자몽 'Citrus paradisi Macf.' 등)은 학명 관례대로 앞의 두 낱말(속명·종소명)을 이탤릭체로 한다.
+    교잡종 표시 x 는 이탤릭체가 아니다. 이 모양이 아니면 이탤릭체 없음."""
+    m = SCI_NAME_RE.match(text)
+    if not m:
+        return []
+    if m.group(2):
+        return [0, m.end(1), m.start(3), m.end(3)]
+    return [0, m.end(3)]
 
 
 def parse_parts(text):
@@ -123,10 +205,11 @@ def ref6_names(path):
 
 def build(path5, path6=None):
     items = read_items(path5)
+    items_it = read_items(path5, italic=True)  # 같은 내용에 이탤릭체 표시 글자가 들어간 것(학명 칸의 이탤릭체 구간을 원문 그대로 얻는 데만 쓴다)
     ref6 = ref6_names(path6)
     records, notes = [], {}
     last_key = None
-    for kind, val in items:
+    for k_item, (kind, val) in enumerate(items):
         if kind == "p":
             m = re.match(r"^\s*\*주\d+\.\s*(.*)", val.strip())
             if m and last_key is not None:
@@ -135,7 +218,7 @@ def build(path5, path6=None):
         header = val[0]
         idx = col_index(header)
         prev = None
-        for row in val[1:]:
+        for r_idx, row in enumerate(val[1:], start=1):
             first = join_lines(row[0]) if row and row[0] else ""
             if len(row) >= 4 and ID_RE.match(first):
                 bp = {"A": 1, "B": 2, "C": 3}[first[0]]
@@ -154,6 +237,13 @@ def build(path5, path6=None):
                     "rem": cell("rem"), "cond": cell("cond"),
                 }
                 rec["sci"] = [re.sub(r"\s+", " ", s) for s in rec["sci"]]
+                # 학명의 이탤릭체 구간(sci 와 같은 순서, 학명마다 [시작, 끝, 시작, 끝, …]): 원문(hwpx)에 이탤릭체로 쓴 글자 그대로
+                if "sci" in idx:
+                    sp = split_sci(" ".join(items_it[k_item][1][r_idx][idx["sci"]]))
+                    if [t for t, _ in sp] == rec["sci"]:
+                        rec["sci_i"] = [r if r else default_sci_italic(t) for t, r in sp]
+                    else:
+                        print("학명 이탤릭체 구간이 학명 글자와 맞지 않아 건너뜀:", rec["no"], rec["sci"], [t for t, _ in sp])
                 if "*주" in name:
                     rec["note3"] = True
                 a = re.sub(r"[\s※]", "", nm)

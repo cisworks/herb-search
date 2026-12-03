@@ -31,17 +31,18 @@
 
 /* 검색 범위·거르기 줄 */
 .fp-site .search-scope { gap: 4px 12px; }
-.fp-site .search-scope.fp-filter { justify-content: flex-start; margin-top: 6px; padding-left: 2px; }
-.fp-site .search-scope.fp-filter .fp-fl { flex: none; width: 2.4em; font-weight: 600; color: var(--sub); }
-.fp-site #fpTab .search-scope:not(.fp-filter) { margin-top: 10px; }
+.fp-site #fpTab .search-scope { margin-top: 10px; }
+/* 원료 구분 줄("사용가능 원료·제한적 사용가능 원료·한시적 전환 원료")이 생약 검색과 같은 폭(369px)의 패널에 한 줄로 들어가게 글자와 칸 간격을 조금 줄인다 */
+.fp-site #fpBp { gap: 4px 6px; font-size: 0.78rem; }
+.fp-site #fpBp label { gap: 4px; }
 
 /* 목록/결과 줄: 이름(+기타명칭) 한 줄, 학명은 아래 줄 */
 .fp-site .result-item.fp-row { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; row-gap: 0; padding-top: 6px; padding-bottom: 6px; }
 .fp-site .fp-main { flex: 1 1 0; min-width: 0; }
 .fp-site .fp-main .rname { overflow-wrap: anywhere; }
 .fp-site .fp-main .ren { display: block; margin-left: 0; font-style: normal; overflow-wrap: anywhere; }
-.fp-site .fp-n { flex: none; font-size: 0.74rem; color: var(--sub); white-space: nowrap; }
-.fp-site .fp-sci { flex: 0 0 100%; font-size: 0.8rem; font-style: italic; color: var(--sub); overflow-wrap: anywhere; }
+.fp-site .fp-n { flex: none; min-width: 6.3em; font-size: 0.74rem; color: var(--sub); white-space: nowrap; text-align: left; }  /* 전체 목록(▾)의 오른쪽 "별표 1 식물성"·"별표 3" 표시: 가장 긴 것("별표 1 식물성")의 폭으로 칸을 맞추고 왼쪽부터 써서, 별표 3·기타도 별표 1·2 와 같은 자리에서 시작한다 */
+.fp-site .fp-sci { flex: 0 0 100%; font-size: 0.8rem; color: var(--sub); overflow-wrap: anywhere; }  /* 학명은 속명·종소명만 <i> 로 이탤릭체(fp.js sciHtml), 나머지는 보통 글씨 */
 .fp-site .fp-more { padding: 8px 4px; font-size: 0.8rem; color: var(--sub); }
 .fp-site .result-item .pm, .fp-doc .pm { margin-left: 1px; font-size: 0.7em; font-weight: 600; color: #a05a00; vertical-align: super; line-height: 0; }
 
@@ -55,7 +56,7 @@
 .fp-info th { width: 6.5em; font-weight: 600; color: var(--main-dark); background: var(--fp-tint); }
 .fp-tok { display: inline-block; margin: 0 8px 2px 0; }
 .fp-tok:not(:last-child)::after { content: ","; margin-left: -1px; color: var(--sub); }
-.fp-latin { font-style: italic; }
+.fp-latin i, .fp-sci i { font-style: italic; }
 .fp-part { display: inline-block; margin: 0 6px 4px 0; padding: 1px 10px; background: #f3f7ec; border: 1px solid #cfe0b8; border-radius: 12px; }
 .fp-herb { margin-left: 4px; font-size: 0.85em; color: var(--sub); }
 .fp-herb::before { content: "("; }
@@ -71,7 +72,6 @@
 .pest-table .fp-lnk, .pest-cell .fp-lnk { font-weight: 400; }
 .fp-lnk:hover { text-decoration: underline; text-decoration-style: dotted; }
 .fp-doc .pest-link { color: var(--main-dark); }
-
 /* 동물용의약품·설정불필요 물질 탭(vet.js) */
 .vet-matrix td.num { white-space: nowrap; }
 .vet-matrix td:first-child { white-space: nowrap; }

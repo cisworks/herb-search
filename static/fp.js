@@ -7,9 +7,7 @@ const input = document.getElementById('fpInput');
 const toggle = document.getElementById('fpToggle');
 const dropdown = document.getElementById('fpDropdown');
 const resultsBox = document.getElementById('fpResults');
-const scopeEl = document.getElementById('fpScope');
 const bpEl = document.getElementById('fpBp');
-const grpEl = document.getElementById('fpGrp');
 const detailBox = document.getElementById('detail');
 const detailPlaceholder = document.getElementById('detailPlaceholder');
 const leftPanelEl = document.querySelector('.left-panel');
@@ -34,17 +32,7 @@ function computeInitialLeftWidth(leftPanel) {
   const font = `${st.fontWeight} ${st.fontSize} ${st.fontFamily}`;
   const w = measureTextWidth(input.placeholder, font) * (parseFloat(st.fontSize) - 1.33) / parseFloat(st.fontSize);  // 안내 문구는 1pt 작게
   const inputNeeded = Math.ceil(w + parseFloat(st.paddingLeft) + parseFloat(st.paddingRight) + parseFloat(st.borderLeftWidth) + parseFloat(st.borderRightWidth) + 4);
-  let rowNeeded = 0;
-  leftPanel.querySelectorAll('.search-scope').forEach(row => {
-    const rs = getComputedStyle(row);
-    let sum = 0, n = 0;
-    [...row.children].forEach(ch => {
-      const cs = getComputedStyle(ch);
-      sum += measureTextWidth(ch.textContent.trim(), `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`) + (ch.tagName === 'LABEL' ? 13 + 5 : 0);
-      n += 1;
-    });
-    rowNeeded = Math.max(rowNeeded, Math.ceil(sum + (n - 1) * 14 + 24 + parseFloat(rs.paddingLeft || 0) + parseFloat(rs.paddingRight || 0)));
-  });
+  // (거르기 줄의 폭은 패널 폭에 맞춰 줄이므로 여기서 따지지 않는다: 그 줄 때문에 생약 검색 화면보다 패널이 넓어지지 않게)
   // 탭 이름(두 줄 중 긴 줄)이 잘리지 않을 폭
   let tabsNeeded = 0;
   const tabBar = leftPanel.querySelector('.tab-bar');
@@ -59,8 +47,8 @@ function computeInitialLeftWidth(leftPanel) {
     const cb = tabBar.querySelector('.collapse-btn');
     tabsNeeded += 6 * btns.length + (cb ? cb.offsetWidth || 28 : 0) + 8;
   }
-  // 생약 검색 화면의 왼쪽 패널 너비(369px)와 같게 맞춘다(검색칸·거르기 줄·탭 이름이 이 너비 안에 들어간다. 더 넓어야 하면 그만큼)
-  return Math.ceil(Math.max(inputNeeded, rowNeeded, tabsNeeded, 369));
+  // 생약 검색 화면의 왼쪽 패널 너비(369px)와 같게 맞춘다(검색칸·탭 이름이 이 너비 안에 들어간다. 더 넓어야 하면 그만큼)
+  return Math.ceil(Math.max(inputNeeded, tabsNeeded, 369));
 }
 
 (function initPanelResizer() {
@@ -473,8 +461,8 @@ function navSet(patch, mode = 'push') {
 
 // ---- 조건(범위·별표·분류) -----------------------------------------------------------------------------------------
 const checked = (el) => [...el.querySelectorAll('input:checked')].map(i => i.value);
-const scopes = () => checked(scopeEl);
-const filterQS = () => `bp=${checked(bpEl).join(',') || '0'}&grp=${checked(grpEl).join(',') || '-'}`;
+const scopes = () => ['name', 'sci'];  // 검색 범위: 명칭(기타·시장명칭 포함)과 학명(범위 선택 줄은 없앴다)
+const filterQS = () => `bp=${checked(bpEl).join(',') || '0'}`;  // 분류(grp)는 보내지 않으면 서버가 모두로 본다
 const JAMO_ONLY = /^[ㄱ-ㆎ\s]+$/;  // 'ㄱ'·'ㅏ' 처럼 글자가 되다 만 자음·모음만 있으면(한글을 치는 도중) 찾지 않는다
 const GRP_ORDER = ['식물성', '동물성', '미생물', '기타', ''];
 const BP_SHORT = { 1: '별표 1', 2: '별표 2', 3: '별표 3' };
@@ -502,10 +490,44 @@ function hl(text, q) {
   if (at < 0) return esc(t);
   return esc(t.slice(0, at)) + '<mark>' + esc(t.slice(at, at + k.length)) + '</mark>' + esc(t.slice(at + k.length));
 }
+// 학명의 이탤릭체 표시: 원문(식품원료 목록 hwpx)에 이탤릭체로 쓴 글자 그대로 보인다. 어느 글자가 이탤릭체인지는 서버가 학명마다
+// ranges(= [시작, 끝, 시작, 끝, …] 글자 위치)로 보내 준다(build_foodmat.py 가 hwpx 에서 읽어 foodmat.json 의 sci_i 에 넣는다).
+// 학명 글자를 이탤릭체(<i>)와 검색어 노란 표시(<mark>)를 함께 넣어 HTML 로 만든다(q 가 없으면 이탤릭체만, ranges 가 없으면 보통 글씨)
+function sciHtml(text, q, ranges) {
+  const t = String(text == null ? '' : text);
+  const k = (q || '').trim().toLowerCase();
+  const at = k ? t.toLowerCase().indexOf(k) : -1;
+  const ital = [];
+  for (let n = 0; ranges && n + 1 < ranges.length; n += 2) ital.push([ranges[n], ranges[n + 1]]);
+  const cuts = new Set([0, t.length]);
+  ital.forEach(([a, b]) => { cuts.add(a); cuts.add(b); });
+  if (at >= 0) { cuts.add(at); cuts.add(at + k.length); }
+  const pts = [...cuts].filter(p => p >= 0 && p <= t.length).sort((a, b) => a - b);
+  let out = '';
+  for (let n = 0; n < pts.length - 1; n++) {
+    const a = pts[n], b = pts[n + 1];
+    if (a === b) continue;
+    let s = esc(t.slice(a, b));
+    if (ital.some(([x, y]) => a >= x && b <= y)) s = `<i>${s}</i>`;
+    if (at >= 0 && a >= at && b <= at + k.length) s = `<mark>${s}</mark>`;
+    out += s;
+  }
+  return out;
+}
+// 검색 결과 줄의 학명(여럿이면 " / "로 이은 한 줄): 학명마다 받은 이탤릭체 구간을 이은 글자 안의 위치로 옮긴다
+function sciLineHtml(it, q) {
+  const ranges = [];
+  let off = 0;
+  it.sci.forEach((s, n) => {
+    ((it.sci_i && it.sci_i[n]) || []).forEach(v => ranges.push(v + off));
+    off += s.length + 3;  // " / " 의 길이
+  });
+  return sciHtml(it.sci.join(' / '), q, ranges);
+}
 function rowHtml(it, q, withTag) {
   // 전체 목록(▾, withTag)은 5천여 줄이라 이름과 분류만 한 줄로 보인다. 기타명칭·학명은 검색 결과 줄에서 보인다
   const alt = !withTag && it.alt.length ? `<span class="ren fp-alt">${hl(it.alt.join(', '), q)}</span>` : '';
-  const sci = !withTag && it.sci.length ? `<span class="fp-sci">${hl(it.sci.join(' / '), q)}</span>` : '';
+  const sci = !withTag && it.sci.length ? `<span class="fp-sci">${sciLineHtml(it, q)}</span>` : '';
   const tag = withTag ? `<span class="fp-n">${esc(tagText(it))}</span>` : '';
   return `<div class="result-item fp-row" data-i="${it.i}" data-key="${it.i}">
       <span class="fp-main"><span class="rname">${hl(it.name, q)}${it.mk ? '<sup class="pm">※</sup>' : ''}</span>${alt}</span>${tag}${sci}</div>`;
@@ -694,7 +716,7 @@ async function showItem(i, opts = {}) {
     <table class="fp-info"><tbody>
       ${infoRow('명칭', `<b>${esc(r.name)}</b>${r.mk ? '<sup class="pm">※</sup>' : ''}`)}
       ${infoRow(altLabel, r.alt.map(a => `<span class="fp-tok">${esc(a)}</span>`).join(''))}
-      ${infoRow(r.grp === '미생물' || !r.sci.some(s => /[A-Za-z]/.test(s)) ? '학명·특성' : '학명', r.sci.map(s => `<span class="fp-tok fp-latin">${esc(s)}</span>`).join(''))}
+      ${infoRow(r.grp === '미생물' || !r.sci.some(s => /[A-Za-z]/.test(s)) ? '학명·특성' : '학명', r.sci.map((s, n) => `<span class="fp-tok fp-latin">${sciHtml(s, '', r.sci_i && r.sci_i[n])}</span>`).join(''))}
       ${infoRow(partMk ? '사용부위(생약명)' : '사용부위', partsHtml(r.parts))}
       ${infoRow(r.bp === 3 ? '제조·사용 조건' : '사용조건', condHtml(r.cond))}
       ${infoRow('비고', r.rem ? `<p class="fp-cond">${esc(r.rem)}</p>` : '')}
@@ -754,8 +776,8 @@ dropdown.addEventListener('click', (ev) => {
 });
 
 // ---- 검색칸·범위·거르기 -------------------------------------------------------------------------------------------
-// 각 묶음에서 마지막 하나는 해제되지 않는다(아무것도 안 고른 상태를 막는다)
-[scopeEl, bpEl, grpEl].forEach(group => group.addEventListener('change', (ev) => {
+// 마지막 하나는 해제되지 않는다(아무것도 안 고른 상태를 막는다)
+[bpEl].forEach(group => group.addEventListener('change', (ev) => {
   if (!group.querySelector('input:checked')) ev.target.checked = true;
   clearTimeout(timer);
   closeDropdown();
