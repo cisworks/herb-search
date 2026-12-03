@@ -68,7 +68,7 @@
 .fp-same > b { font-weight: 600; color: var(--sub); }
 .fp-doc .pest-see { background: var(--fp-tint); }
 .fp-lnk { color: var(--main-dark); font-weight: 600; text-decoration: none; }
-.pest-table .fp-lnk { font-weight: 400; }
+.pest-table .fp-lnk, .pest-cell .fp-lnk { font-weight: 400; }
 .fp-lnk:hover { text-decoration: underline; text-decoration-style: dotted; }
 .fp-doc .pest-link { color: var(--main-dark); }
 

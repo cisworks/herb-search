@@ -197,7 +197,7 @@
     navSet({ pv: key, pq: input.value.trim(), i: null, view: null });  // 브라우저 뒤로/앞으로(Alt+←/→)로 돌아올 수 있게 기록한다(링크·카드·목록으로 화면이 바뀔 때마다)
   }
 
-  const cellHtml = (r, marks) => `<div class="pest-cell" data-n="${esc(r[0])}"><span class="pn">${esc(r[0])}</span>${valueHtml(r[1], r[2], marks)}</div>`;
+  const cellHtml = (r, marks) => `<div class="pest-cell" data-n="${esc(r[0])}"><a href="#" class="pn fp-lnk pest-foodlink" data-name="${esc(r[0])}" title="이 식품으로 검색">${esc(r[0])}</a>${valueHtml(r[1], r[2], marks)}</div>`;
   function sectionHtml(label, rows, marks, id) {
     if (!rows.length) return '';
     rows = rows.slice().sort((a, b) => a[0].localeCompare(b[0], 'ko'));  // 가나다 순(고시 표는 열마다 따로 정렬돼 있어 '차' 같은 항목이 끝에 따로 붙어 있다)
@@ -282,6 +282,22 @@
 
   // 설명창 안의 동작: 농약명 링크, 식품명 거르기
   detailBox.addEventListener('click', (ev) => {
+    const fl = ev.target.closest('.pest-foodlink');  // 농·임산물/축·수산물 이름: 검색칸에 넣어 검색하고 첫 결과(그 식품)의 설명창을 연다
+    if (fl) {
+      ev.preventDefault();
+      const name = fl.dataset.name;
+      closeDropdown();
+      setMode('allow');
+      input.value = name;
+      done = true;
+      doSearch(name).then((data) => {
+        if (!data) return;
+        const f = data.food.find(x => x.name === name) || data.food[0];
+        if (f) showFood(f.name);
+        else if (data.pest[0]) showPest(data.pest[0].id);
+      });
+      return;
+    }
     const a = ev.target.closest('.pest-link');
     if (!a) return;
     ev.preventDefault();
