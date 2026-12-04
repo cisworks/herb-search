@@ -362,27 +362,122 @@
   const GROUP_LABEL = { pest: '농약(유효성분)', vet: '동물용의약품', herb: '생약재' };
   const bpName = (bp, grp) => (bp === 3 ? '별표 3' : `별표 ${bp} · ${grp}`);
 
+  // 생약 검색 화면의 생약명(공정서 항목 이름) 목록: 생약재 이름이 이 이름과 같으면 그 생약의 설명으로 가는 링크를 건다(처음 쓸 때 한 번만 받는다)
+  let herbNameSet = null;
+  async function getHerbNames() {
+    if (herbNameSet) return herbNameSet;
+    try {
+      const list = await (await fetch('/api/list')).json();
+      // 이름이 "스코폴리아근 낭탕근"처럼 공백으로 이어진 항목은 낱말마다 생약명으로 본다
+      herbNameSet = new Set(list.flatMap(e => String(e.name_only || '').split(/\s+/)).filter(Boolean));
+    } catch (e) { herbNameSet = new Set(); }
+    return herbNameSet;
+  }
+  // "건강/양강", "멘톨/박하"처럼 '/'로 이어진 이름은 낱낱이 따져, 생약명과 같은 낱말만 링크로 만든다(링크는 생약 검색 화면의 그 생약, 같은 창에서 열린다)
+  // 면제물질 목록의 생약재 이름이 생약 검색의 생약명과 다르게 쓰인 것(왼쪽)은 해당 생약명(오른쪽)으로 연결한다. 목록에 보이는 글자는 그대로 둔다
+  const HERB_ALIAS = { '자리공': '상륙', '황백말': '황백가루', '스코폴리아': '스코폴리아근' };
+  const herbNameHtml = (ko, names) => ko.split('/').map(part => {
+    const raw = part.trim().replace(/\s+/g, '');
+    const p = HERB_ALIAS[raw] || raw;  // 연결할 생약명
+    return names.has(p) ? `<a class="fp-lnk herb-link" href="/?herb=${encodeURIComponent(p)}" title="생약 검색에서 ${esc(p)} 보기">${esc(part)}</a>` : esc(part);
+  }).join('/');
+
+  // 원문 [별표 6] 의 "2. 동물용의약품" 줄 아래 설명문
+  const EX6_VET_LEAD = '아래의 잔류허용기준 설정이 필요 없는 물질 중 식품첨가물은 원료식품에 한하여 적용하며, 축‧수산물을 원료로 하여 제조‧가공된 식품의 경우에는「식품첨가물의 기준 및 규격」을 따른다.';
+  // 제목("[별표 6] 식품 중 …")은 한 줄로 두고, 설명창이 좁아 넘치면 글자 크기를 줄여 한 줄에 맞춘다
+  function fitEx6Title() {
+    const el = detailBox.querySelector('.ex6-title');
+    if (!el) return;
+    el.style.fontSize = '';
+    const avail = el.clientWidth;
+    const rg = document.createRange();
+    rg.selectNodeContents(el);
+    const need = rg.getBoundingClientRect().width;
+    if (avail > 0 && need > avail) el.style.fontSize = Math.max(9, Math.floor(parseFloat(getComputedStyle(el).fontSize) * avail / need * 10) / 10) + 'px';
+  }
+  // 생약재 72종 목록: 한글과 괄호 안 영문이 줄바꿈되지 않는 가장 좁은 열 너비(가장 긴 항목의 폭)로 잡아, 설명창 너비에 들어가는 만큼 열을 나눈다(칸 나누기). 설명창이 한 열도 안 되게 좁으면 줄바꿈을 허용한다
+  function fitEx6Herbs() {
+    const box = detailBox.querySelector('.ex6-herbs');
+    if (!box) return;
+    box.style.columnWidth = '';
+    box.classList.remove('wrap');
+    box.classList.add('measure');  // 재는 동안은 모든 항목을 한 줄로
+    const rg = document.createRange();
+    const ws = [...box.querySelectorAll('.ex6-h')].map((h) => { rg.selectNodeContents(h); return rg.getBoundingClientRect().width; }).sort((x, y) => y - x);
+    box.classList.remove('measure');
+    if (!ws.length || !ws[0]) return;
+    // 열 너비 = 가장 긴 항목의 폭. 다만 둘째로 긴 항목보다 훨씬(1.3배 넘게) 긴 항목 하나(제라늄/현초가루/현초(…))는 괄호 안 영문에서 줄바꿈하게 두고, 그 아래 항목들이 줄바꿈되지 않는 폭으로 잡는다
+    const colW = ws.length > 1 && ws[0] > ws[1] * 1.3 ? ws[1] : ws[0];
+    if (colW + 2 > box.clientWidth) { box.classList.add('wrap'); return; }
+    box.style.columnWidth = Math.ceil(colW + 2) + 'px';
+  }
+  const fitEx6 = () => { fitEx6Title(); fitEx6Herbs(); };
+  if (window.ResizeObserver) new ResizeObserver(fitEx6).observe(detailBox);
+
+  // 물질명을 처음 나오는 "-"(괄호 밖) 기준으로 [머리글, 설명문]으로 나눈다. "D-소비톨"·"DL-…"처럼 한두 글자 뒤의 "-"(이름의 일부)와 괄호 안의 "-"(Poly-γ-glutamic acid 등)는 기준으로 보지 않는다. 기준이 없으면 [이름 전체, '']
+  function splitExDash(s) {
+    let depth = 0;
+    for (let k = 0; k < s.length; k++) {
+      const ch = s[k];
+      if (ch === '(' || ch === '（') depth += 1;
+      else if (ch === ')' || ch === '）') depth = Math.max(0, depth - 1);
+      else if (ch === '-' && depth === 0) {
+        if (/(^|[\s/])[A-Za-z0-9]{1,2}$/.test(s.slice(0, k))) continue;
+        const head = s.slice(0, k).trim(), desc = s.slice(k + 1).trim();
+        return head && desc ? [head, desc] : [s, ''];
+      }
+    }
+    return [s, ''];
+  }
+
+  // 면제물질(별표 6) 설명창: 고시 원문([별표 6]) 모양 그대로 보인다 - 제목, 유효성분 표(번호 | 유 효 성 분), "동물용의약품" 표(번호 | 물 질 명, 마지막 줄 "106~177 | 생약재*"),
+  // 표 아래 "* 생약재(72종) : …" 풀이. 고른 물질이 있는 줄(풀이에서는 그 이름)은 강조하고 그 자리가 보이게 맞춘다. 생약재 이름 중 생약 검색의 생약명과 같은 것은 링크.
   async function showExempt(key, i) {
     let d, all;
     try { [d, all] = await Promise.all([getJson(`/api/exempt_detail?key=${key}&i=${i}`), getJson('/api/exempt_list')]); } catch (e) { return; }
-    const group = all.find(g => g.key === key);
+    const herbNames = await getHerbNames();
+    const gOf = (k) => all.find(g => g.key === k);
+    const pestG = gOf('pest'), vetG = gOf('vet'), herbG = gOf('herb');
     const name = d.en ? `${esc(d.ko)}<span class="notice-h2-sub">${esc(d.en)}</span>` : esc(d.ko);
-    let rel = '';
-    if (d.herbs) {  // '생약재*' 항목: 같은 별표 6 의 생약재 목록(72종)을 함께 보여 준다
-      rel = `<section class="pest-sec"><h3>생약재 <span class="pest-count">${d.herbs.length}</span></h3>
-        <div class="pest-grid">${d.herbs.map(h => `<div class="pest-cell"><span class="pn">${esc(h.ko)}${h.en ? `<small class="pest-en">${esc(h.en)}</small>` : ''}</span></div>`).join('')}</div></section>`;
-    }
-    const body = `<div class="fp-chips"><span class="fp-chip">면제물질</span><span class="fp-chip no">${esc(GROUP_LABEL[key])} ${d.i + 1} / ${d.total}</span></div>
-      <div class="pest-see">이 물질은 <b>잔류허용기준 설정이 필요없는 물질</b>(별표 6)의 ${esc(GROUP_LABEL[key])} 목록에 올라 있습니다.</div>
-      ${d.extra ? `<p class="pest-note">${esc(d.extra)}</p>` : ''}${rel}
-      <section class="pest-sec"><h3>${esc(GROUP_LABEL[key])} 전체 <span class="pest-count">${group.items.length}</span></h3>
-        <div class="pest-grid">${group.items.map(it => `<div class="pest-cell${it.i === d.i ? ' ex-cur' : ''}"><a href="#" class="fp-lnk ex-link" data-key="${key}" data-i="${it.i}">${esc(it.ko)}</a></div>`).join('')}</div></section>`;
+    const isHerbRow = (it) => /^생약재/.test(it.ko);
+    const rowsHtml = (g) => g.items.map((it) => {
+      const cur = (key === g.key && it.i === d.i) || (key === 'herb' && g.key === 'vet' && isHerbRow(it));  // 생약재 하나를 골랐으면 표의 "생약재*" 줄도 같이 강조
+      const no = g.key === 'vet' && isHerbRow(it) ? `${it.i + 1}~${it.i + herbG.items.length}` : String(it.i + 1);
+      // 동물용의약품 표의 물질명은 처음 나오는 "-"(괄호 밖) 앞을 머리글, 뒤를 설명문으로 나눈다(예: "아미노산(Amino acid) - DL-메티오닌(…), …")
+      const [head, desc] = g.key === 'vet' ? splitExDash(it.full || it.ko) : [it.full || it.ko, ''];
+      const nameCell = desc ? `<span class="ex6-hd">${esc(head)}</span><span class="ex6-ds">${esc(desc)}</span>` : esc(head);
+      return `<tr${cur ? ' class="ex-cur"' : ''}><td class="ex6-no">${no}</td><td>${nameCell}</td></tr>`;
+    }).join('');
+    const herbItems = herbG.items.map((h) => {
+      const full = h.full || h.ko;
+      const lead = full.startsWith(h.ko) ? herbNameHtml(h.ko, herbNames) + esc(full.slice(h.ko.length)) : esc(full);  // 이름 부분만 링크
+      // 한글(마지막 "(" 앞까지)은 줄바꿈하지 않고, 괄호 안 영문은 매우 긴 항목에서만 "/"·공백에서 줄바꿈할 수 있게 한다
+      const li = lead.lastIndexOf('(');
+      const html = li > 0 ? `<span class="nb">${lead.slice(0, li)}</span><span class="en6">${lead.slice(li).replace(/\//g, '/<wbr>')}</span>` : lead;
+      return key === 'herb' && h.i === d.i ? `<span class="ex-cur">${html}</span>` : html;
+    });
+    // 농약 탭에서 고른 물질: "1. 농약" 줄과 유효성분 표만. 동물용의약품 탭에서 고른 물질(생약재 포함): "2. 동물용의약품" 줄과 원문 설명문, 물질명 표(와 표 아래 생약재 풀이)만
+    const section = key === 'pest'
+      ? `<p class="ex6-cap">1. 농약</p>
+      <table class="ex6-tbl"><thead><tr><th>번호</th><th>유 효 성 분</th></tr></thead><tbody>${rowsHtml(pestG)}</tbody></table>`
+      : `<p class="ex6-cap">2. 동물용의약품</p>
+      <p class="ex6-lead">${esc(EX6_VET_LEAD)}</p>
+      <table class="ex6-tbl"><thead><tr><th>번호</th><th>물 질 명</th></tr></thead><tbody>${rowsHtml(vetG)}</tbody></table>
+      <p class="ex6-note"> * 생약재(${herbG.items.length}종) :</p>
+      <div class="ex6-herbs">${herbItems.map(x => `<div class="ex6-h">${x}</div>`).join('')}</div>`;
+    const body = `<div class="ex6">
+      <p class="ex6-title">[별표 6] 식품 중 농약 및 동물용의약품의 잔류허용기준 설정이 필요없는 물질</p>
+      ${section}</div>`;
     const qkey = key === 'pest' ? 'pq' : 'vq';
     const inp = key === 'pest' ? document.getElementById('pestInput') : V.input;
     showDetailHtml(name, '별표 6', body, { ev: `${key}:${i}`, [qkey]: inp.value.trim(), view: null });
     window.exShownKey = `x:${key}:${i}`;
     if (window.pestSetShown) window.pestSetShown(key === 'pest' ? window.exShownKey : '');
     window.vetSetShown(key === 'vet' ? window.exShownKey : '');
+    fitEx6();
+    // 고른 물질 자리가 설명창 가운데에 오게(원문이 길어 표 맨 위가 아닌 곳에 있을 수 있다)
+    const cur = detailBox.querySelector('.ex6 .ex-cur');
+    if (cur) setTimeout(() => cur.scrollIntoView({ block: 'center', behavior: 'instant' }), 150);
   }
   window.showExempt = showExempt;
 

@@ -148,7 +148,7 @@ def _foodmat_links(full):
 @vet.route("/api/exempt_list")
 def api_exempt_list():
     d = _load_ex()
-    return jsonify([{"key": g["key"], "title": g["title"], "items": [{"i": it["i"], "ko": it["ko"], "en": it["en"]} for it in g["items"]]} for g in d["groups"]])
+    return jsonify([{"key": g["key"], "title": g["title"], "items": [{"i": it["i"], "ko": it["ko"], "en": it["en"], "full": it["full"]} for it in g["items"]]} for g in d["groups"]])
 
 
 @vet.route("/api/exempt_search")

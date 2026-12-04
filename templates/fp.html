@@ -60,9 +60,9 @@ setTimeout(function () { document.documentElement.classList.remove('ui-pending')
       <!-- 거르기: 별표 1 사용가능 원료 / 별표 2 제한적 사용가능 원료 / 별표 3 한시적 기준·규격에서 전환된 원료(여러 개 선택 가능, 기본은 모두).
            검색은 명칭(기타·시장명칭 포함)과 학명에서 하고, 분류(식물성·동물성·미생물·기타)는 거르지 않는다 -->
       <div class="search-scope" id="fpBp" role="group" aria-label="원료 구분 선택">
-        <label title="별표 1. 식품에 사용할 수 있는 원료"><input type="checkbox" value="1" checked> 사용가능 원료</label>
-        <label title="별표 2. 식품에 제한적으로 사용할 수 있는 원료"><input type="checkbox" value="2" checked> 제한적 사용가능 원료</label>
-        <label title="별표 3. 한시적 기준·규격에서 전환된 원료"><input type="checkbox" value="3" checked> 한시적 전환 원료</label>
+        <label title="별표 1. 식품에 사용할 수 있는 원료"><input type="checkbox" value="1" checked> 사용가능</label>
+        <label title="별표 2. 식품에 제한적으로 사용할 수 있는 원료"><input type="checkbox" value="2" checked> 제한적 사용가능</label>
+        <label title="별표 3. 한시적 기준·규격에서 전환된 원료"><input type="checkbox" value="3" checked> 한시적 전환</label>
       </div>
       <div class="results" id="fpResults" style="display:none;"></div>
     </div>
@@ -75,7 +75,7 @@ setTimeout(function () { document.documentElement.classList.remove('ui-pending')
         <div class="combo-dropdown" id="pestDropdown" style="display:none;"></div>
       </div>
       <div class="search-scope" id="pestScope" role="group" aria-label="검색 범위">
-        <label><input type="checkbox" value="allow" checked> 잔류허용</label>
+        <label><input type="checkbox" value="allow" checked> 설정물질</label>
         <label title="잔류허용기준 설정이 필요없는 물질([별표 6] 농약)"><input type="checkbox" value="exempt"> 면제물질</label>
       </div>
       <div class="results" id="pestResults" style="display:none;"></div>
@@ -89,7 +89,7 @@ setTimeout(function () { document.documentElement.classList.remove('ui-pending')
         <div class="combo-dropdown" id="vetDropdown" style="display:none;"></div>
       </div>
       <div class="search-scope" id="vetScope" role="group" aria-label="검색 범위">
-        <label><input type="checkbox" value="allow" checked> 잔류허용</label>
+        <label><input type="checkbox" value="allow" checked> 설정물질</label>
         <label title="잔류허용기준 설정이 필요없는 물질([별표 6] 동물용의약품)"><input type="checkbox" value="exempt"> 면제물질</label>
       </div>
       <div class="results" id="vetResults" style="display:none;"></div>

@@ -34,9 +34,6 @@
 /* 검색 범위·거르기 줄 */
 .fp-site .search-scope { gap: 4px 12px; }
 .fp-site #fpTab .search-scope { margin-top: 10px; }
-/* 원료 구분 줄("사용가능 원료·제한적 사용가능 원료·한시적 전환 원료")이 생약 검색과 같은 폭(369px)의 패널에 한 줄로 들어가게 글자와 칸 간격을 조금 줄인다 */
-.fp-site #fpBp { gap: 4px 6px; font-size: 0.78rem; }
-.fp-site #fpBp label { gap: 4px; }
 
 /* 목록/결과 줄: 이름(+기타명칭) 한 줄, 학명은 아래 줄 */
 .fp-site .result-item.fp-row { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; row-gap: 0; padding-top: 6px; padding-bottom: 6px; }
@@ -79,6 +76,27 @@
 /* 동물용의약품 설명창의 표 머리글행: 농약 설명창의 머리행(식품명 | mg/kg)과 같은 옅은 테마색 배경·글자색·아래 줄(정렬 화살표도 같은 글자색) */
 .fp-site .vet-doc .pest-table th { font-weight: 600; color: var(--main-dark); background: var(--fp-tint); border-bottom: 2px solid var(--main); }
 .fp-site .vet-doc .pest-sortbtn { color: var(--main-dark); }
+/* 면제물질 설명창(고시 [별표 6] 원문 모양): 제목, 번호 | 유효성분(물질명) 표, 표 아래 생약재 풀이 */
+.fp-site .ex6 { line-height: 1.55; }
+.fp-site .ex6-title { margin: 0 0 14px; font-weight: 700; text-align: center; color: var(--main-dark); white-space: nowrap; }  /* 한 줄(넘치면 vet.js fitEx6Title 이 글자 크기를 줄인다) */
+.fp-site .ex6-cap { margin: 0 0 6px; font-weight: 700; color: var(--main-dark); }
+.fp-site .ex6-lead { margin: 0 0 8px; }
+.fp-site .ex6-tbl { width: 100%; border-collapse: collapse; }
+.fp-site .ex6-tbl th, .fp-site .ex6-tbl td { padding: 4px 10px; border: 1px solid var(--border); text-align: left; vertical-align: top; }
+.fp-site .ex6-tbl tr > :first-child { border-left-color: transparent; }   /* 표의 맨 왼쪽·맨 오른쪽 테두리는 투명(자리는 그대로) */
+.fp-site .ex6-tbl tr > :last-child { border-right-color: transparent; }
+.fp-site .ex6-tbl th { font-weight: 600; text-align: center; color: var(--main-dark); background: var(--fp-tint); }
+.fp-site .ex6-tbl td.ex6-no { width: 5.2em; text-align: center; color: var(--sub); white-space: nowrap; }
+.fp-site .ex6-tbl tr.ex-cur td { font-weight: 700; background: #f9e3bf; }
+.fp-site .ex6-hd { display: block; font-weight: 700; }  /* 동물용의약품 표 물질명: "-" 앞 머리글 */
+.fp-site .ex6-ds { display: block; margin-top: 2px; font-size: 0.92em; font-weight: 400; color: var(--sub); }  /* "-" 뒤 설명문 */
+.fp-site .ex6-note { margin: 1.55em 0 4px; color: var(--main); }  /* 표 아래, 생약재 줄 위에 빈 줄 한 줄(글줄 높이 1.55em) */
+.fp-site .ex6-herbs { column-gap: 24px; column-rule: 1px solid var(--border); }  /* 열 너비는 vet.js fitEx6Herbs 가 가장 긴 항목 폭으로 정한다. 열 사이 세로줄 */
+.fp-site .ex6-h { padding: 4px 2px; border-bottom: 1px solid var(--border); break-inside: avoid; }  /* 항목 아래 가로줄(농약 목록과 같은 줄) */
+.fp-site .ex6-h .nb { white-space: nowrap; }  /* 한글 이름(괄호 앞)은 줄바꿈되지 않는다. 괄호 안 영문은 열 너비보다 훨씬 긴 항목 하나에서만 "/"·공백에서 줄바꿈된다 */
+.fp-site .ex6-herbs.measure .ex6-h { white-space: nowrap; }  /* 열 너비를 재는 동안 */
+.fp-site .ex6-herbs.wrap .ex6-h .nb { white-space: normal; }  /* 설명창이 한 열도 안 되게 좁을 때만 줄바꿈 */
+.fp-site .ex6-h .ex-cur { font-weight: 700; background: #f9e3bf; }
 /* 농약 설명창: 농·임산물·축·수산물 버튼의 개수는 버튼 안이 아니라 버튼 오른쪽에 따로 보인다 */
 .fp-site .pest-sec > .pest-count, .fp-site .pest-sec > .vet-unit { margin-left: 8px; font-size: 0.9em; font-weight: 700; color: var(--main); opacity: 1; }  /* 동물용의약품 설명창의 "기준 mg/kg"·개수도 같은 모양 */
 /* 동물용의약품 설명창 표(식육·부산물 표의 근육·지방·간·신장, 그 밖의 식품 표의 기준(mg/kg)): 머리글을 수치의 가운데에 맞춘다.
@@ -94,6 +112,9 @@
 /* 농약 설명창 목록의 "mg/kg" 머리글을 그 아래 수치의 가운데에 맞춘다: 수치는 오른쪽 기호 자리를 16px 에서 8px 로 줄여 오른쪽으로 8px 옮기고(기호 †는 8px 안에 들어간다),
    머리글은 그 수치 자리(정수 2ch + 소수 4ch 의 읽히는 가운데)가 가운데가 되는 폭(7.5ch, 수치와 같은 글자 크기 기준)의 칸 안에 가운데 정렬해 두어 왼쪽으로 옮긴다 */
 .fp-site .pest-cell .pvw { padding-right: 0; margin-right: var(--pvm, 0px); }  /* --pvm: 수치를 오른쪽으로 옮기는 양(음수 = 오른쪽으로). pest.js layoutPestHeads 가 구역마다 수치·기호가 가려지지 않는 한계로 정한다 */
+/* 농약 설명창 목록의 머리행에도 목록과 같은 줄을 넣는다: 열 사이 세로줄(목록의 열 세로줄 이어서)과 머리행 위 가로줄(목록의 가로줄과 같은 1px 연한 줄) */
+.fp-site .pest-hc { position: relative; border-top: 1px solid var(--border); }
+.fp-site .pest-hc + .pest-hc::before { content: ""; position: absolute; left: -10.5px; top: 0; bottom: 0; width: 1px; background: var(--border); }  /* 열 간격(20px)의 가운데 */
 .fp-site .pest-hu { display: inline-block; width: 7.5ch; margin-right: var(--pvm, 0px); text-align: center; font-size: calc(1em / 0.85); }
 .fp-site .pest-hu > span { font-size: 0.85em; white-space: nowrap; }
 /* 농약·동물용의약품 설명창 목록(표 .pest-table, 이름 목록 .pest-cell)에서 링크가 아닌 수치(잔류허용기준)는 영문명(.en)과 같은 글자색 */

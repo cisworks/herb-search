@@ -3135,6 +3135,21 @@ fitLeftPanelHeight();
 fitDetailPlaceholderHeight();
 document.documentElement.classList.remove('ui-pending');
 
+// 다른 화면(식품 검색의 면제물질 생약재 목록 등)에서 생약 이름으로 들어오는 주소(/?herb=갈근): 그 이름으로 찾고, 이름이 같은 생약의 설명을 바로 연다
+(async function openHerbFromUrl() {
+  const name = (new URLSearchParams(location.search).get('herb') || '').trim();
+  if (!name) return;
+  searchInput.value = name;
+  let data = null;
+  try { data = await doNameSearch(name); } catch (e) { data = null; }
+  history.replaceState(history.state, '', location.pathname);  // 주소에서 ?herb=… 를 지운다(새로고침해도 같은 화면)
+  const list = (data && data.official) || [];
+  const want = name.replace(/\s+/g, '');
+  const same = (e) => String(e.name_only || '').split(/\s+/).includes(want);  // "스코폴리아근 낭탕근"처럼 이름이 여럿 이어진 항목도 낱말로 따진다
+  const hit = list.find(same) || list[0];
+  if (hit) await showDetail(hit.id, undefined, { replace: true });
+})();
+
 // 본문(설명창, 생약시험법 창) 속 시약·시액 이름(.rg-link)에 마우스를 올리면 약전의 그 시약 설명이 팝업으로 뜬다(공용 코드: ref-popup.js).
 // 링크를 누르거나 팝업의 "약전에서 열기"를 누르면 현재 창이 약전 검색 화면의 그 시약 자리로 바로 이동한다(링크 자체가 그 주소의 일반 링크).
 // 기원 문장의 포제법 용어(.pj-link, 예: "밀자법(蜜炙法)")도 같다: 팝업에는 포제법 문서의 그 항목이 뜨고, 누르면 포제법 문서의 그 항목으로 간다.
