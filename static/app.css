@@ -1543,11 +1543,11 @@
 @media (max-width: 860px) {
   /* 모바일·태블릿: 아이콘은 빼고 두 글자 이름만 작게 */
   .site-seg { padding: 2px; gap: 1px; }
-  .site-seg a { padding: 3px 3.3px; }
+  .site-seg a { padding: 3px 7px; }
   .site-seg .seg-ic { display: none; }
 }
 @media (max-width: 739px) {
-  /* 폰: 제목(가운데)과 겹치지 않게 세 칸 전체 폭을 약 72px 로 줄인다 */
+  /* 폰: 제목(가운데)과 겹치지 않게 세 칸 전체 폭을 약 90px 로 줄인다 */
   .site-seg { padding: 2px; gap: 0; }
-  .site-seg a { padding: 3px 1.2px; font-size: 0.64rem; }
+  .site-seg a { padding: 3px 4px; font-size: 0.64rem; }
 }
