@@ -694,8 +694,20 @@ function condHtml(cond) {
   });
   return out.join('');
 }
-function partsHtml(parts) {
-  return parts.map(p => `<span class="fp-part">${esc(p.n)}${p.mk ? '<sup class="pm">※</sup>' : ''}${p.herb ? `<span class="fp-herb">${esc(p.herb)}</span>` : ''}</span>`).join('');
+// 사용부위 칸의 생약명(예: 줄기 (노근), 껍질 (진피, 청피)): 생약 검색의 생약명과 같은 이름은 그 생약의 설명으로 가는 링크(/?herb=이름, 같은 창에서 열린다)
+let herbNameSetCache = null;
+async function getHerbNameSet() {
+  if (herbNameSetCache) return herbNameSetCache;
+  try {
+    const list = await (await fetch('/api/list')).json();
+    herbNameSetCache = new Set(list.flatMap(e => String(e.name_only || '').split(/\s+/)).filter(Boolean));  // "스코폴리아근 낭탕근"처럼 이어진 이름은 낱말마다
+  } catch (e) { herbNameSetCache = new Set(); }
+  return herbNameSetCache;
+}
+const herbHtml = (herb, names) => herb.split(/\s*,\s*/).filter(Boolean).map(t => (names && names.has(t.replace(/\s+/g, ''))
+  ? `<a class="fp-lnk herb-link" href="/?herb=${encodeURIComponent(t.replace(/\s+/g, ''))}" title="생약 검색에서 ${esc(t)} 보기">${esc(t)}</a>` : esc(t))).join(', ');
+function partsHtml(parts, names) {
+  return parts.map(p => `<span class="fp-part">${esc(p.n)}${p.mk ? '<sup class="pm">※</sup>' : ''}${p.herb ? `<span class="fp-herb">${herbHtml(p.herb, names)}</span>` : ''}</span>`).join('');
 }
 const infoRow = (label, html) => (html ? `<tr><th>${label}</th><td>${html}</td></tr>` : '');
 
@@ -704,6 +716,7 @@ async function showItem(i, opts = {}) {
   try { d = await getJson(`${FP}/api/detail?i=${i}`); } catch (e) { return; }
   const r = d.rec;
   const partMk = r.parts.some(p => p.mk);
+  const herbNames = r.parts.some(p => p.herb) ? await getHerbNameSet() : null;  // 생약명이 있는 원료만 생약명 목록을 받아 링크를 건다
   // 표 아래 설명문: '※ 표시' 설명은 ※ 가 붙은 원료에만, 그 밖의 안내(미생물 원료 안내·별표 3 주)는 해당 분류에 늘 붙인다
   const notes = (d.notes || []).filter(t => !/^상기의 ※/.test(t) || r.mk || partMk).filter(t => r.bp !== 3 || r.note3)
     .map(t => `<p class="pest-note">${esc(t)}</p>`).join('');
@@ -717,7 +730,7 @@ async function showItem(i, opts = {}) {
       ${infoRow('명칭', `<b>${esc(r.name)}</b>${r.mk ? '<sup class="pm">※</sup>' : ''}`)}
       ${infoRow(altLabel, r.alt.map(a => `<span class="fp-tok">${esc(a)}</span>`).join(''))}
       ${infoRow(r.grp === '미생물' || !r.sci.some(s => /[A-Za-z]/.test(s)) ? '학명·특성' : '학명', r.sci.map((s, n) => `<span class="fp-tok fp-latin">${sciHtml(s, '', r.sci_i && r.sci_i[n])}</span>`).join(''))}
-      ${infoRow(partMk ? '사용부위(생약명)' : '사용부위', partsHtml(r.parts))}
+      ${infoRow(partMk ? '사용부위(생약명)' : '사용부위', partsHtml(r.parts, herbNames))}
       ${infoRow(r.bp === 3 ? '제조·사용 조건' : '사용조건', condHtml(r.cond))}
       ${infoRow('비고', r.rem ? `<p class="fp-cond">${esc(r.rem)}</p>` : '')}
     </tbody></table>

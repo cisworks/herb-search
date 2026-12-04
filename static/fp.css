@@ -62,6 +62,7 @@
 .fp-latin i, .fp-sci i { font-style: italic; }
 .fp-part { display: inline-block; margin: 0 6px 4px 0; padding: 1px 10px; background: #f3f7ec; border: 1px solid #cfe0b8; border-radius: 12px; }
 .fp-herb { margin-left: 4px; font-size: 0.85em; color: var(--sub); }
+.fp-herb .fp-lnk { font-weight: 400; }  /* 생약명 링크(생약 검색으로) */
 .fp-herb::before { content: "("; }
 .fp-herb::after { content: ")"; }
 .fp-cond { margin: 0 0 6px; }
