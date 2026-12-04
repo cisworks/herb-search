@@ -1532,13 +1532,22 @@
 .pest-legend .pm-txt { flex: 1 1 auto; min-width: 0; }
 .pm-key { display: inline-block; width: 2.2em; margin-right: 6px; text-align: center; font-weight: 700; color: #a05a00; }  /* (E)·T·† 는 폭이 달라도 가운데가 같은 세로선 위에 오게 한다 */
 
-/* 생약 검색 헤더 오른쪽 위의 다른 사이트 목록: '대한민국약전 검색 ∨' 한 줄 버튼, 누르면 대한민국약전 검색·식품 검색이 펼쳐진다 */
-.site-menu .site-menu-btn { font: inherit; color: inherit; background: none; border: none; padding: 0; margin: 0; cursor: pointer; white-space: nowrap; }
-.site-menu .site-menu-btn:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
-.site-menu .sm-arrow { display: inline-block; margin-left: 2px; font-size: 0.8em; transition: transform .15s; }
-.site-menu.open .sm-arrow { transform: rotate(180deg); }
-.site-menu .site-menu-list { position: absolute; right: 0; top: calc(100% + 6px); min-width: 100%; display: flex; flex-direction: column; background: #fff; border-radius: 7px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25); overflow: hidden; z-index: 5; }
-.site-menu .site-menu-list[hidden] { display: none; }
-.site-menu .site-menu-list a { display: block; padding: 8px 12px; color: var(--main-dark); font-size: inherit; font-weight: 600; text-decoration: none; white-space: nowrap; }
-.site-menu .site-menu-list a:hover, .site-menu .site-menu-list a:focus-visible { background: #eef3ec; outline: none; }
-.site-menu .site-menu-list a + a { border-top: 1px solid #e3ebe0; }
+/* 헤더 오른쪽 위 검색 분야 이동: 생약·약전·식품 세 사이트를 알약형 세그먼트로 모두 보여 주고, 현재 사이트만 흰색으로 채운다 */
+.site-seg { display: inline-flex; align-items: center; gap: 2px; padding: 3px; border-radius: 999px; background: rgba(255, 255, 255, 0.14); }
+.site-seg:hover, .site-seg:focus-within { background: rgba(255, 255, 255, 0.14); }
+.site-seg a { display: inline-flex; align-items: center; gap: 5px; padding: 5px 5.7px; border-radius: 999px; color: #fff; font-weight: 400; text-decoration: none; white-space: nowrap; transition: background .15s, color .15s; }
+.site-seg a:hover { background: rgba(255, 255, 255, 0.24); }
+.site-seg a:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+.site-seg a.on { background: #fff; color: var(--main-dark); cursor: default; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18); }
+.site-seg .seg-ic { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.62; stroke-linecap: round; stroke-linejoin: round; }
+@media (max-width: 860px) {
+  /* 모바일·태블릿: 아이콘은 빼고 두 글자 이름만 작게 */
+  .site-seg { padding: 2px; gap: 1px; }
+  .site-seg a { padding: 3px 3.3px; }
+  .site-seg .seg-ic { display: none; }
+}
+@media (max-width: 739px) {
+  /* 폰: 제목(가운데)과 겹치지 않게 세 칸 전체 폭을 약 72px 로 줄인다 */
+  .site-seg { padding: 2px; gap: 0; }
+  .site-seg a { padding: 3px 1.2px; font-size: 0.64rem; }
+}

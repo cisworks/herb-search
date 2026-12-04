@@ -29,14 +29,12 @@ if (/[?&](?:rg|id)=\d/.test(location.search)) {
       <div class="org-short">검사소</div>
     </div>
   </a>
-  <!-- 다른 검색 사이트 목록: 누르면 펼쳐진다 -->
-  <div class="site-link site-menu" id="siteMenu">
-    <button type="button" class="site-menu-btn" id="siteMenuBtn" aria-haspopup="true" aria-expanded="false">생약 검색 <span class="sm-arrow" aria-hidden="true">∨</span></button>
-    <div class="site-menu-list" id="siteMenuList" hidden>
-      <a href="{{ url_for('index') }}" title="생약 검색 홈페이지로 이동">생약 검색</a>
-      <a href="{{ url_for('fp.index') }}" title="식품 검색 홈페이지로 이동">식품 검색</a>
-    </div>
-  </div>
+  <!-- 검색 분야 이동: 세 사이트를 모두 보여 주고 현재 사이트만 채운다 -->
+  <nav class="site-link site-seg" aria-label="검색 분야 이동">
+    <a href="{{ url_for('index') }}" title="생약 검색 홈페이지로 이동">{% include '_site_icon_herb.html' %}<span>생약</span></a>
+    <a href="{{ url_for('kp.index') }}" class="on" aria-current="page" title="대한민국약전 검색 홈">{% include '_site_icon_kp.html' %}<span>약전</span></a>
+    <a href="{{ url_for('fp.index') }}" title="식품 검색 홈페이지로 이동">{% include '_site_icon_fp.html' %}<span>식품</span></a>
+  </nav>
   <div class="header-inner">
     <h1>대한민국약전 검색</h1>
     <div class="header-meta">
@@ -107,7 +105,5 @@ if (/[?&](?:rg|id)=\d/.test(location.search)) {
 <script src="{{ asset('panel-scroll.js') }}"></script>
 <script src="{{ asset('ref-popup.js') }}"></script>
 <script src="{{ asset('search-icon.js') }}"></script>
-<script src="{{ asset('kp.js') }}"></script>
-<script src="{{ asset('site-menu.js') }}"></script>
-</body>
+<script src="{{ asset('kp.js') }}"></script></body>
 </html>
