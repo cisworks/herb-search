@@ -580,6 +580,28 @@ async function doSearch(q) {
 }
 
 // ---- ▾ 전체 목록 -----------------------------------------------------------------------------------------------
+// 제목 가로폭을 반으로 나눈 목록(pest.js·vet.js 도 쓴다): a·b = [제목 글자, 줄 html 배열]. 왼쪽 제목에 마우스를 올리면 a 목록을, 오른쪽에 올리면 b 목록을 보여 준다.
+// 처음에는 줄이 있는 쪽(둘 다 있으면 왼쪽)을 보인다. 터치 화면은 제목 반쪽을 누르면 바뀐다.
+function splitListHtml(a, b) {
+  const first = a[1].length || !b[1].length ? 0 : 1;
+  const pane = (x, n) => `<div class="dd-pane" data-pane="${n}"${n === first ? '' : ' hidden'}>${x[1].length ? x[1].join('') : '<div class="empty-msg">해당하는 항목이 없습니다.</div>'}</div>`;
+  const half = (x, n) => `<span class="dd-half${n === first ? ' on' : ''}" data-pane="${n}">${x[0]}</span>`;
+  return `<div class="group-label dd-split">${half(a, 0)}${half(b, 1)}</div>${pane(a, 0)}${pane(b, 1)}`;
+}
+(function () {
+  const go = (ev) => {
+    const h = ev.target.closest && ev.target.closest('.dd-half');
+    if (!h || h.classList.contains('on')) return;
+    const dd = h.closest('.combo-dropdown');
+    if (!dd) return;
+    dd.querySelectorAll('.dd-half').forEach(x => x.classList.toggle('on', x === h));
+    dd.querySelectorAll('.dd-pane').forEach(p => { p.hidden = p.dataset.pane !== h.dataset.pane; });
+    dd.querySelectorAll('.kb-active').forEach(e => e.classList.remove('kb-active'));
+    dd.scrollTop = 0;
+  };
+  document.addEventListener('mouseover', go);
+  document.addEventListener('click', go);
+})();
 let openToken = 0;
 const pointerPos = { x: -1, y: -1 };
 document.addEventListener('mousemove', (ev) => { pointerPos.x = ev.clientX; pointerPos.y = ev.clientY; });
@@ -600,8 +622,10 @@ async function openDropdown() {
   const my = ++openToken;
   const items = await getJson(`${FP}/api/list?${filterQS()}`);
   if (my !== openToken) return;
+  // 이름에 한글이 있으면 한글원료, 한글이 하나도 없으면(영문 이름만) 영문원료로 나눠, 제목 반쪽에 마우스를 올리면 그 목록을 보여 준다
+  const ko = items.filter(it => /[가-힣]/.test(it.name)), en = items.filter(it => !/[가-힣]/.test(it.name));
   dropdown.innerHTML = items.length
-    ? `<div class="group-label">원료 전체 목록 (${items.length.toLocaleString()})</div>${items.map(it => rowHtml(it, '', true)).join('')}`
+    ? splitListHtml([`한글원료 목록 (${ko.length.toLocaleString()})`, ko.map(it => rowHtml(it, '', true))], [`영문원료 목록 (${en.length.toLocaleString()})`, en.map(it => rowHtml(it, '', true))])
     : '<div class="empty-msg">선택한 별표·분류에 원료가 없습니다.</div>';
   dropdown.scrollTop = 0;
   dropdown.style.display = 'block';
@@ -614,7 +638,7 @@ async function openDropdown() {
 // 목록 키 조작: ↑↓ 로 고르고 PageUp/PageDown 으로 한 화면씩, Enter 로 열고 Esc 로 닫는다. 검색칸에서 ↓ 를 누르면 목록이 열린다.
 // (탭마다 목록(dd)과 검색칸(inp)이 따로라서 탭마다 한 번씩 부른다. pest.js 도 쓴다)
 function setupDropdownKeys(dd, inp, openFn, closeFn) {
-  const rows = () => [...dd.querySelectorAll('.result-item')];
+  const rows = () => [...dd.querySelectorAll('.result-item')].filter(el => !el.closest('[hidden]'));  // 숨겨진 칸(농약/식품 반쪽 제목으로 가려진 목록)의 줄은 뺀다
   const setActive = (el) => {
     dd.querySelectorAll('.kb-active').forEach(e => e.classList.remove('kb-active'));
     el.classList.add('kb-active');
@@ -905,6 +929,25 @@ document.documentElement.classList.remove('ui-pending');
     raf = 0;
     leftPanelEl.querySelectorAll('.group-label').forEach((el) => {
       el.style.fontSize = '';
+      if (el.classList.contains('dd-split')) {  // 반으로 나눈 제목: 두 반쪽 중 더 긴 쪽이 들어가도록 두 쪽의 글자 크기를 같이 줄인다
+        const halves = [...el.querySelectorAll('.dd-half')];
+        halves.forEach(h => { h.style.fontSize = ''; });
+        let ratio = 1;
+        halves.forEach(h => {
+          const hs = getComputedStyle(h);
+          const avail = h.clientWidth - parseFloat(hs.paddingLeft) - parseFloat(hs.paddingRight);
+          if (avail <= 0) return;
+          const range = document.createRange();
+          range.selectNodeContents(h);
+          const need = range.getBoundingClientRect().width;
+          if (need > avail) ratio = Math.min(ratio, avail / need);
+        });
+        if (ratio < 1) {
+          const base = parseFloat(getComputedStyle(halves[0]).fontSize);
+          halves.forEach(h => { h.style.fontSize = Math.max(9, Math.floor(base * ratio * 10) / 10) + 'px'; });
+        }
+        return;
+      }
       const cs = getComputedStyle(el);
       const avail = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
       if (avail <= 0) return;  // 숨겨진 목록

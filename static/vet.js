@@ -224,7 +224,7 @@
         return `<div class="group-label">${EX_TITLE} 전체 목록 (${g.items.length})</div>${g.items.map(it => exRow('vet', it)).join('')}`;
       }
       const [drugs, foods] = await Promise.all([getJson('/api/vet_list'), getJson('/api/vet_foods')]);
-      return `<div class="group-label">동물용의약품 전체 목록 (${drugs.length})</div>${drugs.map(drugRow).join('')}<div class="group-label">식품 전체 목록 (${foods.length})</div>${foods.map(vfoodRow).join('')}`;
+      return splitListHtml([`동물용의약품 목록 (${drugs.length})`, drugs.map(drugRow)], [`식품 목록 (${foods.length})`, foods.map(vfoodRow)]);  // 제목 반쪽에 마우스를 올리면 그 목록을 보여 준다(fp.js)
     },
     openRow(row) {
       if (row.dataset.kind === 'drug') showDrug(Number(row.dataset.id));

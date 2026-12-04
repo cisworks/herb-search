@@ -129,8 +129,13 @@
     ]);
     if (my !== openToken) return;
     let html = '';
-    if (sc.includes('pest')) html += `<div class="group-label">농약 전체 목록 (${pests.length})</div>${pests.map(pestRow).join('')}`;
-    if (sc.includes('food')) html += `<div class="group-label">식품 전체 목록 (${foods.length})</div>${foods.map(foodRow).join('')}`;
+    if (sc.includes('pest') && sc.includes('food')) {
+      // 제목 가로폭을 반으로 나눠, 왼쪽(농약)에 마우스를 올리면 농약 목록을, 오른쪽(식품)에 올리면 식품 목록을 보여 준다(fp.js 의 splitListHtml)
+      html = splitListHtml([`농약 목록 (${pests.length})`, pests.map(pestRow)], [`식품 목록 (${foods.length})`, foods.map(foodRow)]);
+    } else {
+      if (sc.includes('pest')) html += `<div class="group-label">농약 목록 (${pests.length})</div>${pests.map(pestRow).join('')}`;
+      if (sc.includes('food')) html += `<div class="group-label">식품 목록 (${foods.length})</div>${foods.map(foodRow).join('')}`;
+    }
     if (!sc.length) html = '<div class="empty-msg">검색 범위(농약명·식품명)를 선택하세요.</div>';
     dropdown.innerHTML = html;
     dropdown.scrollTop = 0;

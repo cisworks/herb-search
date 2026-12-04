@@ -132,3 +132,9 @@
 .vet-unit { margin-left: 6px; font-size: 0.8em; font-weight: 400; opacity: 0.85; }
 .pest-cell.ex-cur { background: var(--fp-tint); font-weight: 600; }
 .fp-same small { color: var(--sub); }
+
+/* ▾ 농약·식품 전체 목록: 제목 가로폭을 반으로 나눠 왼쪽(농약)·오른쪽(식품)에 마우스를 올리면 그 목록을 보여 준다. 지금 보이는 쪽 제목은 테마색 바탕·진한 글자 */
+.fp-site .group-label.dd-split { display: grid; grid-template-columns: 1fr 1fr; padding: 0; }
+.fp-site .dd-half { min-width: 0; padding: 3px 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--sub); cursor: default; }
+.fp-site .dd-half + .dd-half { border-left: 1px solid var(--border); }
+.fp-site .dd-half.on { color: var(--main-dark); background: color-mix(in srgb, var(--main) 14%, var(--label-bg)); }
