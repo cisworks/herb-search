@@ -54,6 +54,8 @@
 .fp-chip.no { color: var(--main-dark); background: var(--fp-tint); border: 1px solid var(--border); }
 .fp-info { width: 100%; border-collapse: collapse; }
 .fp-info th, .fp-info td { padding: 8px 10px; border: 1px solid var(--border); vertical-align: top; text-align: left; }
+.fp-info tr > :first-child { border-left-color: transparent; }   /* 표의 맨 왼쪽·맨 오른쪽 테두리는 안 보이게(자리는 그대로) */
+.fp-info tr > :last-child { border-right-color: transparent; }
 .fp-info th { width: 6.5em; font-weight: 600; color: var(--main-dark); background: var(--fp-tint); }
 .fp-tok { display: inline-block; margin: 0 8px 2px 0; }
 .fp-tok:not(:last-child)::after { content: ","; margin-left: -1px; color: var(--sub); }
