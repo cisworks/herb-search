@@ -25,9 +25,9 @@ setTimeout(function () { document.documentElement.classList.remove('ui-pending')
   </a>
   <!-- 검색 분야 이동: 세 사이트를 모두 보여 주고 현재 사이트만 채운다 -->
   <nav class="site-link site-seg" aria-label="검색 분야 이동">
-    <a href="{{ url_for('index') }}" class="on" aria-current="page" title="생약 검색 홈">{% include '_site_icon_herb.html' %}<span>생약</span></a>
-    <a href="{{ url_for('kp.index') }}" title="대한민국약전 검색 홈페이지로 이동">{% include '_site_icon_kp.html' %}<span>약전</span></a>
-    <a href="{{ url_for('fp.index') }}" title="식품 검색 홈페이지로 이동">{% include '_site_icon_fp.html' %}<span>식품</span></a>
+    <a href="{{ url_for('index') }}" class="on" aria-current="page" title="생약 검색 홈"><span>생약</span></a>
+    <a href="{{ url_for('kp.index') }}" title="대한민국약전 검색 홈페이지로 이동"><span>약전</span></a>
+    <a href="{{ url_for('fp.index') }}" title="식품 검색 홈페이지로 이동"><span>식품</span></a>
   </nav>
   <div class="header-inner">
     <h1>생약 검색</h1>
