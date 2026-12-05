@@ -401,6 +401,16 @@
   .notice-doc.nd-pdf .nd-fig { max-width: 100%; height: auto; }
   .notice-doc.nd-pdf .nd-list th, .notice-doc.nd-pdf .nd-list td { white-space: normal; }  /* 긴 이름은 줄바꿈 */
   .notice-doc.nd-pdf .nd-tbl th { color: var(--main-dark); background: #eef3ee; border-color: var(--border); }  /* 표 머리행: 옅은 초록 바탕(#eef3ee)에 진한 초록 글자 */
+  /* 긴 표 위의 이름 검색칸(식품 검색의 설명창 검색칸과 같은 모양) */
+  .notice-doc.nd-pdf .nd-filter { box-sizing: border-box; display: block; width: 100%; max-width: 280px; margin: 12px 0 6px; padding: 6px 10px; font: inherit; font-size: 0.9em; border: 1.5px solid var(--border); border-radius: 6px; background: #fff; }
+  .notice-doc.nd-pdf .nd-filter:focus { outline: none; border-color: var(--main); }
+  /* 검색칸의 x(지우기) 버튼: 마우스를 올리면 카드 닫기(x) 버튼처럼 사각형 배경색이 보인다 */
+  .notice-doc.nd-pdf .nd-filter::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; width: 22px; height: 22px; margin: 0 -4px 0 2px; border-radius: 5px; cursor: pointer;
+    background: transparent url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M6 6l12 12M18 6L6 18' stroke='%23234f38' stroke-width='2.6' stroke-linecap='round' fill='none'/></svg>") center / 12px 12px no-repeat; }
+  .notice-doc.nd-pdf .nd-filter::-webkit-search-cancel-button:hover { background-color: #e3ebe0; }
+  .notice-doc.nd-pdf .nd-filter + .nd-tblwrap { margin-top: 6px; }
+  .notice-doc.nd-pdf .nd-filter-empty { margin: 8px 0; color: var(--sub); text-align: center; }
+  .notice-doc.nd-pdf tr[hidden] { display: none; }
   .notice-doc.nd-pdf .nd-list th, .notice-doc.nd-pdf .nd-tbl th { white-space: nowrap; }  /* 표 머리글은 줄바꿈하지 않는다(줄을 바꿀 자리는 <br> 로 정해 둔다) */
   .notice-doc.nd-pdf .nd-list td.nd-nw { white-space: nowrap; }  /* 연번·비고 칸 내용도 줄바꿈하지 않는다 */
   .notice-doc.nd-pdf .nd-dec { text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; }  /* 수치 칸: 소수점 자리 맞춤(정수부 오른쪽·소수부 왼쪽 맞춤, 너비는 칸마다 같게) */

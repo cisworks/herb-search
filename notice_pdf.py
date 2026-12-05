@@ -174,7 +174,13 @@ def _table_html(rows, header, cls):
 
     for r in body:
         out.append("<tr>" + "".join(td(i, c) for i, c in enumerate(r)) + "</tr>")
-    return '<div class="nd-tblwrap"><table class="' + cls + '">' + "".join(out) + "</table></div>"
+    tbl = '<div class="nd-tblwrap"><table class="' + cls + '">' + "".join(out) + "</table></div>"
+    if head and "nd-list" in cls and len(body) > 30 and ncol >= 3:
+        # 긴 표(연번·이름·값…)는 위에 이름 검색칸을 둔다(설명창 안에서 이름으로 줄을 거른다: static/app.js)
+        what = "생약명" if head[1] == "생약명" else "농약명"
+        return ('<input type="search" class="nd-filter" placeholder="%s 검색" aria-label="%s 검색" autocomplete="off">' % (what, what)
+                + tbl + '<p class="nd-filter-empty" hidden>일치하는 항목이 없습니다.</p>')
+    return tbl
 
 
 def _figure_html(pg, rect, dpi=170, text_pt=None):

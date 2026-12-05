@@ -1282,6 +1282,25 @@ detailBox.addEventListener('click', (ev) => {
   const target = detailBox.querySelector('#nd-rx-' + CSS.escape(a.dataset.rx));
   if (target) target.scrollIntoView({ block: 'start', behavior: 'instant' });
 });
+// PDF 를 웹 페이지로 바꾼 고시예규의 긴 표 위 검색칸(.nd-filter): 입력한 말이 이름 칸(둘째 칸)에 들어 있는 줄만 보인다(공백·하이픈·대소문자는 무시)
+detailBox.addEventListener('input', (ev) => {
+  const f = ev.target.closest('.nd-filter');
+  if (!f) return;
+  const norm = (s) => (s || '').replace(/[\s\-]+/g, '').toLowerCase();
+  const q = norm(f.value);
+  const wrap = f.nextElementSibling;
+  const table = wrap && wrap.querySelector('table');
+  if (!table) return;
+  let shown = 0;
+  [...table.rows].slice(1).forEach(tr => {
+    const hit = !q || norm(tr.cells[1] ? tr.cells[1].textContent : tr.textContent).includes(q);
+    tr.hidden = !hit;
+    if (hit) shown += 1;
+  });
+  table.hidden = !shown;
+  const empty = wrap.nextElementSibling;
+  if (empty && empty.classList.contains('nd-filter-empty')) empty.hidden = !!shown;
+});
 
 // 고시·예규 내용 보기: PDF 는 PDF 보기(관능검사해설서와 같은 방식), hwpx 는 글과 표를 읽어 설명창에 보인다(서버 /api/notice_doc)
 async function showNotice(n, opts = {}) {
