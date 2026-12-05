@@ -612,6 +612,7 @@ async function showAllOfficial(q) {
       : fams.length ? `과명 "${escapeHtml(q)}" 포함 (${fams.length})` : `"${escapeHtml(q)}"이(가) 들어 있는 과명이 없습니다.`;
     comboDropdown.innerHTML = `<div class="group-label">${label}</div>${fams.map(famRowHtml).join('')}`;
     comboDropdown.scrollTop = 0;
+    syncFamFold();
     return;
   }
   const items = await getOfficialList();
@@ -623,6 +624,20 @@ async function showAllOfficial(q) {
 
 // 목록 항목을 누르면 그 생약을 고른다
 comboDropdown.addEventListener('click', (ev) => {
+  const sign = ev.target.closest('.fold-sign');
+  if (sign) {  // 과명 줄의 +/− 버튼: 그 과의 생약 줄만 접고 편다(과명을 고르는 것은 아니다)
+    ev.stopPropagation();
+    const name = sign.closest('.fam-row').dataset.fam;
+    toggleFam(name);
+    syncFamFold();
+    return;
+  }
+  const herb = ev.target.closest('.fam-herb');
+  if (herb) {  // 과의 생약 줄: 그 생약을 오른쪽 설명창에 연다(목록은 그대로)
+    closeComboDropdown();
+    showDetail(herb.dataset.id);
+    return;
+  }
   const row = ev.target.closest('.result-item');
   if (!row || !comboItemsAll) return;
   const it = comboItemsAll.find(x => String(x.id) === row.dataset.id);
@@ -920,17 +935,50 @@ async function fetchNotices() {
   try { noticeList = await (await fetch('/api/notices')).json(); } catch (e) { /* 못 받으면 이전 목록 그대로 */ }
   return noticeList;
 }
+// 파일 종류 배지. 웹 페이지로 보이는 PDF(n.html)의 PDF 배지는 누르면 PDF 원문을 뷰어로 보이는 단추다
+function noticeBadgeHtml(n, hl) {
+  const label = escapeHtml((n.ext || '').toUpperCase());
+  if (n.ext === 'pdf' && n.html) return `<span class="source-badge notice-pdf-btn" role="button" data-file="${escapeHtml(n.file)}" data-hl="${escapeHtml(hl || '')}" title="PDF 원문을 뷰어로 보기">${label}</span>`;
+  return `<span class="source-badge">${label}</span>`;
+}
+// (캡처 단계에서 받아, 줄 전체의 '문서 열기' 클릭보다 먼저 처리한다)
+document.addEventListener('click', (ev) => {
+  const b = ev.target.closest('.notice-pdf-btn');
+  if (!b) return;
+  ev.preventDefault();
+  ev.stopPropagation();
+  const file = b.dataset.file;
+  const idx = noticeList.findIndex(x => x.file === file);
+  if (b.closest('#testItemDropdown') && idx >= 0) { selectNotice(idx, { pdf: true }); return; }  // 목록의 줄: 그 줄을 고르고 PDF 원문을 연다
+  const n = noticeList.find(x => x.file === file);
+  if (n) showNotice({ ...n, html: false }, { hl: b.dataset.hl || '', force: true });
+}, true);
 function noticeNameHtml(n) {
   // 이름 끝의 "(" 로 시작하는 부분("(식약처 고시 제2019-21호, 2019.03.18)")은 글자를 줄여 다음 줄에 보인다(이름 가운데의 "한약(생약)의 ..."는 이름의 일부라 나누지 않는다)
   const m = /^(.*?)\s*(\([^()]*\))$/.exec(n.name);
   const main = m ? m[1] : n.name;
-  const badge = `<span class="source-badge">${escapeHtml((n.ext || '').toUpperCase())}</span>`;
+  const badge = noticeBadgeHtml(n);
   // 괄호 부분이 있으면 파일 종류 배지는 그 줄(작은 글자 줄) 끝에 둔다: 이름 줄이 배지 폭만큼 더 넓어져 글자를 덜 줄여도 한 줄에 들어간다
   const sub = m ? `<span class="notice-sub">${escapeHtml(m[2])} ${badge}</span>` : '';
   return `<span class="rname"><span class="notice-line"><span class="notice-main" title="${escapeHtml(n.name)}">${escapeHtml(main)}</span>${m ? '' : badge}</span>${sub}</span>`;
 }
+// 목차(n.toc)가 있는 문서는 줄 왼쪽에 +/− 버튼이 있고, 그 아래에 목차 줄(장 제목 / 그 아래 절 제목)이 하위 목록으로 이어진다(처음에는 접혀 있다)
 function noticeRowHtml(n, idx, selected) {
-  return `<div class="result-item notice-row${selected ? ' notice-picked' : ''}" data-idx="${idx}">${noticeNameHtml(n)}</div>`;
+  const toc = n.toc || [];
+  const key = 'nt' + idx;
+  return `<div class="result-item notice-row${toc.length ? ' has-fold-lead' : ''}${selected ? ' notice-picked' : ''}" data-idx="${idx}">${toc.length ? testFoldSignHtml(key) : ''}${noticeNameHtml(n)}</div>`
+    + toc.map(s => `<div class="result-item notice-sec l${s.level}" data-nidx="${idx}" data-par="${key}" data-sec="${s.sec}"${testFold[key] ? '' : ' hidden'}><span class="rname">${escapeHtml(s.text)}</span></div>`).join('');
+}
+// 목차 줄을 누르면: 그 문서를 설명창에 열고 그 제목이 설명창 맨 위에 오게 한다
+async function openNoticeSection(idx, sec, el) {
+  await selectNotice(idx);
+  testItemDropdown.querySelectorAll('.notice-sec.sec-on').forEach(x => x.classList.remove('sec-on'));
+  if (el) el.classList.add('sec-on');
+  // (설명창을 여는 부드러운 스크롤이 끝난 뒤에도 한 번 더 맞춘다)
+  const go = () => { const h = detailBox.querySelector('#' + CSS.escape(sec)); if (h) h.scrollIntoView({ block: 'start', behavior: 'instant' }); };
+  go();
+  setTimeout(go, 80);
+  setTimeout(go, 700);
 }
 // 이름 줄은 줄바꿈하지 않는다: 한 줄에 다 안 들어가는 이름은 글자 크기를 줄여(최소 11px) 한 줄에 맞추고, 그래도 안 들어가면 끝을 …로 줄인다(가로 스크롤이 생기지 않게)
 function fitNoticeNames(root) {
@@ -992,7 +1040,7 @@ function testFoldSignHtml(key) {
 }
 function applyTestFold() {
   testItemDropdown.querySelectorAll('.result-item[data-sub]').forEach(r => { r.hidden = !testFold.tm; });
-  testItemDropdown.querySelectorAll('.result-item[data-par]').forEach(r => { r.hidden = r.dataset.par.startsWith('it') ? !testFold[r.dataset.par] : !(testFold.tm && testFold[r.dataset.par]); });  // (시험항목 목록의 'it0'… 은 시험항목 줄 하나가 펼침 기준이다)
+  testItemDropdown.querySelectorAll('.result-item[data-par]').forEach(r => { r.hidden = /^(it|nt)\d/.test(r.dataset.par) ? !testFold[r.dataset.par] : !(testFold.tm && testFold[r.dataset.par]); });  // (시험항목 목록의 'it0'… 은 시험항목 줄 하나가 펼침 기준이다)
   testItemDropdown.querySelectorAll('.fold-sign').forEach(sg => {
     const open = testFold[sg.dataset.fold];
     const t = open ? '하위 항목 접기' : '하위 항목 펼치기';
@@ -1035,8 +1083,14 @@ async function openTestItemDropdown() {
     testItemDropdown.classList.remove('test-acc');
     testItemDropdown.innerHTML = `<div class="group-label has-pin"><span>고시·예규 전체 목록 (${list.length})</span>${pin}</div>`
       + (list.length ? list.map((n, i) => noticeRowHtml(n, i, n.name === testItemInput.value)).join('') : '<div class="empty-msg">고시검색 폴더에 파일이 없습니다.</div>');
-    testItemDropdown.querySelectorAll('.result-item[data-idx]').forEach(el => {
-      el.addEventListener('click', () => selectTestEntry(Number(el.dataset.idx)));
+    testItemDropdown.querySelectorAll('.result-item[data-idx], .result-item[data-nidx]').forEach(el => {
+      el.addEventListener('click', (ev) => {
+        const sign = ev.target.closest('.fold-sign');
+        if (sign) { toggleTestFold(sign.dataset.fold); return; }  // +/− 버튼: 목차만 접고 편다(고르는 것은 아니다)
+        if (el.dataset.sec) { openNoticeSection(Number(el.dataset.nidx), el.dataset.sec, el); return; }
+        if (el.classList.contains('has-fold-lead')) toggleTestFold('nt' + el.dataset.idx);  // 목차가 있는 문서 줄을 누를 때마다 목차가 열렸다 닫힌다(+/− 버튼과 같고, 문서를 여는 것도 그대로)
+        selectTestEntry(Number(el.dataset.idx));
+      });
     });
     testItemDropdown.style.display = 'block';
     markTestPicked();
@@ -1097,6 +1151,7 @@ function setTestLabelHeight() {
   if (h) testItemDropdown.style.setProperty('--tl-h', h + 'px');
 }
 if (window.ResizeObserver) new ResizeObserver(setTestLabelHeight).observe(testItemDropdown);
+if (window.ResizeObserver) new ResizeObserver(() => { const l = comboDropdown.querySelector('.group-label'); const h = l ? l.getBoundingClientRect().height : 0; if (h) comboDropdown.style.setProperty('--tl-h', h + 'px'); }).observe(comboDropdown);  // (과명 목록: 펼친 과명 줄이 제목 줄 바로 아래에 고정되도록 제목 줄 높이를 알려 준다)
 // 생약규격집·시험항목 목록(약전 검색의 분류별 목록과 같은 방식): 목록 칸 자체는 스크롤하지 않는다. 제목 줄과 총칙·생약시험법·확인시험법·함량시험법 등 줄은 제자리에 고정하고,
 // 펼친 줄 아래의 생약 줄 묶음(.test-leaf)만 그 안에서 스크롤한다. 펼친 묶음들이 남는 높이를 나눠 갖게 max-height 를 정한다(짧은 묶음의 남는 몫은 긴 묶음에 준다)
 function fitTestLeaves() {
@@ -1163,7 +1218,7 @@ function selectTestEntry(idx, sub) {
 }
 
 // 고시예규 고르기: 검색칸에 그 파일 이름을 넣고, 아래 카드에 고시·예규 목록(고른 것을 표시)을 보인다
-async function selectNotice(idx) {
+async function selectNotice(idx, opt = {}) {
   closeTestItemDropdown(true);
   const list = noticeList.length ? noticeList : await fetchNotices();
   const n = list[idx];
@@ -1178,7 +1233,8 @@ async function selectNotice(idx) {
   // 목록에서 고른 항목은 검색 결과 카드를 만들지 않는다(목록 카드가 고른 항목을 표시한다)
   testResultsBox.style.display = 'none';
   testResultsBox.innerHTML = '';
-  if (!navRestoring) showNotice(n);  // 오른쪽 설명창에 그 고시·예규의 내용을 연다(뒤로/앞으로 가기로 복원하는 중에는 설명창 복원이 따로 한다)
+  testItemDropdown.querySelectorAll('.notice-sec.sec-on').forEach(x => x.classList.remove('sec-on'));
+  if (!navRestoring) await showNotice(opt.pdf ? { ...n, html: false } : n, opt.pdf ? { force: true } : {});  // 오른쪽 설명창에 그 고시·예규의 내용을 연다(뒤로/앞으로 가기로 복원하는 중에는 설명창 복원이 따로 한다)
 }
 
 // 고시예규 검색(검색칸에 입력): 문서 이름과 본문에서 찾는다(서버 /api/notice_search). 결과는 생약규격집 검색과 같은 모양(요약 줄, 카드, 줄마다 일치 쪽·횟수와 둘레의 글)이다.
@@ -1204,10 +1260,11 @@ async function doNoticeSearch(q) {
         return `<div class="result-item khp-hit notice-row notice-hit" data-i="${i}">${noticeNameHtml(it)}`
           + `<span class="khp-hit-snip"><span class="khp-hit-count">${where}</span>${sn ? ` ${escapeHtml(sn[0])}<mark>${escapeHtml(sn[1])}</mark>${escapeHtml(sn[2])}` : ''}</span></div>`;
       }).join('')}</div>`;
+    testResultsBox.querySelectorAll('.notice-pdf-btn').forEach(b => { b.dataset.hl = q; });  // (PDF 배지를 눌러 연 PDF 원문에도 검색어 형광펜)
     testResultsBox.onclick = (ev) => {
       const row = ev.target.closest('.notice-hit');
       const it = row && items[Number(row.dataset.i)];
-      if (it) showNotice({ name: it.name, ext: it.ext, file: it.file }, { page: it.page, hl: q, geo: noticeGeo(it) });
+      if (it) showNotice({ name: it.name, ext: it.ext, file: it.file, html: !!it.html }, { page: it.page, hl: q, geo: noticeGeo(it) });
     };
     fitTestResultsHeight();
     fitNoticeNames(testResultsBox);
@@ -1229,10 +1286,16 @@ detailBox.addEventListener('click', (ev) => {
 // 고시·예규 내용 보기: PDF 는 PDF 보기(관능검사해설서와 같은 방식), hwpx 는 글과 표를 읽어 설명창에 보인다(서버 /api/notice_doc)
 async function showNotice(n, opts = {}) {
   if (!n) return;
-  // 지금 설명창에 같은 문서가 같은 검색어로 이미 열려 있으면 다시 읽지 않는다(카드 목록의 같은 줄을 다시 눌러도 PDF·문서를 새로 받지 않는다)
-  const sig = `${n.file}|${opts.hl || ''}`;
+  if (n.ext === 'pdf' && n.html === undefined) {
+    // (검색 결과·기록에서 온 항목에는 표시 방식이 없다 -> 고시예규 목록에서 찾아 붙인다)
+    const list = noticeList.length ? noticeList : await fetchNotices();
+    const f = list.find(x => x.file === n.file);
+    n = { ...n, html: !!(f && f.html) };
+  }
+  // 지금 설명창에 같은 문서가 같은 검색어·같은 보기(웹 페이지 / PDF 원문)로 이미 열려 있으면 다시 읽지 않는다(카드 목록의 같은 줄을 다시 눌러도 PDF·문서를 새로 받지 않는다)
+  const sig = `${n.file}|${opts.hl || ''}|${n.ext === 'pdf' && !n.html ? 'pdf' : 'doc'}`;
   if (!opts.force && detailBox.classList.contains('show') && [...detailBox.querySelectorAll('[data-notice]')].some(el => el.dataset.notice === sig)) return;
-  if (n.ext === 'pdf') {
+  if (n.ext === 'pdf' && !n.html) {
     // 검색해서 연 경우(opts.hl)에는 서버가 검색어 자리에 노란 형광펜을 넣은 PDF 를 보낸다
     showSensoryDetail({ pdf_url: `/api/notice_pdf?file=${encodeURIComponent(n.file)}${opts.hl ? `&hl=${encodeURIComponent(opts.hl)}` : ''}`, korean_name: n.name, source_file: n.file, page_start: 0, page_end: 0, page: opts.page || 1, geo: opts.geo || null }, opts);
     const frame = detailBox.querySelector('.sensory-frame');
@@ -1256,7 +1319,7 @@ async function showNotice(n, opts = {}) {
     <div class="detail-header">
       <div class="detail-title-row">
         <div class="detail-name-line">
-          <h2>${nameMain}${nameSub}<span class="source-badge">${escapeHtml((n.ext || '').toUpperCase())}</span></h2>
+          <h2>${nameMain}${nameSub}${noticeBadgeHtml(n, opts.hl)}</h2>
           <span class="detail-name-gap" aria-hidden="true"></span>
           <div class="detail-zoom" role="group" aria-label="글자 크기">
             <button type="button" class="detail-zoom-btn" data-dir="-1" aria-label="글자 작게">가−</button>
@@ -1848,7 +1911,7 @@ function pageScrollDropdown(dropdown, list, cur, dir, setActive) {
 }
 
 function setupDropdownKeys(dropdown, input, openFn, closeFn, onActive) {
-  const rows = () => [...dropdown.querySelectorAll('.result-item')];
+  const rows = () => [...dropdown.querySelectorAll('.result-item')].filter(el => el.offsetParent !== null);  // (접힌 줄은 뺀다)
   const isPinned = () => dropdown.classList.contains('pinned-list');  // 늘 펼쳐진 고정 카드 목록
   const clearActive = () => dropdown.querySelectorAll('.result-item.kb-active').forEach(el => el.classList.remove('kb-active'));
   let activeByMouse = false;  // 지금의 반전 표시가 마우스 포인터를 올려서 생긴 것인가(포인터가 목록을 벗어나면 지운다. 방향키로 옮긴 표시는 그대로 둔다)
@@ -1857,7 +1920,7 @@ function setupDropdownKeys(dropdown, input, openFn, closeFn, onActive) {
     activeByMouse = byMouse === true;
     el.classList.add('kb-active');
     el.scrollIntoView({ block: 'nearest' });
-    if (onActive) onActive(el);  // 선택 띠가 가리키는 항목을 알린다(과명 추천 목록은 검색칸에 그 과명을 보여 준다)
+    if (onActive) onActive(el, byMouse === true);  // 선택 띠가 가리키는 항목을 알린다(과명 추천 목록은 검색칸에 그 과명을 보여 준다)
   };
   // 목록을 ▾ 버튼으로 열면 포커스가 버튼에 있으므로, 입력칸이 아니라 문서 전체에서 키를 받는다(열려 있는 목록에만 적용).
   document.addEventListener('keydown', (ev) => {
@@ -1908,8 +1971,8 @@ function setupDropdownKeys(dropdown, input, openFn, closeFn, onActive) {
 }
 // 과명 추천 목록의 선택 띠가 한 과명을 가리키면 검색칸에 그 완성된 과명을 보여 준다(입력한 일부 글자는 famTyped 에 두었다가, Esc 로 닫으면 되돌린다)
 let famTyped = '', famPreview = false;
-setupDropdownKeys(comboDropdown, searchInput, openComboDropdown, closeComboDropdown, (el) => {
-  if (!el.dataset.fam || !isFamilyOnly()) return;
+setupDropdownKeys(comboDropdown, searchInput, openComboDropdown, closeComboDropdown, (el, byMouse) => {
+  if (byMouse || !el.dataset.fam || !isFamilyOnly()) return;  // (마우스를 올리기만 해서는 검색칸이 바뀌지 않는다. 방향키로 옮길 때만 미리 보여 주고, 클릭해야 입력된다)
   if (!famPreview) famTyped = searchInput.value;
   famPreview = true;
   searchInput.value = el.dataset.fam;
@@ -1979,7 +2042,7 @@ function createTabPin(o) {  // o: { key, tabId, dd, toggle, anchor, input, open(
   // 고정 카드 목록을 지금 상태에 맞춘다: 검색 결과를 보이는 중이면 숨기고, 아니면 보인다
   function sync() {
     if (!s.pinned) return;
-    if (s.typed) o.hide(true);
+    if (s.typed || (o.off && o.off())) o.hide(true);  // (검색 결과를 보이는 중이거나, 목록 카드를 보이지 않는 범위면 숨긴다)
     else if (o.dd.style.display !== 'block') o.open();
   }
   const api = {
@@ -2007,7 +2070,8 @@ function createTabPin(o) {  // o: { key, tabId, dd, toggle, anchor, input, open(
   return api;
 }
 namePin = createTabPin({ key: 'name', tabId: 'nameTab', dd: comboDropdown, toggle: comboToggle, anchor: document.getElementById('searchScope'), input: searchInput,
-  open: () => openComboDropdown(), hide: (force) => closeComboDropdown(force) });
+  open: () => openComboDropdown(), hide: (force) => closeComboDropdown(force),
+  off: () => scopeOriginEl.checked });  // 기원 범위에서는 목록 카드를 보이지 않는다
 prepPin = createTabPin({ key: 'prep', tabId: 'prepTab', dd: prepDropdown, toggle: prepToggle, anchor: document.getElementById('prepScope'), input: prepInput,
   open: () => openPrepDropdown(), hide: (force) => closePrepDropdown(force) });
 
@@ -2070,6 +2134,7 @@ prepInput.addEventListener('click', () => {
 });
 
 searchInput.addEventListener('input', () => {
+  famPicked = '';
   searchDone = false;
   famPreview = false;
   clearTimeout(debounceTimer);
@@ -2087,12 +2152,63 @@ searchInput.addEventListener('input', () => {
   }
   namePin.typed = !famMode;  // (과명은 입력 중 그 말이 든 과명이 목록 카드에 추천으로 보인다)
   if (famMode) {  // 과명: 입력 중에는 그 말이 이름에 든 과명을 추천 목록으로 보여 주고, 고르거나 Enter 를 누르면 그 과의 생약명 카드를 보여 준다
-    debounceTimer = setTimeout(() => openComboDropdown(q), 120);
+    debounceTimer = setTimeout(() => famOrHerbSearch(q), 120);
     return;
   }
   debounceTimer = setTimeout(() => doSearch(q), 200);
   { const f = scopeFlags(); if (f.t && f.o && q.replace(/\s+/g, '').length >= 2) originTimer = setTimeout(() => suggestOrigin(q), 250); }  // 기원 추천 목록은 '생약명+기원'일 때만(기원만이면 검색 결과 카드에 나온다)
 });
+
+// 과명 범위에서 입력 중: 그 말이 이름에 든 과명이 있으면 목록 카드에 추천으로 보이고, 과명이 아니면 생약명으로 찾아 과명 전체 목록 카드에서
+// 그 생약이 속한 과를 펼쳐 맨 위에 두고(그 과의 전체 생약명이 보인다) 그 생약을 선택해 설명창에 보여 준다. 줄을 누르면 그 생약이 설명창에 열린다.
+async function famOrHerbSearch(q) {
+  const data = await fetchFamilies(q);
+  if (searchInput.value.trim() !== q || !isFamilyOnly()) return;  // 그새 검색어나 범위가 바뀌었다
+  if (data && data.items.length) { await showFamilyForName(q, data.items[0].name); return; }
+  let hd = null;
+  try { hd = await (await fetch('/api/family_herbs?q=' + encodeURIComponent(q))).json(); } catch (e) { hd = null; }
+  if (searchInput.value.trim() !== q || !isFamilyOnly()) return;
+  showFamilyForHerb(q, hd ? hd.groups : []);
+}
+// 과명을 입력했을 때: 그 말이 이름에 든 첫 과를 펼쳐 목록 맨 위에 두고, 그 과의 첫 생약을 선택해 설명창에 보여 준다
+async function showFamilyForName(q, fam) {
+  await loadFamHerbs(fam);
+  if (searchInput.value.trim() !== q || !isFamilyOnly()) return;
+  const first = (famHerbs[fam] || [])[0];
+  await showFamilyForHerb(q, [{ name: fam, matched: first ? [first.id] : [] }]);
+}
+async function showFamilyForHerb(q, groups) {
+  requestSeq++;  // (늦게 도착한 옛 목록이 이 목록을 덮어쓰지 않게)
+  closeOriginSuggest();
+  namePin.typed = false;
+  comboItemsAll = null;
+  if (!groups.length) {  // 찾는 것이 없다
+    comboDropdown.innerHTML = `<div class="group-label">"${escapeHtml(q)}"이(가) 들어 있는 과명·생약명이 없습니다.</div>`;
+    comboDropdown.style.display = 'block';
+    syncDropdownOpenClass();
+    fitComboDropdownHeight();
+    return;
+  }
+  const fam = groups[0].name, hit = groups[0].matched[0];  // (hit: 설명창에 열 생약)
+  Object.keys(famFold).forEach(k => { famFold[k] = false; });
+  famFold[fam] = true;  // 그 과만 펼친다
+  famPicked = '';
+  await showAllOfficial('');  // 과명 전체 목록(펼친 과는 syncFamFold 가 생약 줄을 그린다)
+  if (searchInput.value.trim() !== q || !isFamilyOnly()) return;
+  comboDropdown.style.display = 'block';
+  syncDropdownOpenClass();
+  fitComboDropdownHeight();
+  await loadFamHerbs(fam);
+  syncFamFold();
+  if (hit != null && String(detailBox.dataset.itemId) !== String(hit)) await showDetail(hit);  // 이름에 그 말이 든 첫 생약을 설명창에 연다(이미 열려 있으면 그대로)
+  applyShownHighlight();
+  // 그 과를 목록 맨 위에 두고, 선택된 생약 줄이 안 보이면 그 줄이 보이게 더 내린다(펼친 과명 줄은 위에 고정되어 있다)
+  const row = [...comboDropdown.querySelectorAll('.fam-row')].find(r => r.dataset.fam === fam);
+  const lab = comboDropdown.querySelector('.group-label');
+  if (row) comboDropdown.scrollTop += row.getBoundingClientRect().top - comboDropdown.getBoundingClientRect().top - (lab ? lab.getBoundingClientRect().height : 0);
+  const sel = comboDropdown.querySelector('.fam-herb.selected');
+  if (sel) sel.scrollIntoView({ block: 'nearest' });
+}
 
 // ---- 기원 추천 목록 ----
 // 검색칸에 2글자 이상 치면, 이름으로 검색되는 생약(검색 결과 카드)과 별도로 '기원' 문장(예: "콩과", "귤나무", "뿌리")에
@@ -2198,6 +2314,7 @@ function applyShownHighlight() {
     });
   });
   markTestPicked();  // (설명창에 연 생약 줄이 바뀌면 목록의 세로띠 줄도 그에 맞춘다)
+  markFamPicked();
 }
 function setShownKey(key) {
   prevShownKey = shownKey;
@@ -2220,7 +2337,7 @@ const isFamilyOnly = () => { const f = scopeFlags(); return f.f && !f.t && !f.o 
 function syncScopePlaceholder() {
   const f = scopeFlags();
   const famOnly = isFamilyOnly();
-  searchInput.placeholder = famOnly ? '과명(일부)을 입력하거나 목록에서 선택하세요.'
+  searchInput.placeholder = famOnly ? '과명 또는 생약명을 입력하거나 목록에서 선택하세요.'
     : (f.b && !f.t && !f.o && !f.f) ? '본문(성상, 시험 등)에서 찾을 말을 입력하세요.'
     : (f.o && !f.t && !f.f && !f.b) ? '기원에서 찾을 말을 입력하세요.' : searchInputPlaceholder;
 }
@@ -2310,7 +2427,43 @@ function showNoScope() {
 
 // 과명 한 줄: 과명 + 그 과의 생약 수(검색칸 목록(▾)의 과명 목록에 쓴다). 누르면 검색칸에 그 과명을 넣고 그 과의 생약명 카드를 보여 준다
 function famRowHtml(f) {
-  return `<div class="result-item fam-row" data-fam="${escapeHtml(f.name)}"><span class="rname">${escapeHtml(f.name)}${f.latin ? `<span class="fam-latin">(${escapeHtml(f.latin)})</span>` : ''}</span><span class="rcount">(${f.count})</span></div>`;
+  const open = !!famFold[f.name];
+  return `<div class="fam-grp"><div class="result-item fam-row has-fold-lead" data-fam="${escapeHtml(f.name)}">${famSignHtml(f.name)}<span class="rname">${escapeHtml(f.name)}${f.latin ? `<span class="fam-latin">(${escapeHtml(f.latin)})</span>` : ''}</span><span class="rcount">(${f.count})</span></div><div class="fam-leaf"${open ? '' : ' hidden'}></div></div>`;
+}
+// 과명 목록(과명만 선택했을 때)의 +/− 버튼: 과명 줄 아래에 그 과의 생약 줄들을 접고 편다(처음 펼칠 때 한 번 받아 둔다). 펼친 과명 줄은 스크롤해도 제목 줄 바로 아래에 고정된다(그 과의 마지막 생약 줄까지)
+const famFold = {};   // 과명 -> 펼쳤는가
+const famHerbs = {};  // 과명 -> 그 과의 생약 목록
+function famSignHtml(name) {
+  const open = !!famFold[name], t = open ? '하위 항목 접기' : '하위 항목 펼치기';
+  return `<span class="fold-sign" role="button" aria-label="${t}" title="${t}">${open ? '−' : '+'}</span>`;
+}
+function famHerbHtml(it, flat) {
+  return `<div class="result-item fam-herb${flat ? ' fam-flat' : ''}" data-id="${it.id}"><span class="rname">${escapeHtml(it.name_primary || it.korean_name)}${sourceBadge(it.source_tag, it.part)}${flagBadge(it.flag)}</span></div>`;
+}
+// 과명 줄을 펼치거나 접는다. 과명 목록은 한 번에 하나만 펼쳐진다(다른 과를 펼치면 먼저 펼친 과는 접힌다)
+function toggleFam(name) {
+  const open = !famFold[name];
+  Object.keys(famFold).forEach(k => { famFold[k] = false; });
+  famFold[name] = open;
+}
+async function loadFamHerbs(name) {
+  if (famHerbs[name]) return;
+  try { famHerbs[name] = (await (await fetch('/api/family/' + encodeURIComponent(name))).json()).items || []; } catch (e) { famHerbs[name] = []; }
+}
+// 목록의 과명 줄들을 펼침 상태(famFold)에 맞춘다: 버튼 모양, 생약 줄 묶음의 보임, 아직 안 그린 생약 줄
+function syncFamFold() {
+  comboDropdown.querySelectorAll('.fam-grp').forEach(g => {
+    const row = g.firstElementChild, name = row.dataset.fam, open = !!famFold[name];
+    const sign = row.querySelector('.fold-sign'), leaf = g.querySelector('.fam-leaf');
+    const t = open ? '하위 항목 접기' : '하위 항목 펼치기';
+    sign.textContent = open ? '−' : '+'; sign.title = t; sign.setAttribute('aria-label', t);
+    leaf.hidden = !open;
+    if (open && !leaf.children.length) {
+      if (famHerbs[name]) { leaf.innerHTML = famHerbs[name].map(it => famHerbHtml(it)).join(''); applyShownHighlight(); }
+      else loadFamHerbs(name).then(syncFamFold);
+    }
+  });
+  markFamPicked();
 }
 async function fetchFamilies(q, withHerbs) {
   try { return await (await fetch('/api/family_search?' + (withHerbs ? 'herbs=1&' : '') + 'q=' + encodeURIComponent(q))).json(); } catch (e) { return null; }
@@ -2333,20 +2486,28 @@ async function showFamilyCards(q, token) {
   navSet({ q }, 'replace');
   return fams;
 }
-// 검색칸 목록(▾)의 과명 줄을 누르면: 검색칸에 과명을 채우고 그 과의 생약명 카드를 보여 준다
+// 과명 목록의 과명 줄을 누르면(생약규격집·시험항목 탭의 시험항목 줄과 같다): 검색칸에 과명을 채우고, 그 줄의 생약 줄을 접었다 폈다 하며(+/− 버튼과 같다) 고른 줄로 표시한다.
+// 검색 결과 카드는 만들지 않고, 첫 생약을 저절로 설명창에 열지도 않는다. 생약 줄을 눌러야 열린다
+let famPicked = '';  // 고른 과명(목록 줄 맨 앞에 세로띠)
+function markFamPicked() {
+  comboDropdown.querySelectorAll('.fam-row.picked').forEach(el => el.classList.remove('picked'));
+  if (!famPicked || comboDropdown.querySelector('.fam-leaf:not([hidden]) .fam-herb.selected')) return;  // 설명창에 연 생약 줄이 보이면 세로띠는 그 줄에만
+  const row = [...comboDropdown.querySelectorAll('.fam-row')].find(el => el.dataset.fam === famPicked);
+  if (row) row.classList.add('picked');
+}
 document.addEventListener('click', (ev) => {
   const row = ev.target.closest && ev.target.closest('.fam-row');
   if (!row || !comboDropdown.contains(row)) return;
-  namePin.setTyped(true);  // (과명을 고르면 그 과의 생약명 카드가 보인다)
-  closeComboDropdown(true);
   famPreview = false;
-  searchInput.value = row.dataset.fam;
-  doSearch(row.dataset.fam).then((data) => {
-    searchDone = true;
-    // 과명을 고르면 그 과 카드 목록의 첫 번째 생약을 오른쪽 설명창에 연다
-    const fam = (data.families || []).find(f => f.name === row.dataset.fam) || (data.families || [])[0];
-    if (fam && fam.herbs.length) showDetail(fam.herbs[0].id);
-  });
+  const name = row.dataset.fam;
+  toggleFam(name);
+  famPicked = name;
+  searchInput.value = name;
+  searchDone = true;
+  namePin.typed = false;  // (고정 카드 목록은 그대로 보인다)
+  closeComboDropdown();  // (팝업이면 닫힌다)
+  syncFamFold();
+  markFamPicked();
 });
 // 설명창 기원 문장의 과명 링크를 누르면: 왼쪽 검색 패널의 '과명'을 선택하고, 검색칸에 그 과명을 넣어, 검색 결과 카드에 그 과의 생약명 목록을 보여 준다
 async function searchFamilyFromLink(name) {
@@ -2373,7 +2534,21 @@ async function doSearch(q) {
   if (f.t) data = await doNameSearch(q);          // 생약명(+ 기원을 같이 고르면 입력 중 추천 목록/Enter 기원 카드는 아래에서 따로)
   else if (f.o) data = await doOriginSearch(q);   // 기원만
   else if (f.b) data = await doBodySearch(q);     // 본문만
-  if (f.f) data.families = await showFamilyCards(q, token);
+  if (f.f) {
+    if (isFamilyOnly()) {  // 과명만 선택했을 때: 과명이 아니면 생약명으로 찾는다
+      const fd = await fetchFamilies(q);
+      if (token !== searchToken) return data;
+      if (fd && fd.items.length) { await showFamilyForName(q, fd.items[0].name); return data; }  // 과명이면 그 과를 목록 맨 위에 두고 첫 생약을 설명창에 연다
+      if (!(fd && fd.items.length)) {  // 과명이 아니면 생약명으로 찾아 목록 카드에 그 과의 전체 생약명을 보여 주고 해당 생약을 설명창에 연다(입력 중 검색과 같다)
+        let hd = null;
+        try { hd = await (await fetch('/api/family_herbs?q=' + encodeURIComponent(q))).json(); } catch (e) { hd = null; }
+        if (token !== searchToken) return data;
+        await showFamilyForHerb(q, hd ? hd.groups : []);
+        return data;
+      }
+    }
+    data.families = await showFamilyCards(q, token);
+  }
   return data;
 }
 
@@ -2381,8 +2556,19 @@ async function doSearch(q) {
 searchScopeEl.addEventListener('change', async (ev) => {
   // 세 칸은 서로 배타적이고 늘 하나가 선택되어 있다: 하나를 선택하면 나머지는 해제되고, 선택된 칸을 다른 칸을 고르지 않은 채 다시 눌러도 해제되지 않는다
   if (!ev.target.checked) { ev.target.checked = true; return; }
+  const fromFamily = scopeFamilyEl.checked && ev.target !== scopeFamilyEl;  // 과명에서 다른 범위로 바꾸는가
   searchScopeEl.querySelectorAll('input').forEach(i => { if (i !== ev.target) i.checked = false; });
   clearTimeout(debounceTimer);
+  if (fromFamily && searchInput.value) {  // 과명 범위에서 입력해 둔 검색어는 생약명·기원·본문 범위로 바꾸면 지운다(검색칸 초기화)
+    searchInput.value = '';
+    searchDone = false;
+    famPreview = false;
+    famPicked = '';
+    requestSeq++;
+    resultsBox.style.display = 'none';
+    resultsBox.innerHTML = '';
+    navSet({ q: '' }, 'replace');
+  }
   closeOriginSuggest();
   closeComboDropdown(true);  // 열려 있던 목록(▾)은 닫는다(범위에 따라 내용이 다르다)
   syncScopePlaceholder();
@@ -2812,7 +2998,7 @@ function highlightIn(root, query) {
   });
   const nodes = [];
   while (walker.nextNode()) nodes.push(walker.currentNode);
-  let first = null;
+  let first = null, firstAny = null;
   nodes.forEach(node => {
     const text = node.nodeValue;
     rx.lastIndex = 0;
@@ -2823,7 +3009,8 @@ function highlightIn(root, query) {
       const mark = document.createElement('mark');
       mark.textContent = m[0];
       frag.appendChild(mark);
-      first = first || mark;
+      firstAny = firstAny || mark;
+      if (!first && !mark.closest('.nd-toc-link')) first = mark;  // (목차 줄에 나온 것은 처음 자리로 치지 않는다: 본문에서 처음 나오는 곳이 가운데에 오게)
       last = m.index + m[0].length;
     }
     if (frag) {
@@ -2831,7 +3018,7 @@ function highlightIn(root, query) {
       node.parentNode.replaceChild(frag, node);
     }
   });
-  return first;
+  return first || firstAny;
 }
 
 // 국가생약정보(nifds.go.kr)의 해당 생약 페이지를 새 창으로 여는 버튼("사진정보",

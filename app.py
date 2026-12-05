@@ -1261,6 +1261,20 @@ def api_family_search():
     return jsonify({"q": raw, "total": total, "items": items})
 
 
+@app.route("/api/family_herbs")
+def api_family_herbs():
+    """생약명으로 찾아 과별로 묶는다(과명 범위의 검색칸에 생약명을 입력했을 때의 목록 카드용): 이름에 검색어가 들어 있는 공정서 생약이 속한 과(들)마다 그 과의 전체 생약(herbs)과 건수(count), 검색어가 든 생약의 id(matched).
+    {q, groups: [{name, count, matched, herbs}]} (과명 가나다순)."""
+    raw = (request.args.get("q") or "").strip()
+    q = _normalize(raw)
+    groups = []
+    if q:
+        for fam, lst in sorted(FAMILY_INDEX.items()):
+            matched = [e["id"] for e in lst if q in _normalize(e["korean_name"])]
+            if matched:
+                groups.append({"name": fam, "count": len(lst), "matched": matched, "herbs": [summary(e) for e in lst]})
+    return jsonify({"q": raw, "groups": groups})
+
 @app.route("/api/family/<name>")
 def api_family(name):
     """같은 과(예: 콩과)에 속한 공정서 생약 목록(가나다순)과, 고를 수 있는 전체 과 목록."""
@@ -1633,10 +1647,26 @@ def api_notices():
     if NOTICE_DIR.is_dir():
         for p in sorted(NOTICE_DIR.iterdir(), key=lambda x: x.name):
             if p.is_file() and not p.name.startswith((".", "~$")):
-                items.append({"name": p.stem, "ext": p.suffix.lstrip(".").lower(), "file": p.name})
+                item = {"name": p.stem, "ext": p.suffix.lstrip(".").lower(), "file": p.name}
+                if _notice_as_html(p):
+                    item["html"] = True  # PDF 이지만 PDF 보기 대신 웹 페이지로 보이는 문서
+                    try:
+                        import notice_pdf
+
+                        item["toc"] = notice_pdf.toc(p)  # 목록의 하위 목록(목차)
+                    except Exception as exc:  # noqa: BLE001
+                        print(f"[경고] {p.name} 목차 읽기 실패: {exc}")
+                items.append(item)
     resp = jsonify(items)
     resp.headers["Cache-Control"] = "no-cache"
     return resp
+
+
+def _notice_as_html(path):
+    """고시·예규 PDF 중 PDF 보기 대신 웹 페이지(notice_pdf.py)로 보이는 문서인가."""
+    import notice_pdf
+
+    return path.suffix.lower() == ".pdf" and notice_pdf.supports(path.name)
 
 
 def _notice_path(filename):
@@ -1730,10 +1760,15 @@ def _notice_html(path):
 def api_notice_doc():
     """고시·예규 hwpx 한 개를 설명창에 보일 HTML 로(notice_doc.py). file = 고시검색 폴더의 파일 이름."""
     path = _notice_path(request.args.get("file"))
-    if path.suffix.lower() != ".hwpx":
+    if path.suffix.lower() != ".hwpx" and not _notice_as_html(path):
         abort(400)
     try:
-        html = _notice_html(path)
+        if path.suffix.lower() == ".pdf":
+            import notice_pdf
+
+            html = notice_pdf.pdf_to_html(path)
+        else:
+            html = _notice_html(path)
     except Exception as exc:  # noqa: BLE001
         print(f"[경고] {path.name} 읽기 실패: {exc}")
         abort(500)
@@ -1795,16 +1830,20 @@ def api_notice_search():
     files = [p for p in sorted(NOTICE_DIR.iterdir(), key=lambda x: x.name) if p.is_file() and not p.name.startswith((".", "~$"))]
     for idx, p in enumerate(files):
         name_hit = q in re.sub("[" + _DOT_CHARS + "]", "", _normalize(p.stem))
-        count, page, snippet = 0, 0, None
+        count, page, snippet, snippet_toc = 0, 0, None, False
+        as_html = _notice_as_html(p)  # 웹 페이지로 보이는 PDF 는 쪽 번호·쪽 위치를 알려 주지 않는다(검색어는 본문에서 칠한다)
         if len(q) >= 2:  # 본문은 두 글자 이상일 때만(한 글자는 거의 모든 문서에 나온다)
             for pno, text in enumerate(_notice_pages(p), 1):
                 c, snip = _khp_text_hits(text, q)
                 if c:
+                    toc_like = as_html and bool(snip) and "···" in "".join(snip)  # (웹 페이지 문서) 목차 줄(점선)은 둘레의 글로 보이기에 좋지 않다
+                    if not count or (snippet_toc and not toc_like):
+                        page, snippet, snippet_toc = (pno if p.suffix.lower() == ".pdf" and not as_html else 0), snip, toc_like
                     count += c
-                    if not page:
-                        page, snippet = (pno if p.suffix.lower() == ".pdf" else 0), snip
         if name_hit or count:
             item = {"file": p.name, "name": p.stem, "ext": p.suffix.lstrip(".").lower(), "idx": idx, "count": count, "page": page, "snippet": snippet, "name_hit": name_hit}
+            if as_html:
+                item["html"] = True
             if page and p.suffix.lower() == ".pdf":
                 geo = _notice_hit_geometry(p, page, raw)
                 if geo:
