@@ -1664,9 +1664,15 @@ def api_notices():
 
 def _notice_as_html(path):
     """고시·예규 PDF 중 PDF 보기 대신 웹 페이지(notice_pdf.py)로 보이는 문서인가."""
-    import notice_pdf
+    if path.suffix.lower() != ".pdf":
+        return False
+    try:
+        import notice_pdf
 
-    return path.suffix.lower() == ".pdf" and notice_pdf.supports(path.name)
+        return notice_pdf.supports(path.name)
+    except Exception as exc:  # noqa: BLE001
+        print(f"[경고] notice_pdf 를 불러오지 못했습니다: {exc}")
+        return False
 
 
 def _notice_path(filename):

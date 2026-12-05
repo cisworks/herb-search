@@ -6,6 +6,7 @@ PDF 보기(브라우저 PDF 뷰어) 대신 웹 페이지로 보이게 하려는 
 """
 import base64
 import re
+import unicodedata
 from html import escape
 
 # 문서 파일 이름 -> 설정.
@@ -20,7 +21,7 @@ FORMULA = (
     '<span class="nd-fd"><i>MDD</i> × 100</span></span></div>'
 )
 DOCS = {
-    "한약(생약)의 기준 미설정 잔류농약 적부판정 해설서(식약처, 2023.04.05).pdf": {
+    "한약(생약)의 기준 미설정 잔류농약 적부판정 해설서": {  # 파일 이름이 이 글로 시작하는 PDF (뒤의 "(식약처, 2023.04.05)" 등은 달라도 된다)
         "figures": {
             1: [(188, 666, 406, 718, 13)],  # 표지 아래 기관 로고(원문 비율: 본문 13pt 에 대해 너비 218pt)
             5: [(58, 108, 538, 456, 12)],  # 적부판정 순서도(글자 12pt = 본문 글자 크기에 맞춘다)
@@ -43,8 +44,19 @@ _WS = re.compile(r"\s+")
 _cache = {}
 
 
+def _cfg_for(filename):
+    """파일 이름에 맞는 설정(없으면 None). 이름이 DOCS 의 키로 시작하는 PDF 면 된다(유니코드 정규화·대소문자 차이는 무시)."""
+    n = unicodedata.normalize("NFC", filename or "")
+    if not n.lower().endswith(".pdf"):
+        return None
+    for key, cfg in DOCS.items():
+        if n.startswith(unicodedata.normalize("NFC", key)):
+            return cfg
+    return None
+
+
 def supports(filename):
-    return filename in DOCS
+    return _cfg_for(filename) is not None
 
 
 def _bold(span):
@@ -258,7 +270,7 @@ def toc(path):
     """고시예규 목록의 하위 목록(목차)으로 보일 항목들. 목차 쪽이 없는 문서는 빈 목록."""
     import pymupdf
 
-    cfg = DOCS.get(path.name)
+    cfg = _cfg_for(path.name)
     if not cfg or not cfg.get("toc_page"):
         return []
     st = path.stat()
@@ -364,7 +376,7 @@ def _merge_tables(seq, cfg):
 def pdf_to_html(path):
     import pymupdf
 
-    cfg = dict(DOCS.get(path.name, {}))
+    cfg = dict(_cfg_for(path.name) or {})
     cfg.setdefault("figures", {})
     cfg.setdefault("formulas", {})
     cfg.setdefault("boxes", [])
