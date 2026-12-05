@@ -19,8 +19,8 @@
 .kp-site .result-item.kb-active,
 .kp-site .result-item.selected { background: #edf3fb; }
 /* 의약품등 검색칸 전체 목록에서 고른 품목(분류별이든 아니든): 바탕색 #edf3fb(사용자가 지정한 색) + 왼쪽 테마색 띠 + 굵은 이름 */
-.kp-site #drugDropdown .result-item.picked, .kp-site #refDropdown .result-item.picked { background: #edf3fb; box-shadow: inset 3px 0 0 var(--main); }
-.kp-site #drugDropdown .result-item.picked .rname, .kp-site #refDropdown .result-item.picked .rname { font-weight: 400; color: var(--main-dark); }
+.kp-site #drugDropdown .result-item.picked, .kp-site #refDropdown .result-item.picked, .kp-site #methodDropdown .result-item.picked { background: #edf3fb; box-shadow: inset 3px 0 0 var(--main); }
+.kp-site #drugDropdown .result-item.picked .rname, .kp-site #refDropdown .result-item.picked .rname, .kp-site #methodDropdown .result-item.picked .rname { font-weight: 400; color: var(--main-dark); }
 .kp-site .definition { background: #edf3fb; }
 .kp-site .case-category-label { background: #f7f9fc; }
 .kp-site .detail-width-tip { border-color: #6f7c8c; }
@@ -136,9 +136,16 @@
 .kp-site .result-item[hidden] { display: none; }  /* 접어 둔 하위 항목 줄 */
 .kp-site .ref-row.has-fold .rtext { flex: 0 1 auto; }  /* +/− 버튼이 줄 맨 오른쪽 끝이 아니라 이름 바로 오른쪽에 오게 */
 .kp-site .ref-row .fold-sign { flex: none; margin-left: 8px; align-self: center; cursor: pointer; user-select: none; }  /* 생약시험법·순도시험 줄 오른쪽 +/− 버튼(분류별 목록의 +/− 와 같은 모양) */
-/* 생약시험법 하위 항목: 부모 줄의 이름 글자("35. 생약시험법"의 '생약시험법')보다 더 안쪽에서 시작하게 들여 쓴다 */
-.kp-site .result-item.tm-sub1 { padding-left: 54px; }
-.kp-site .result-item.tm-sub2 { padding-left: 76px; }
+/* 일반시험법 +/− 버튼(35. 생약시험법, 92. 표준품·시약·시액 등, 순도시험): 줄의 왼쪽 여백에 놓는다(번호·이름 칸 바깥). 그래서 버튼이 있는 줄도 없는 줄과 번호·이름이 같은 세로선에 선다.
+   목록(#methodDropdown)의 번호가 있는 줄은 모두 왼쪽 여백을 30px 로 넓혀(원래 16px) 버튼 자리를 만든다. 카드(검색 결과)에서는 버튼이 있는 줄만 넓힌다 */
+.kp-site .ref-row.has-fold-lead { position: relative; padding-left: 30px; }
+.kp-site #methodDropdown .result-item.ref-row:not(.ref-sub) { padding-left: 30px; }
+.kp-site .ref-row .fold-sign.fold-lead { position: absolute; left: 8px; top: 50%; transform: translateY(-50%); margin-left: 0; }
+/* 생약시험법 하위 항목: 부모 줄의 이름 글자("35. 생약시험법"의 '생약시험법')보다 더 안쪽에서 시작하게 들여 쓴다. 검체 채취~순도시험 이름은 모두 같은 세로선, 가. 이물~사. 색소의 번호·이름도 서로 같은 세로선 */
+.kp-site .result-item.tm-sub1 { padding-left: 68px; }
+.kp-site .result-item.tm-sub2 { padding-left: 90px; }
+.kp-site .ref-row .fold-sign.fold-purity { left: 47px; }  /* 순도시험 줄의 버튼: 이름 칸(68px) 바로 왼쪽 */
+.kp-site .result-item[data-par] { padding-left: 56px; }
 .kp-site .result-item.sub-picked { background: #edf3fb; box-shadow: inset 3px 0 0 var(--main); }  /* 카드에서 고른 하위 항목 줄 */  /* 한 단계 더 아래(생약시험법 > 순도시험 > 가. 이물 ...) */
 .kp-body [id^="sub-"] { scroll-margin-top: 16px; }  /* 하위 항목 제목을 맨 위로 맞출 때 화면 맨 위에서 조금 띄운다 */
 .kp-site .result-item.no-link { cursor: default; }  /* 링크 없는 줄(Ⅱ. 제제 각조): 눌러지지 않고 마우스를 올려도 색이 바뀌지 않는다 */
@@ -198,21 +205,8 @@
   .kp-body .kp-tbl { font-size: 0.86em; }
 }
 
-/* 의약품등 검색 전체 목록: 카드 제목 오른쪽의 '분류별' 체크와 분류별 보기(+ / − 로 접고 펴는 제1부·제2부·제2부 분류) */
-/* 카드 제목 | '분류별' 두 칸: 제목 칸이 줄어들고(길면 …), '분류별' 칸은 항상 카드 안에 보인다(화면 오른쪽 밖으로 나가지 않는다) */
+/* 의약품등 검색 전체 목록: 분류별 보기(+ / − 로 접고 펴는 제1부·제2부·제2부 분류). 카드 제목 맨 오른쪽에는 핀 아이콘만 있다 */
 .kp-site #drugDropdown { overflow-x: hidden; }
-.kp-site #drugDropdown .group-label { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 12px; left: 0; }
-.kp-site #drugDropdown { scrollbar-gutter: stable; }  /* 스크롤 막대 자리를 늘 비워 둔다: 분류별을 체크해 목록이 짧아져 막대가 사라져도 "□ 분류별" 위치가 오른쪽으로 밀리지 않는다 */
-.kp-site #drugDropdown .group-label > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.kp-site #drugDropdown .group-label .cls-check { justify-self: end; white-space: nowrap; }
-.kp-site .cls-check { display: inline-flex; align-items: center; gap: 5px; font-size: 0.82rem; font-weight: 600; color: var(--main-dark); cursor: pointer; user-select: none; }
-.kp-site .cls-check input { margin: 0; accent-color: var(--main); cursor: pointer; }
-/* 터치 화면(아이폰·아이패드): 기기마다 크기가 다른 기본 체크 칸 대신, PC 의 기본 체크 칸과 같은 13px 칸을 직접 그린다(크기가 모든 기기에서 PC 와 같다) */
-@media (hover: none), (pointer: coarse), (max-width: 860px) {
-  .kp-site .cls-check input { -webkit-appearance: none; appearance: none; flex: none; position: relative; width: 13px; height: 13px; padding: 0; border: 1.5px solid var(--main); border-radius: 3px; background: #fff; }
-  .kp-site .cls-check input:checked { background: var(--main); }
-  .kp-site .cls-check input:checked::after { content: ""; position: absolute; left: 3px; top: 0; width: 3px; height: 7px; border: solid #fff; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
-}
 .kp-site .cls-head { display: flex; align-items: center; gap: 8px; padding: 9px 16px; font-weight: 700; color: var(--main-dark); background: #f7faff; border-bottom: 1px solid var(--border); cursor: pointer; user-select: none; }
 .kp-site .cls-head:hover, .kp-site .cls-head:focus-visible, .kp-site .cls-head.kb-active { background: #edf3fb; outline: none; }
 .kp-site .cls-sign { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 14.58px; height: 14.58px; border: 1.5px solid var(--main); border-radius: 4px; font-size: 0.648rem; line-height: 1; color: var(--main); background: #fff; }  /* +/- 칸 크기·글자: 설명창 시험항목 버튼 오른쪽 접기 버튼(.toggle-icon)과 같게 */
@@ -223,6 +217,54 @@
 .kp-site .cls-body .cls-body > .result-item { padding-left: 64px; }
 .kp-site .cls-body > .cls-node > .cls-head { padding-left: 40px; background: #fbfcfe; }
 .kp-site .cls-body > .cls-node > .cls-head:hover, .kp-site .cls-body > .cls-node > .cls-head.kb-active { background: #edf3fb; }
+
+/* 분류별 보기(아코디언): 접힌(+) 분류 머리는 제자리에 고정하고, 펼친(−) 분류의 품목 목록(.cls-body.cls-leaf)만 그 안에서 스크롤한다.
+   목록 칸(#drugDropdown)은 스크롤하지 않는다: 펼친 품목 목록의 높이(max-height)를 스크립트(fitClsAccordion)가 남는 높이에 맞춰 정한다 */
+.kp-site #drugDropdown.cls-accordion, .kp-site #refDropdown.cls-accordion { overflow-y: hidden; }
+.kp-site .combo-dropdown.cls-accordion .cls-body.cls-leaf { overflow-y: auto; overflow-x: hidden; }
+/* 통칙·제제총칙·일반정보 탭 목록(#refDropdown): 문서 머리 아래 항목 줄(번호·이름)과 제제총칙 소제목, 하위 항목(ref-sub)을 분류 안 품목처럼 들여 쓴다 */
+.kp-site #refDropdown .cls-body > .result-item { padding-left: 40px; }
+.kp-site #refDropdown .cls-body > .result-item.ref-sub { padding-left: 58px; }
+.kp-site #refDropdown .cls-body > .case-subgroup-label { padding-left: 40px; }
+
+/* 통칙·제제총칙·일반정보 탭, 일반시험법 탭의 전체 목록: 팝업이 아니라 검색칸 아래에 늘 펼쳐져 있는 고정 카드(▾ 단추 없음).
+   목록이 보이는 동안(탭 .list-card-on)에는 같은 탭의 검색 결과 카드(.results)는 숨는다. 검색어를 입력하면 목록이 숨고 검색 결과가 나온다 */
+.kp-site .combo-dropdown.pinned-list { position: static; margin-top: 48px; margin-bottom: 24px; box-shadow: none; z-index: auto; }
+@media (max-width: 860px) { .kp-site .combo-dropdown.pinned-list { margin-top: 24px; margin-bottom: 12px; } }
+/* 카드(목록·검색 결과)의 세로 위치: 검색칸 아래에 선택상자 줄(제목/본문)이 있는 탭(의약품 등, 일반시험법)과 없는 탭(통칙·제제총칙·일반정보)이 같다.
+   선택상자 줄이 차지하는 높이(줄 17px + 위 여백 8px = 25px)만큼 카드 위 여백을 줄여, 선택상자 줄이 그 여백 안에 들어가게 한다 */
+@media (min-width: 861px) {  /* PC 화면에서만(모바일은 위 여백이 24px 라 선택상자 줄이 들어가지 않으므로 그대로 둔다) */
+  /* 세 사이트(생약·약전·식품) 검색 카드의 윗면은 PC 에서 모두 같은 높이(280px)다: 검색 범위 줄(제목/본문) 아래는 그 줄 바닥(248px)에서 32px, 줄이 없는 통칙 탭은 검색칸 바닥(223px)에서 57px */
+  .kp-site #drugTab .results, .kp-site #drugTab .pinned-list, .kp-site #methodTab .results, .kp-site #methodTab .pinned-list { margin-top: 32px; }
+  .kp-site #refTab .results, .kp-site #refTab .pinned-list { margin-top: 57px; }
+}
+.kp-site #refTab.pinned-on #refToggle, .kp-site #methodTab.pinned-on #methodToggle { display: none; }  /* 핀을 꽂은 동안(고정 카드)만 ▼ 단추가 없다. 핀을 풀면 ▼ 가 생긴다 */
+.kp-site #refTab.pinned-on .search-box input, .kp-site #methodTab.pinned-on .search-box input { padding-right: 14px; }
+/* 카드 제목 맨 오른쪽의 핀 아이콘(꽂은 상태: 곧게, 진한 색 / 푼 상태: 45도 기울여 옅게) */
+.kp-site .group-label.has-pin { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.kp-site .group-label.has-pin > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* 평면 목록은 목록 칸이 스크롤돼 스크롤바(--sbw)만큼 제목이 좁아지므로, 분류별 목록에서도 그만큼 오른쪽을 비워 분류/핀 단추가 좌우로 움직이지 않게 한다 */
+.kp-site .combo-dropdown .group-label.has-pin { padding-right: 8px; }  /* 핀과 스크롤바(오른쪽 끝) 사이 간격: 세 탭 모두 같다 */
+.kp-site .combo-dropdown.cls-accordion .group-label.has-pin { padding-right: calc(8px + var(--sbw, 0px)); }
+.kp-site #drugDropdown .view-btn { margin-right: -8px; }  /* 보기 아이콘과 핀 사이 간격(제목 줄의 gap 8px 을 없앤다) */
+.kp-site .group-label.has-pin > span:first-child { flex: 1 1 auto; white-space: nowrap; }
+.kp-site .view-btn { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 22px; margin: -2px 0 -2px auto; padding: 0; border: none; border-radius: 5px; background: transparent; color: var(--main-dark); cursor: pointer; }
+.kp-site .view-btn:hover, .kp-site .view-btn:focus-visible { outline: none; background: #dde6f1; }
+.kp-site .pin-btn { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; margin: -2px -4px -2px 0; padding: 0; border: none; border-radius: 5px; background: transparent; color: var(--sub); cursor: pointer; }
+.kp-site .pin-btn svg { transform: rotate(45deg); opacity: .7; transition: transform .15s, opacity .15s; }
+.kp-site .pin-btn.on { color: var(--main-dark); }
+.kp-site .pin-btn.on svg { transform: none; opacity: 1; }
+.kp-site .pin-btn:hover, .kp-site .pin-btn:focus-visible { background: #dde6f1; outline: none; }
+/* 검색 결과 카드 제목 맨 오른쪽의 x 버튼(검색 결과를 닫고 목록 카드를 보여 준다) */
+.kp-site .group-label.has-close { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.kp-site .card-close { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; margin: -2px -4px -2px 0; padding: 0; border: none; border-radius: 5px; background: transparent; color: var(--sub); cursor: pointer; }
+.kp-site .card-close:hover, .kp-site .card-close:focus-visible { background: #dde6f1; color: var(--main-dark); outline: none; }
+.kp-site #refTab .search-box input, .kp-site #methodTab .search-box input { padding-right: 14px; }
+.kp-site #refTab.list-card-on #refResults, .kp-site #methodTab.list-card-on #methodResults { display: none !important; }
+/* 의약품 등 탭: '분류별'을 체크해 목록이 고정 카드인 동안(#drugTab.pinned-on)은 ▾ 단추가 없고, 목록이 보이는 동안 검색 결과 카드는 숨는다 */
+.kp-site #drugTab.pinned-on #drugToggle { display: none; }
+.kp-site #drugTab.pinned-on .search-box input { padding-right: 14px; }
+.kp-site #drugTab.list-card-on #drugResults, .kp-site #drugTab.list-card-on #textResults { display: none !important; }
 
 /* 탭/공백으로 열을 맞춰 쓴 줄(배지 조성 "L-시스틴 0.5 g" 등, 원문은 표가 아니다): 테두리 없는 표로 그려 숫자와 단위의 세로 위치를 가장 긴 왼쪽 항목 기준으로 맞춘다 */
 .kp-body table.kp-aligntbl { border-collapse: collapse; margin-top: 0; margin-bottom: 0.5em; max-width: 100%; }

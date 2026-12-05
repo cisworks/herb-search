@@ -636,9 +636,11 @@ function closeComboDropdown() {
 // 짧을 때). 팝업이 열려 있는 동안만 패널의 overflow를 풀어 팝업이 패널 밖으로
 // 그대로 펼쳐지게 한다.
 function syncDropdownOpenClass() {
-  const open = comboDropdown.style.display === 'block' || testItemDropdown.style.display === 'block'
+  const testPinnedShown = testItemDropdown.classList.contains('pinned-list') && testItemDropdown.style.display === 'block';  // (늘 펼쳐진 고정 카드 목록은 팝업이 아니므로 세지 않는다)
+  const open = comboDropdown.style.display === 'block' || (testItemDropdown.style.display === 'block' && !testPinnedShown)
     || prepDropdown.style.display === 'block' || originDropdown.style.display === 'block';
   document.querySelector('.left-panel').classList.toggle('dropdown-open', open);
+  document.getElementById('testTab').classList.toggle('list-card-on', testPinnedShown);  // 고정 목록 카드가 보이는 동안(아래에 결과 카드가 이어진다)
 }
 
 // 배경 그림(detailPlaceholder)의 아래끝은 항상 "창 아래끝 - 24px"에
@@ -687,7 +689,7 @@ function activateTab(tabId) {
   closeOriginSuggest();
   closeTestItemDropdown();
   closePrepDropdown();
-  if (tabId === 'testTab') fitTestResultsHeight();
+  if (tabId === 'testTab') { fitTestResultsHeight(); showDefaultTestList(); }  // 생약규격집·시험항목 탭은 목록이 고정 카드로 늘 보인다
   if (tabId === 'prepTab') fitPrepResultsHeight();
 }
 // 그 탭의 검색칸에 커서를 놓아 바로 입력할 수 있게 한다: 탭을 누를 때, 처음 열 때, 뒤로/앞으로 가기로 상태가 복원될 때.
@@ -712,7 +714,7 @@ tabButtons.forEach(btn => {
 // 동작(탭 전환, 시험항목 선택, 상세 열기)마다 history에 쌓는다. 검색어는 글자를 칠
 // 때마다 바뀌므로 쌓지 않고 현재 항목만 갱신(replace)한다. 뒤로/앞으로를 누르면
 // popstate에서 그 시점의 상태를 화면에 다시 그린다(복원 중에는 새로 쌓지 않는다).
-let navState = { tab: 'nameTab', q: '', testMode: 'doc', testIdx: -1, testQ: '', view: null };
+let navState = { tab: 'nameTab', q: '', testMode: 'doc', testIdx: -1, testSub: '', testQ: '', view: null };
 let navLast = JSON.stringify(navState);
 let navRestoring = false;
 history.replaceState(JSON.parse(navLast), '');
@@ -750,18 +752,21 @@ async function applyNav(st) {
       }
     }
     if (st.testMode !== navState.testMode) setTestMode(st.testMode);
-    if (st.testIdx !== navState.testIdx) {
+    if (st.testIdx !== navState.testIdx || (st.testSub || '') !== (navState.testSub || '')) {
       if (st.testIdx >= 0) {
-        await selectTestEntry(st.testIdx);
+        await selectTestEntry(st.testIdx, st.testSub || '');
       } else {
         testItemInput.value = '';
         testResultsBox.style.display = 'none';
         testResultsBox.innerHTML = '';
+        testTypedSearch = false;
+        markTestPicked();
+        showDefaultTestList();
       }
     }
-    if ((st.testMode === 'doc' || st.testMode === 'notice') && st.testIdx < 0 && (st.testQ || '') !== (navState.testQ || '')) {  // 생약규격집·고시예규 검색어
+    if ((st.testMode === 'doc' || st.testMode === 'notice' || st.testMode === 'item') && st.testIdx < 0 && (st.testQ || '') !== (navState.testQ || '')) {  // 시험항목·생약규격집·고시예규 검색어
       testItemInput.value = st.testQ || '';
-      if (st.testQ) await (st.testMode === 'notice' ? doNoticeSearch(st.testQ) : doKhpSearch(st.testQ));
+      if (st.testQ) await (st.testMode === 'notice' ? doNoticeSearch(st.testQ) : st.testMode === 'item' ? doItemSearch(st.testQ) : doKhpSearch(st.testQ));
       else { testResultsBox.style.display = 'none'; testResultsBox.innerHTML = ''; }
     }
     if (!st.view) {
@@ -837,9 +842,9 @@ const testScopeNoticeEl = testScopeEl.querySelector('input[value=notice]');
 const testMode = () => (testScopeItemEl.checked ? 'item' : testScopeNoticeEl.checked ? 'notice' : 'doc');  // 'notice' = 고시예규(고시검색 폴더의 파일 이름 목록)
 const testList = () => (testMode() === 'item' ? TEST_ITEMS : KHP_TABS);
 function syncTestPlaceholder() {
-  // 시험항목 범위는 목록에서만 고르는 읽기 전용 칸, 생약규격집 범위는 검색어를 입력할 수 있다(1.~4. 본문에서 찾는다)
-  testItemInput.readOnly = testMode() === 'item';  // 시험항목 범위만 목록에서 고른다(생약규격집·고시예규는 검색어를 입력할 수 있다)
-  testItemInput.placeholder = testMode() === 'item' ? '시험항목을 선택하세요.' : '검색어를 입력하거나 목록에서 선택하세요.';
+  // 세 범위 모두 검색어를 입력할 수 있다(시험항목: 항목 이름에서, 생약규격집: 1.~4. 본문에서, 고시예규: 이름·본문에서 찾는다)
+  testItemInput.readOnly = false;
+  testItemInput.placeholder = testMode() === 'item' ? '시험항목을 입력하거나 선택하세요.' : '검색어를 입력하거나 목록에서 선택하세요.';
 }
 syncTestPlaceholder();
 // 범위 칸 표시를 mode 에 맞춘다(뒤로/앞으로 가기로 화면을 복원할 때도 쓴다)
@@ -851,12 +856,14 @@ function setTestMode(mode) {
   testItemInput.value = '';
   testResultsBox.style.display = 'none';
   testResultsBox.innerHTML = '';
+  testTypedSearch = false;
+  showDefaultTestList();  // 새 범위의 목록 카드
 }
 testScopeEl.addEventListener('change', (ev) => {
   // 둘은 서로 배타적이고 늘 하나가 선택되어 있다(선택된 칸을 다른 칸을 고르지 않은 채 다시 눌러도 해제되지 않는다)
   if (!ev.target.checked) { ev.target.checked = true; return; }
   setTestMode(ev.target.value);
-  navSet({ testMode: ev.target.value, testIdx: -1, testQ: '' });
+  navSet({ testMode: ev.target.value, testIdx: -1, testSub: '', testQ: '' });
 });
 
 let khpDocsCache = null;
@@ -917,38 +924,165 @@ function fitNoticeNames(root) {
   });
 }
 window.addEventListener('resize', () => { fitNoticeNames(testItemDropdown); fitNoticeNames(testResultsBox); });
+// 목록 카드의 핀(약전 검색과 같다): 기본은 핀을 꽂은 상태(검색 범위 줄 아래의 고정 카드)이고, 핀을 누르면 카드가 없어지고 검색칸 오른쪽에 ▾ 가 생긴다(▾ 로 여는 팝업).
+// 팝업의 제목에도 핀이 있어 누르면 다시 고정 카드가 된다. 이 브라우저에 기억해 둔다.
+const TEST_PIN_KEY = 'hpListPin';
+let testPinned = (() => { try { return JSON.parse(localStorage.getItem(TEST_PIN_KEY) || '{}').test !== false; } catch (e) { return true; } })();
+let testTypedSearch = false;  // true: 검색칸에 입력해 찾은 검색 결과를 보이는 중(고정 목록 카드는 숨는다). false: 목록 카드가 보인다
+let testOpenToken = 0;        // 목록을 받아 오는 동안 닫기/검색어 입력이 있으면 그 열기를 취소하려고
+const TEST_PIN_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z"/></svg>';
+const testPinTitle = (on) => on ? '고정 해제: 목록 카드를 없애고 검색칸 오른쪽 ▾ 로 엽니다' : '고정: 목록을 카드로 항상 보여 줍니다';
+function testPinBtnHtml() {
+  return `<button type="button" class="pin-btn${testPinned ? ' on' : ''}" aria-pressed="${testPinned}" aria-label="목록 카드 고정" title="${testPinTitle(testPinned)}">${TEST_PIN_SVG}</button>`;
+}
+function syncTestPinned() {
+  const testTabEl = document.getElementById('testTab');
+  if (testPinned !== testItemDropdown.classList.contains('pinned-list')) {
+    testItemDropdown.classList.toggle('pinned-list', testPinned);
+    testTabEl.classList.toggle('pinned-on', testPinned);
+    if (testPinned) testScopeEl.after(testItemDropdown);  // 검색 범위 줄 아래, 결과 카드 위
+    else testItemToggle.after(testItemDropdown);          // 검색칸 안(팝업)
+    syncDropdownOpenClass();
+  }
+  testItemDropdown.querySelectorAll('.pin-btn').forEach(b => { b.classList.toggle('on', testPinned); b.setAttribute('aria-pressed', testPinned); b.title = testPinTitle(testPinned); });
+}
+function toggleTestPin() {
+  const wasOpen = testItemDropdown.style.display === 'block';
+  testPinned = !testPinned;
+  try { localStorage.setItem(TEST_PIN_KEY, JSON.stringify({ test: testPinned })); } catch (e) { /* 저장 못 해도 이번 화면에서는 그대로 쓴다 */ }
+  syncTestPinned();
+  if (!testPinned) closeTestItemDropdown();  // 핀을 풀면 카드가 없어지고 ▾ 만 남는다
+  else if (!wasOpen) showDefaultTestList();
+  fitTestItemDropdownHeight();
+}
+// 목록에서 고른 항목을 표시한다(고른 항목은 navState.testIdx)
+function markTestPicked() {
+  testItemDropdown.querySelectorAll('.result-item.picked').forEach(el => el.classList.remove('picked'));
+  if (navState.testMode !== testMode() || navState.testIdx < 0) return;
+  const sub = testMode() === 'doc' ? (navState.testSub || '') : '';  // 생약시험법의 하위 항목(확인시험법·함량시험법)을 골랐으면 그 줄을 표시한다
+  const row = [...testItemDropdown.querySelectorAll(`.result-item[data-idx="${navState.testIdx}"]`)].find(el => (el.dataset.sub || '') === sub);
+  if (row) row.classList.add('picked');
+}
+// 생약규격집 목록의 +/− 버튼(약전 검색의 일반시험법 목록과 같다): '3. 생약시험법' 줄은 하위 항목(확인시험법, 함량시험법)을, 그 하위 항목 줄은 그 시험법이 적용되는 생약(공정서 품목) 줄들을 접고 편다.
+// 처음에는 모두 + (접힌 상태)이고, 목록을 다시 열어도 유지한다. 카드(검색 결과)로는 보이지 않고, 목록 안에서 펼쳐 본다
+const testFold = { tm: false, '확인시험법': false, '함량시험법': false };
+const TEST_METHOD_SUBS = ['확인시험법', '함량시험법'];
+function testFoldSignHtml(key) {
+  const t = testFold[key] ? '하위 항목 접기' : '하위 항목 펼치기';
+  return `<span class="fold-sign" data-fold="${key}" role="button" aria-label="${t}" title="${t}">${testFold[key] ? '−' : '+'}</span>`;
+}
+function applyTestFold() {
+  testItemDropdown.querySelectorAll('.result-item[data-sub]').forEach(r => { r.hidden = !testFold.tm; });
+  testItemDropdown.querySelectorAll('.result-item[data-par]').forEach(r => { r.hidden = r.dataset.par.startsWith('it') ? !testFold[r.dataset.par] : !(testFold.tm && testFold[r.dataset.par]); });  // (시험항목 목록의 'it0'… 은 시험항목 줄 하나가 펼침 기준이다)
+  testItemDropdown.querySelectorAll('.fold-sign').forEach(sg => {
+    const open = testFold[sg.dataset.fold];
+    const t = open ? '하위 항목 접기' : '하위 항목 펼치기';
+    sg.textContent = open ? '−' : '+';
+    sg.title = t;
+    sg.setAttribute('aria-label', t);
+  });
+}
+function toggleTestFold(key) {
+  testFold[key] = !testFold[key];
+  if (testFold[key] && key.startsWith('it')) loadTestItemHerbs(Number(key.slice(2)));
+  applyTestFold();
+}
+// 시험항목 목록의 +/− 버튼: 시험항목 줄 아래에 그 시험항목이 있는 생약(공정서 품목) 줄들을 접고 편다. 처음 펼칠 때 한 번 받아 둔다(/api/test_item_search)
+const testItemHerbs = {};  // 시험항목 번호 -> 생약 목록
+async function loadTestItemHerbs(idx) {
+  const row = testItemDropdown.querySelector(`.result-item[data-idx="${idx}"]:not([data-par])`);
+  if (!row || testItemDropdown.querySelector(`.result-item[data-par="it${idx}"]`)) return;  // 이미 그려져 있다
+  if (!testItemHerbs[idx]) {
+    try { testItemHerbs[idx] = await (await fetch('/api/test_item_search?item=' + encodeURIComponent(TEST_ITEMS[idx].keywords.join(',')))).json(); } catch (e) { return; }
+  }
+  const row2 = testItemDropdown.querySelector(`.result-item[data-idx="${idx}"]:not([data-par])`);  // (기다리는 사이 목록을 다시 그렸을 수 있다)
+  if (!row2 || testItemDropdown.querySelector(`.result-item[data-par="it${idx}"]`)) return;
+  row2.insertAdjacentHTML('afterend', testItemHerbs[idx].map(it => `<div class="result-item test-herb" data-id="${it.id}" data-par="it${idx}"${testFold['it' + idx] ? '' : ' hidden'}><span class="rname">${escapeHtml(it.name_primary || it.korean_name)}</span></div>`).join(''));
+  applyShownHighlight();
+}// 고정 카드 목록은 검색어를 입력해 찾는 중이 아닐 때 늘 보인다
+function showDefaultTestList() {
+  if (testPinned && !testTypedSearch) openTestItemDropdown();
+}
 async function openTestItemDropdown() {
+  const token = ++testOpenToken;
+  const pin = testPinBtnHtml();
   if (testMode() === 'notice') {
     const list = await fetchNotices();
-    if (testMode() !== 'notice') return;  // 기다리는 사이 범위를 바꿨다
-    testItemDropdown.innerHTML = `<div class="group-label">고시·예규 전체 목록 (${list.length})</div>`
+    if (token !== testOpenToken || testMode() !== 'notice') return;  // 기다리는 사이 닫았거나 범위를 바꿨다
+    testItemDropdown.dataset.mode = 'notice';
+    testItemDropdown.innerHTML = `<div class="group-label has-pin"><span>고시·예규 전체 목록 (${list.length})</span>${pin}</div>`
       + (list.length ? list.map((n, i) => noticeRowHtml(n, i, n.name === testItemInput.value)).join('') : '<div class="empty-msg">고시검색 폴더에 파일이 없습니다.</div>');
     testItemDropdown.querySelectorAll('.result-item[data-idx]').forEach(el => {
       el.addEventListener('click', () => selectTestEntry(Number(el.dataset.idx)));
     });
     testItemDropdown.style.display = 'block';
+    markTestPicked();
     syncDropdownOpenClass();
     fitTestItemDropdownHeight();
     fitNoticeNames(testItemDropdown);
     return;
   }
-  testItemDropdown.innerHTML = testList().map((t, i) => `
-    <div class="result-item" data-idx="${i}">
+  const list = testList();
+  const isDoc = testMode() === 'doc';
+  const docs = isDoc ? await getKhpDocs() : null;
+  if (token !== testOpenToken || testMode() !== (isDoc ? 'doc' : 'item')) return;  // 기다리는 사이 닫았거나 범위를 바꿨다
+  const mdoc = isDoc ? docs.find(d => d.key === 'method') : null;
+  testItemDropdown.dataset.mode = testMode();
+  // 생약규격집 목록: '3. 생약시험법' 줄은 왼쪽 +/− 버튼으로 하위 항목(확인시험법, 함량시험법)을 접고 편다. 하위 항목 줄도 +/− 버튼으로 그 시험법의 생약 줄들을 접고 편다
+  testItemDropdown.innerHTML = `<div class="group-label has-pin"><span>${testMode() === 'item' ? '시험항목' : '생약규격집'} 전체 목록 (${list.length})</span>${pin}</div>`
+    + list.map((t, i) => {
+      const fold = isDoc && t.key === 'method';
+      const itemFold = !isDoc;  // 시험항목 목록은 모든 줄에 +/− 버튼(그 시험항목이 있는 생약 줄을 접고 편다)
+      return `
+    <div class="result-item${fold || itemFold ? ' has-fold-lead' : ''}" data-idx="${i}">${fold ? testFoldSignHtml('tm') : itemFold ? testFoldSignHtml('it' + i) : ''}
       <span class="rname">${escapeHtml(t.label)}</span>
     </div>
-  `).join('');
+  ` + (fold && mdoc ? TEST_METHOD_SUBS.map(s => {
+        const g = (mdoc.groups || []).find(x => x.label === s);
+        return `<div class="result-item test-sub has-fold-lead" data-idx="${i}" data-sub="${s}"${testFold.tm ? '' : ' hidden'}>${testFoldSignHtml(s)}<span class="rname">${s}</span></div>`
+          + (g ? g.items.map(it => `<div class="result-item test-herb" data-id="${it.id}" data-par="${s}"${testFold.tm && testFold[s] ? '' : ' hidden'}><span class="rname">${escapeHtml(it.name_primary || it.korean_name)}</span></div>`).join('') : '');
+      }).join('') : '');
+    }).join('');
   testItemDropdown.querySelectorAll('.result-item').forEach(el => {
-    el.addEventListener('click', () => selectTestEntry(Number(el.dataset.idx)));
+    el.addEventListener('click', (ev) => {
+      const sign = ev.target.closest('.fold-sign');
+      if (sign) { toggleTestFold(sign.dataset.fold); return; }  // +/− 버튼: 하위 항목만 접고 편다(고르는 것은 아니다)
+      if (el.dataset.par) {  // 시험법에 적용되는 생약 줄: 그 생약을 오른쪽 설명창에 연다(목록은 그대로)
+        closeTestItemDropdown(true);
+        showDetail(el.dataset.id);
+        return;
+      }
+      if (el.dataset.sub) { toggleTestFold(el.dataset.sub); selectKhpTab(Number(el.dataset.idx), el.dataset.sub); return; }  // 하위 항목 줄: 누를 때마다 열렸다 닫히고(+/− 버튼과 같다), 그 시험법의 첫 생약을 설명창에 연다
+      if (el.classList.contains('has-fold-lead')) toggleTestFold(isDoc ? 'tm' : 'it' + el.dataset.idx);  // 생약시험법(시험항목) 줄을 누를 때마다 하위 항목이 열렸다 닫힌다(+/− 버튼과 같고, 그 항목을 고르는 것도 그대로)
+      selectTestEntry(Number(el.dataset.idx));
+    });
   });
   testItemDropdown.style.display = 'block';
+  if (!isDoc) Object.keys(testFold).filter(k => k.startsWith('it') && testFold[k]).forEach(k => loadTestItemHerbs(Number(k.slice(2))));  // (펼쳐 둔 시험항목은 생약 줄까지 다시 그린다)
+  markTestPicked();
   syncDropdownOpenClass();
   fitTestItemDropdownHeight();
+  applyShownHighlight();
 }
-
-function closeTestItemDropdown() {
+// keepPinned: 항목을 고르는 등으로 불릴 때, 고정 카드 목록은 닫지 않는다(팝업만 닫힌다)
+function closeTestItemDropdown(keepPinned) {
+  if (keepPinned && testItemDropdown.classList.contains('pinned-list')) return;
+  testOpenToken += 1;
   testItemDropdown.style.display = 'none';
   syncDropdownOpenClass();
 }
+// 시험항목 목록의 생약 줄(+ 로 펼친 뒤 나중에 그려진 줄): 그 생약을 오른쪽 설명창에 연다(그 시험항목이 강조되어 보인다. 목록은 그대로)
+testItemDropdown.addEventListener('click', (ev) => {
+  const herb = ev.target.closest('.result-item.test-herb[data-par^="it"]');
+  if (!herb) return;
+  closeTestItemDropdown(true);
+  showDetail(herb.dataset.id, TEST_ITEMS[Number(herb.dataset.par.slice(2))]);
+});
+testItemDropdown.addEventListener('click', (ev) => {
+  if (!ev.target.closest('.pin-btn')) return;
+  ev.stopPropagation();
+  toggleTestPin();
+});
 
 // 목록은 css의 기본 max-height(60vh)만 쓰면 창이 넓어도
 // 그 비율에 갇혀 불필요하게 스크롤이 생길 수 있다. 생약 검색 탭의
@@ -960,32 +1094,41 @@ function fitTestItemDropdownHeight() {
   const top = testItemDropdown.getBoundingClientRect().top;
   const bottomGap = 24;
   const height = window.innerHeight - top - bottomGap;
-  testItemDropdown.style.maxHeight = Math.max(160, height) + 'px';
+  let max = Math.max(160, height);
+  if (testItemDropdown.classList.contains('pinned-list') && testResultsBox.style.display !== 'none' && testResultsBox.children.length) {
+    // 고정 카드 목록 아래에 결과 카드가 이어질 때는 목록이 남는 높이의 40%까지만 차지한다(그보다 짧으면 내용만큼)
+    testItemDropdown.style.maxHeight = '';
+    const nat = testItemDropdown.scrollHeight + 2;
+    max = Math.min(nat, Math.max(160, Math.floor(height * 0.4), Math.min(nat, 300)));  // (300px 안에 다 들어가는 짧은 목록은 스크롤 없이 다 보인다)
+  }
+  testItemDropdown.style.maxHeight = max + 'px';
 }
+// 결과 카드가 나타나거나 사라지면 목록 카드와 결과 카드의 높이를 다시 맞춘다
+new MutationObserver(() => requestAnimationFrame(() => { fitTestItemDropdownHeight(); fitTestResultsHeight(); }))
+  .observe(testResultsBox, { childList: true, attributes: true, attributeFilter: ['style'] });
 window.addEventListener('resize', fitTestItemDropdownHeight);
 
-function selectTestEntry(idx) {
+function selectTestEntry(idx, sub) {
   if (testMode() === 'notice') return selectNotice(idx);
-  return testMode() === 'item' ? selectTestItem(TEST_ITEMS[idx]) : selectKhpTab(idx);
+  return testMode() === 'item' ? selectTestItem(TEST_ITEMS[idx]) : selectKhpTab(idx, sub);
 }
 
 // 고시예규 고르기: 검색칸에 그 파일 이름을 넣고, 아래 카드에 고시·예규 목록(고른 것을 표시)을 보인다
 async function selectNotice(idx) {
-  closeTestItemDropdown();
+  closeTestItemDropdown(true);
   const list = noticeList.length ? noticeList : await fetchNotices();
   const n = list[idx];
   if (!n) return;
   testItemInput.value = n.name;
   khpSearchSeq++;
   khpSearchDone = true;  // (고른 뒤 칸을 누르면 이름 전체를 블록 선택한다)
+  testTypedSearch = false;
   navSet({ testMode: 'notice', testIdx: idx, testQ: '' });
-  testResultsBox.style.display = 'flex';
-  testResultsBox.innerHTML = `<div class="result-group"><div class="group-label">고시·예규 (${list.length})</div>${list.map((x, i) => noticeRowHtml(x, i, i === idx)).join('')}</div>`;
-  testResultsBox.querySelectorAll('.result-item[data-idx]').forEach(el => {
-    el.addEventListener('click', () => selectNotice(Number(el.dataset.idx)));
-  });
-  fitTestResultsHeight();
-  fitNoticeNames(testResultsBox);
+  markTestPicked();
+  testItemDropdown.querySelectorAll('.notice-row').forEach(el => el.classList.toggle('notice-picked', Number(el.dataset.idx) === idx));
+  // 목록에서 고른 항목은 검색 결과 카드를 만들지 않는다(목록 카드가 고른 항목을 표시한다)
+  testResultsBox.style.display = 'none';
+  testResultsBox.innerHTML = '';
   if (!navRestoring) showNotice(n);  // 오른쪽 설명창에 그 고시·예규의 내용을 연다(뒤로/앞으로 가기로 복원하는 중에는 설명창 복원이 따로 한다)
 }
 
@@ -995,6 +1138,7 @@ async function selectNotice(idx) {
 const noticeGeo = (it) => (it && it.y != null && it.ph ? { y: it.y, pw: it.pw, ph: it.ph } : null);
 async function doNoticeSearch(q) {
   const seq = ++khpSearchSeq;
+  testTypedSearch = true;
   closeTestItemDropdown();
   let data = null;
   try { data = await (await fetch('/api/notice_search?q=' + encodeURIComponent(q))).json(); } catch (e) { data = null; }
@@ -1019,7 +1163,7 @@ async function doNoticeSearch(q) {
     fitTestResultsHeight();
     fitNoticeNames(testResultsBox);
   }
-  navSet({ testMode: 'notice', testIdx: -1, testQ: q }, 'replace');
+  navSet({ testMode: 'notice', testIdx: -1, testSub: '', testQ: q }, 'replace');
   khpSearchDone = true;
   return data;
 }
@@ -1092,28 +1236,17 @@ async function showNotice(n, opts = {}) {
 }
 
 async function selectTestItem(testItem) {
-  closeTestItemDropdown();
+  closeTestItemDropdown(true);
   testItemInput.value = testItem.label;
+  testTypedSearch = false;
   navSet({ testMode: 'item', testIdx: TEST_ITEMS.indexOf(testItem), testQ: '' });
+  markTestPicked();
   const res = await fetch('/api/test_item_search?item=' + encodeURIComponent(testItem.keywords.join(',')));
   const items = await res.json();
-  testResultsBox.style.display = 'flex';
-  // 확인시험/정량법은 생약제제에 적용하는 시험법(6. [별표 6] 생규집_Ⅵ. 생약시험법)의 이름도 한 목록에 합쳐서 온다
-  const merged = testItem.keywords.length === 1 && (testItem.keywords[0] === '확인시험' || testItem.keywords[0] === '정량법');
-  const rows = items.length
-    ? items.map(testResultRowHtml).join('')
-    : `<div class="empty-msg">"${escapeHtml(testItem.label)}" 항목이 있는 품목이 없습니다.</div>`;
-  testResultsBox.innerHTML = `
-    <div class="result-group">
-      <div class="group-label">${merged ? '공정서·생약제제' : '공정서'} (${items.length})</div>
-      ${rows}
-    </div>
-  `;
-  testResultsBox.querySelectorAll('.result-item').forEach(el => {
-    el.addEventListener('click', () => showDetail(el.dataset.id, testItem));
-  });
-  applyShownHighlight();
-  fitTestResultsHeight();
+  // 목록에서 고른 항목은 검색 결과 카드를 만들지 않는다(목록 카드가 고른 항목을 표시한다)
+  testResultsBox.style.display = 'none';
+  testResultsBox.innerHTML = '';
+  if (testItemDropdown.style.display !== 'block') showDefaultTestList();  // (이름을 입력해 찾은 결과에서 골랐으면 숨어 있던 목록 카드가 다시 보인다)
   // 시험항목을 고르면 그 목록의 첫 번째 생약을 오른쪽 설명창에 연다(그 시험항목이 강조되어 보인다). 뒤로/앞으로 가기로 화면을 복원하는 중에는 열지 않는다
   if (items.length && !navRestoring) {
     await showDetail(items[0].id, testItem);
@@ -1121,43 +1254,25 @@ async function selectTestItem(testItem) {
   }
 }
 
-async function selectKhpTab(idx) {
-  closeTestItemDropdown();
+// sub: 생약시험법의 하위 항목('확인시험법' 또는 '함량시험법')을 골랐을 때 그 이름. 그 묶음의 카드만 보인다
+async function selectKhpTab(idx, sub = '') {
+  closeTestItemDropdown(true);
   const tab = KHP_TABS[idx];
-  testItemInput.value = tab.label;
+  if (tab.key !== 'method' || !TEST_METHOD_SUBS.includes(sub)) sub = '';
+  testItemInput.value = sub ? `${tab.label} · ${sub}` : tab.label;
   khpSearchSeq++;  // (입력해서 찾는 중이던 검색은 버린다)
   khpSearchDone = true;  // (목록에서 고른 뒤에도 칸을 누르면 이름 전체를 블록 선택한다)
-  navSet({ testMode: 'doc', testIdx: idx, testQ: '' });
+  testTypedSearch = false;
+  navSet({ testMode: 'doc', testIdx: idx, testSub: sub, testQ: '' });
+  if (sub && navRestoring) { testFold.tm = true; testFold[sub] = true; applyTestFold(); }  // 뒤로/앞으로 가기로 하위 항목 선택을 복원하면 그 줄이 보이게 펼친다
+  markTestPicked();
   const doc = (await getKhpDocs()).find(d => d.key === tab.key);
   if (!doc) return;
-  // 카드 목록: 생약시험법은 확인시험법/함량시험법 두 묶음, 나머지는 그 문서 하나
-  const groups = doc.groups || [{ label: '생규집', items: [{ id: doc.id, korean_name: tab.label.replace(/^\d+\.\s*/, '') }] }];
-  testResultsBox.style.display = 'flex';
-  // 생약시험법의 확인시험법/함량시험법 카드는 제목 오른쪽 끝의 +/− 버튼으로 펼치고 닫는다(아이폰·아이패드 등 터치 기기에서만 보인다)
-  const toggleBtn = doc.groups ? '<button type="button" class="group-toggle" aria-expanded="true" aria-label="목록 접기" title="목록 접기">−</button>' : '';
-  testResultsBox.innerHTML = groups.map(g => `
-    <div class="result-group">
-      <div class="group-label${toggleBtn ? ' has-toggle' : ''}"><span>${escapeHtml(g.label)} (${g.items.length})</span>${toggleBtn}</div>
-      ${g.items.map(khpResultRowHtml).join('')}
-    </div>
-  `).join('');
-  testResultsBox.querySelectorAll('.group-toggle').forEach(btn => {
-    btn.addEventListener('click', (ev) => {
-      ev.stopPropagation();
-      const group = btn.closest('.result-group');
-      const collapsed = group.classList.toggle('collapsed');
-      btn.textContent = collapsed ? '+' : '−';
-      btn.setAttribute('aria-expanded', String(!collapsed));
-      const label = collapsed ? '목록 펼치기' : '목록 접기';
-      btn.setAttribute('aria-label', label);
-      btn.title = label;
-    });
-  });
-  testResultsBox.querySelectorAll('.result-item').forEach(el => {
-    el.addEventListener('click', () => showDetail(el.dataset.id));
-  });
+  // 목록에서 고른 항목은 검색 결과 카드를 만들지 않는다. 생약시험법의 확인시험법/함량시험법과 그 아래 생약 줄은 목록 카드 안에서 +/− 로 펼쳐 본다
+  const groups = doc.groups ? doc.groups.filter(g => !sub || g.label === sub) : [{ label: '생규집', items: [{ id: doc.id, korean_name: tab.label.replace(/^\d+\.\s*/, '') }] }];
+  testResultsBox.style.display = 'none';
+  testResultsBox.innerHTML = '';
   applyShownHighlight();
-  fitTestResultsHeight();
   // 항목을 고르면 그 목록의 첫 번째 항목(문서 하나면 그 문서)을 오른쪽 설명창에 연다. 뒤로/앞으로 가기로 화면을 복원하는 중에는 열지 않는다
   const first = groups.flatMap(g => g.items)[0];
   if (first && !navRestoring) {
@@ -1186,6 +1301,7 @@ function khpHitRowHtml(it) {
 }
 async function doKhpSearch(q) {
   const seq = ++khpSearchSeq;
+  testTypedSearch = true;
   closeTestItemDropdown();
   let data = null;
   if (q.replace(/\s+/g, '').length >= 2) {
@@ -1224,9 +1340,38 @@ async function doKhpSearch(q) {
     applyShownHighlight();
     fitTestResultsHeight();
   }
-  navSet({ testMode: 'doc', testIdx: -1, testQ: q }, 'replace');
+  navSet({ testMode: 'doc', testIdx: -1, testSub: '', testQ: q }, 'replace');
   khpSearchDone = true;
   return data;
+}
+// 시험항목 범위의 이름 찾기(검색칸에 입력): 항목 이름과 검색에 쓰는 낱말에서 찾아, 맞는 시험항목을 카드로 보여 준다. 줄을 누르면 그 항목을 고른 것과 같다(selectTestItem).
+const normItemQ = (s) => String(s || '').replace(/\s+/g, '').toLowerCase();
+function matchTestItems(q) {
+  const k = normItemQ(q);
+  if (!k) return [];
+  return TEST_ITEMS.map((t, i) => (normItemQ(t.label).includes(k) || t.keywords.some(w => normItemQ(w).includes(k)) ? i : -1)).filter(i => i >= 0);
+}
+function doItemSearch(q) {
+  khpSearchSeq++;
+  testTypedSearch = true;
+  closeTestItemDropdown();
+  const hits = matchTestItems(q);
+  testResultsBox.style.display = 'flex';
+  if (!hits.length) {
+    testResultsBox.innerHTML = `<div class="empty-msg">"${escapeHtml(q)}"에 해당하는 시험항목이 없습니다.</div>`;
+  } else {
+    const k = normItemQ(q);
+    const label = (t) => { const at = t.label.toLowerCase().indexOf(q.toLowerCase()); return at >= 0 && normItemQ(t.label).includes(k) ? `${escapeHtml(t.label.slice(0, at))}<mark>${escapeHtml(t.label.slice(at, at + q.length))}</mark>${escapeHtml(t.label.slice(at + q.length))}` : escapeHtml(t.label); };
+    testResultsBox.innerHTML = `<div class="result-group"><div class="group-label">시험항목 (${hits.length})</div>${hits.map(i => `<div class="result-item" data-idx="${i}"><span class="rname">${label(TEST_ITEMS[i])}</span></div>`).join('')}</div>`;
+    testResultsBox.onclick = (ev) => {
+      const row = ev.target.closest('.result-item[data-idx]');
+      if (row) selectTestItem(TEST_ITEMS[Number(row.dataset.idx)]);
+    };
+    fitTestResultsHeight();
+  }
+  navSet({ testMode: 'item', testIdx: -1, testSub: '', testQ: q }, 'replace');
+  khpSearchDone = true;
+  return hits;
 }
 // 생약규격집 범위: 검색을 마친 뒤(또는 칸에 커서가 없을 때) 검색칸을 누르면 검색어 전체를 블록 선택한다(약전 검색 화면의 검색칸과 같다)
 // 이미 전체 선택된 상태에서 다시 누르면 목록(▾)을 펼치고, 또 누르면 닫는다(아래 click 처리). 이때도 전체 선택은 그대로 둔다.
@@ -1234,7 +1379,7 @@ let khpWasAllSelected = false;  // 이번 누름 직전에 검색어 전체가 �
 let khpJustSelected = false;    // 이번 누름이 검색어 전체를 선택했는가(이 누름으로는 목록을 열지 않는다)
 testItemInput.addEventListener('mousedown', () => {
   const v = testItemInput.value;
-  const typable = testMode() !== 'item';  // 검색어를 입력할 수 있는 범위(생약규격집·고시예규)
+  const typable = true;  // (세 범위 모두 검색어를 입력할 수 있다)
   khpWasAllSelected = typable && !!v && document.activeElement === testItemInput && testItemInput.selectionStart === 0 && testItemInput.selectionEnd === v.length;
   khpSelectAllOnMouseUp = typable && !!v && (khpSearchDone || document.activeElement !== testItemInput);
 });
@@ -1249,29 +1394,38 @@ testItemInput.addEventListener('mouseup', (ev) => {
 testItemInput.addEventListener('input', () => {
   khpSearchDone = false;
   noticeEnterQ = '';
-  if (testMode() === 'item') return;
-  const run = testMode() === 'notice' ? doNoticeSearch : doKhpSearch;
+  const item = testMode() === 'item';
+  const run = item ? doItemSearch : testMode() === 'notice' ? doNoticeSearch : doKhpSearch;
   clearTimeout(khpSearchTimer);
   closeTestItemDropdown();
   const q = testItemInput.value.trim();
+  testTypedSearch = !!q;  // 검색어를 입력하는 동안은 고정 목록 카드가 숨고 검색 결과가 보인다
   if (!q) {
     khpSearchSeq++;
     testResultsBox.style.display = 'none';
     testResultsBox.innerHTML = '';
-    navSet({ testIdx: -1, testQ: '' }, 'replace');
+    navSet({ testIdx: -1, testSub: '', testQ: '' }, 'replace');
+    markTestPicked();
+    showDefaultTestList();  // 칸을 비우면 목록 카드가 다시 보인다
     return;
   }
+  if (item) { run(q); return; }  // 시험항목 이름 찾기는 한 글자(납·비소 …)도 바로 찾는다
   if (q.replace(/\s+/g, '').length < 2) { khpSearchSeq++; testResultsBox.style.display = 'none'; testResultsBox.innerHTML = ''; return; }
   khpSearchTimer = setTimeout(() => run(q), 400);
 });
 testItemInput.addEventListener('keydown', async (ev) => {
-  if (ev.key !== 'Enter' || testMode() === 'item') return;
+  if (ev.key !== 'Enter') return;
   ev.preventDefault();
   clearTimeout(khpSearchTimer);
   const q = testItemInput.value.trim();
   if (!q) return;
   closeTestItemDropdown();
   if (window.matchMedia('(pointer: coarse)').matches) testItemInput.blur();
+  if (testMode() === 'item') {  // 시험항목: 이름에 맞는 첫 항목을 고른 것과 같다(맞는 항목이 없으면 결과 안내만)
+    const hits = matchTestItems(q);
+    if (hits.length) selectTestItem(TEST_ITEMS[hits[0]]); else doItemSearch(q);
+    return;
+  }
   if (testMode() === 'notice') {
     const again = q === noticeEnterQ;  // 같은 검색어로 Enter 를 또 눌렀다
     const nd = await doNoticeSearch(q);  // (목록은 늘 새로 받아 다시 그린다)
@@ -1589,24 +1743,19 @@ testItemToggle.addEventListener('click', () => {
 });
 
 testItemInput.addEventListener('click', () => {
-  // 시험항목 범위(읽기 전용)는 누르면 늘 목록이 열린다.
-  // 생약규격집 범위: 이번 누름이 검색어 전체를 선택한 것이면 목록은 열지 않는다. 이미 전체 선택된 상태에서 다시 누르면 목록을 펼치고, 또 누르면 닫는다.
+  if (testItemDropdown.classList.contains('pinned-list')) return;  // 고정 카드 목록은 검색칸을 눌러도 여닫지 않는다
+  // 세 범위 모두 검색어를 입력할 수 있다: 이번 누름이 검색어 전체를 선택한 것이면 목록은 열지 않는다. 이미 전체 선택된 상태에서 다시 누르면 목록을 펼치고, 또 누르면 닫는다.
   // 검색어를 고치는 중(일부만 선택·커서만 있을 때)에는 목록이 결과를 가리지 않게 열지 않는다. 칸이 비어 있거나 목록에서 고른 이름이 들어 있을 때는 누르면 목록이 열린다.
-  if (testMode() !== 'item') {
-    if (khpJustSelected) { khpJustSelected = false; return; }
-    const v = testItemInput.value.trim();
-    const isPickedName = testMode() === 'notice' ? noticeList.some(n => n.name === v) : KHP_TABS.some(t => t.label === v);
-    if (v && !khpWasAllSelected && !isPickedName) return;
-    if (testItemDropdown.style.display === 'block') closeTestItemDropdown(); else openTestItemDropdown();
-    return;
-  }
-  // 시험항목·고시예규 범위(읽기 전용 칸): 목록이 닫혀 있으면 열고, 열려 있을 때 칸을 다시 누르면 닫는다
+  if (khpJustSelected) { khpJustSelected = false; return; }
+  const v = testItemInput.value.trim();
+  const isPickedName = testMode() === 'notice' ? noticeList.some(n => n.name === v) : testMode() === 'item' ? TEST_ITEMS.some(t => t.label === v) : KHP_TABS.some(t => t.label === v || v.startsWith(t.label + ' · '));
+  if (v && !khpWasAllSelected && !isPickedName) return;
   if (testItemDropdown.style.display === 'block') closeTestItemDropdown(); else openTestItemDropdown();
 });
 
 document.addEventListener('click', (ev) => {
   if (!ev.target.closest('#nameTab .search-box')) { closeComboDropdown(); closeOriginSuggest(); }
-  if (!ev.target.closest('#testTab .search-box')) closeTestItemDropdown();
+  if (!ev.target.closest('#testTab .search-box') && !testItemDropdown.classList.contains('pinned-list')) closeTestItemDropdown();  // (고정 카드 목록은 밖을 눌러도 닫히지 않는다)
   if (!ev.target.closest('#prepTab .search-box')) closePrepDropdown();
 });
 
@@ -1650,6 +1799,7 @@ function pageScrollDropdown(dropdown, list, cur, dir, setActive) {
 
 function setupDropdownKeys(dropdown, input, openFn, closeFn, onActive) {
   const rows = () => [...dropdown.querySelectorAll('.result-item')];
+  const isPinned = () => dropdown.classList.contains('pinned-list');  // 늘 펼쳐진 고정 카드 목록
   const clearActive = () => dropdown.querySelectorAll('.result-item.kb-active').forEach(el => el.classList.remove('kb-active'));
   const setActive = (el) => {
     clearActive();
@@ -1661,11 +1811,16 @@ function setupDropdownKeys(dropdown, input, openFn, closeFn, onActive) {
   document.addEventListener('keydown', (ev) => {
     if (dropdown.style.display !== 'block') {
       // 입력칸에 커서가 있을 때 아래 방향키를 누르면 목록을 연다
-      if (ev.key === 'ArrowDown' && document.activeElement === input && originDropdown.style.display !== 'block') {
+      if (!isPinned() && ev.key === 'ArrowDown' && document.activeElement === input && originDropdown.style.display !== 'block') {
         ev.preventDefault();
         openFn();
       }
       return;
+    }
+    if (isPinned()) {  // 고정 카드 목록은 키를 검색칸이나 목록에 포커스가 있을 때만 받는다(오른쪽 설명창을 키보드로 넘기는 데 방해하지 않는다). Esc 로 닫지 않는다
+      const a = document.activeElement;
+      if (a !== input && !dropdown.contains(a)) return;
+      if (ev.key === 'Escape') return;
     }
     if (ev.key === 'Escape') {  // 목록이 열려 있을 때 Esc 로 닫는다
       ev.preventDefault();
@@ -1712,6 +1867,37 @@ document.addEventListener('keydown', (ev) => {
 setupDropdownKeys(originDropdown, searchInput, () => {}, closeOriginSuggest);  // 기원 추천 목록: 열려 있을 때만 방향키·Enter·Esc 가 듣는다
 setupDropdownKeys(testItemDropdown, testItemInput, openTestItemDropdown, closeTestItemDropdown);
 setupDropdownKeys(prepDropdown, prepInput, openPrepDropdown, closePrepDropdown);
+
+// 검색 결과 카드 제목 맨 오른쪽의 x 버튼: 결과 카드를 닫고(검색칸을 비운다) 처음 상태로 돌아간다. 생약규격집·시험항목 탭은 고정 목록 카드가 다시 보인다.
+// 결과 카드는 여러 곳에서 그려지므로, 결과 칸의 내용이 바뀔 때마다 카드 제목에 x 를 달아 준다.
+const CARD_CLOSE_BTN = '<button type="button" class="card-close" aria-label="검색 결과 닫기" title="검색 결과 닫기"><svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><path d="M2 2 10 10M10 2 2 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>';
+function addCardClose(box) {
+  box.querySelectorAll('.result-group > .group-label:not(.has-close)').forEach(l => { l.classList.add('has-close'); l.insertAdjacentHTML('beforeend', CARD_CLOSE_BTN); });
+}
+function closeTestResults() {
+  clearTimeout(khpSearchTimer);
+  khpSearchSeq++;
+  noticeEnterQ = '';
+  khpSearchDone = false;
+  testItemInput.value = '';
+  testTypedSearch = false;
+  testResultsBox.style.display = 'none';
+  testResultsBox.innerHTML = '';
+  navSet({ testIdx: -1, testSub: '', testQ: '' }, 'replace');
+  markTestPicked();
+  showDefaultTestList();
+}
+[[resultsBox, () => { searchInput.value = ''; searchInput.dispatchEvent(new Event('input', { bubbles: true })); }],
+ [prepResultsBox, () => { prepInput.value = ''; prepInput.dispatchEvent(new Event('input', { bubbles: true })); }],
+ [testResultsBox, closeTestResults]].forEach(([box, close]) => {
+  new MutationObserver(() => addCardClose(box)).observe(box, { childList: true });
+  box.addEventListener('click', (ev) => {
+    if (!ev.target.closest('.card-close')) return;
+    ev.stopPropagation();
+    close();
+  });
+});
+syncTestPinned();  // 핀을 풀어 둔 상태로 저장돼 있으면 목록을 검색칸 안의 팝업으로 둔다
 
 detailBox.addEventListener('click', (ev) => {
   // '← 돌아가기': 생약제제 제법 표의 생약명 링크로 열린 생약 화면에서, 링크를 누르기 전 화면(그 생약제제)으로 돌아간다.
@@ -1886,7 +2072,7 @@ function addOriginGroup(origin, q) {
 let shownKey = '';
 let prevShownKey = '';  // 바로 앞에 보이던 항목(터치 기기에서 PDF 로 넘어갈 때 화면을 그대로 두려고 되돌리는 데 쓴다)
 function applyShownHighlight() {
-  [resultsBox, testResultsBox, prepResultsBox].forEach(box => {
+  [resultsBox, testResultsBox, prepResultsBox, testItemDropdown].forEach(box => {
     box.querySelectorAll('.result-item').forEach(el => {
       const key = el.classList.contains('case-item')
         ? `case:${el.dataset.file}:${el.dataset.start}`

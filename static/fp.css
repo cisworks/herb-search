@@ -34,6 +34,22 @@
 /* 검색 범위·거르기 줄 */
 .fp-site .search-scope { gap: 4px 12px; }
 .fp-site #fpTab .search-scope { margin-top: 10px; }
+@media (min-width: 861px) {  /* PC: 검색 카드 윗면을 280px 로(생약·약전 검색과 같게). 검색 범위 줄 바닥 248px(원료 구분 줄은 250px) 아래로 */
+  .fp-site .left-panel .tab-panel .results { margin-top: 32px; }
+  .fp-site .left-panel #fpTab .results { margin-top: 30px; }
+  .fp-site .left-panel .tab-panel .pinned-list { margin-top: 32px; }  /* 고정 카드 목록도 검색 카드와 같은 윗면 */
+  .fp-site .left-panel #fpTab .pinned-list { margin-top: 30px; }
+}
+
+/* 목록 카드의 핀(fp.js ListPin): 핀을 꽂은 동안(고정 카드)은 ▼ 단추가 없고, 목록이 보이는 동안 그 탭의 검색 결과 카드는 숨는다 */
+.fp-site #fpTab.pinned-on #fpToggle, .fp-site #pestTab.pinned-on #pestToggle, .fp-site #vetTab.pinned-on #vetToggle { display: none; }
+.fp-site .tab-panel.pinned-on .search-box input { padding-right: 14px; }
+.fp-site .tab-panel.list-card-on .results { display: none !important; }
+.fp-site .results .group-label.has-close { padding-right: 8px; }
+.fp-site .results .result-group.no-sb > .group-label.has-close { padding-right: calc(8px + var(--rsbw, 17px)); }  /* 스크롤바가 없는 카드도 x 버튼이 같은 자리에 있게(result-scrollbar.js) */  /* 결과 카드의 x 버튼: 목록 카드의 핀과 같은 가로 위치(스크롤바 쪽 끝) */
+/* 반으로 나눈 제목(.dd-split)의 핀: 두 반쪽 오른쪽 셋째 칸 */
+.fp-site .combo-dropdown .group-label.dd-split.has-pin { display: grid; grid-template-columns: 1fr 1fr auto; align-items: center; padding: 0; }
+.fp-site .dd-split .pin-btn { margin: 0 8px 0 6px; }
 
 /* 목록/결과 줄: 이름(+기타명칭) 한 줄, 학명은 아래 줄 */
 .fp-site .result-item.fp-row { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; row-gap: 0; padding-top: 6px; padding-bottom: 6px; }

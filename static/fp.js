@@ -606,14 +606,104 @@ let openToken = 0;
 const pointerPos = { x: -1, y: -1 };
 document.addEventListener('mousemove', (ev) => { pointerPos.x = ev.clientX; pointerPos.y = ev.clientY; });
 function syncDropdownOpenClass() {
-  leftPanelEl.classList.toggle('dropdown-open', [...document.querySelectorAll('.combo-dropdown')].some(d => d.style.display === 'block'));
+  leftPanelEl.classList.toggle('dropdown-open', [...document.querySelectorAll('.combo-dropdown')].some(d => d.style.display === 'block' && !d.classList.contains('pinned-list')));  // (늘 펼쳐진 고정 카드 목록은 팝업이 아니므로 세지 않는다)
+  document.querySelectorAll('.tab-panel').forEach(p => {  // 고정 카드 목록이 보이는 탭은 검색 결과 카드를 숨긴다
+    const d = p.querySelector('.combo-dropdown');
+    p.classList.toggle('list-card-on', !!d && d.classList.contains('pinned-list') && d.style.display === 'block');
+  });
 }
+
+// ---- 검색 결과 카드의 닫기(x) 버튼(세 탭 공통: fp.js·pest.js·vet.js) ----------------------------------------------------------
+// 결과 카드 제목 맨 오른쪽의 x 버튼: 검색칸을 비운 것과 같다(검색 결과 카드가 닫히고, 핀을 꽂은 목록 카드가 다시 보인다). 설명창은 그대로 둔다.
+const CARD_CLOSE_BTN = '<button type="button" class="card-close" aria-label="검색 결과 닫기" title="검색 결과를 닫고 목록 보기"><svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><path d="M2 2 10 10M10 2 2 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>';
+function setupCardClose(box, inp) {
+  const add = () => box.querySelectorAll('.result-group > .group-label:not(.has-close)').forEach(l => { l.classList.add('has-close'); l.insertAdjacentHTML('beforeend', CARD_CLOSE_BTN); });
+  new MutationObserver(add).observe(box, { childList: true });
+  add();
+  box.addEventListener('click', (ev) => {
+    if (!ev.target.closest('.card-close')) return;
+    ev.stopPropagation();
+    inp.value = '';
+    inp.dispatchEvent(new Event('input', { bubbles: true }));
+  }, true);
+}
+
+// ---- 목록 카드의 핀(세 탭 공통: fp.js·pest.js·vet.js) -------------------------------------------------------------------
+// 카드 제목 맨 오른쪽의 핀 아이콘. 기본은 핀을 꽂은 상태(검색칸 아래에 늘 펼쳐진 고정 카드)이고, 핀을 누르면 카드가 없어지고 검색칸 오른쪽에 ▼ 가 생긴다(▼ 로 여는 팝업).
+// 팝업 제목에도 핀이 있어 누르면 다시 고정 카드가 된다. 탭마다 따로 이 브라우저에 기억해 둔다. 고정 카드가 보이는 동안 그 탭의 검색 결과 카드는 숨고,
+// 검색어를 입력하면 목록이 숨고 검색 결과가 나온다(검색칸을 비우면 다시 목록).
+const ListPin = (function () {
+  const KEY = 'fpListPin';
+  const pins = (() => {
+    const d = { fpTab: true, pestTab: true, vetTab: true };
+    try { return { ...d, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch (e) { return d; }
+  })();
+  const SVG = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z"/></svg>';
+  const title = (on) => on ? '고정 해제: 목록 카드를 없애고 검색칸 오른쪽 ▼ 로 엽니다' : '고정: 목록을 카드로 항상 보여 줍니다';
+  const regs = {};  // 탭 id -> { dd, toggle, input, anchor, open(), hide() }
+  const isPinned = (tabId) => !!regs[tabId] && regs[tabId].dd.classList.contains('pinned-list');
+  // 목록 제목(첫 .group-label) 맨 오른쪽에 핀 단추를 단다(반으로 나눈 제목은 셋째 칸으로)
+  function decorate(tabId) {
+    const r = regs[tabId];
+    if (!r) return;
+    const label = r.dd.querySelector('.group-label');
+    if (!label || label.querySelector('.pin-btn')) return;
+    const on = !!pins[tabId];
+    const btn = `<button type="button" class="pin-btn${on ? ' on' : ''}" aria-pressed="${on}" aria-label="목록 카드 고정" title="${title(on)}">${SVG}</button>`;
+    if (label.classList.contains('dd-split')) { label.classList.add('has-pin'); label.insertAdjacentHTML('beforeend', btn); return; }
+    label.classList.add('has-pin');
+    label.innerHTML = `<span>${label.innerHTML}</span>${btn}`;
+  }
+  // 목록의 모양: 핀을 꽂았으면 검색 범위 줄 아래의 고정 카드(▼ 단추 없음), 아니면 ▼ 로 여는 팝업(검색칸 안)
+  function applyShape(tabId) {
+    const r = regs[tabId], tab = document.getElementById(tabId);
+    const pinned = !!pins[tabId];
+    if (pinned !== r.dd.classList.contains('pinned-list')) {
+      r.dd.classList.toggle('pinned-list', pinned);
+      tab.classList.toggle('pinned-on', pinned);
+      if (pinned) r.anchor.after(r.dd); else r.toggle.after(r.dd);
+      syncDropdownOpenClass();
+    }
+    r.dd.querySelectorAll('.pin-btn').forEach(b => { b.classList.toggle('on', pins[tabId]); b.setAttribute('aria-pressed', pins[tabId]); b.title = title(pins[tabId]); });
+  }
+  // 고정 카드 목록을 지금 상태(검색어가 비었는가)에 맞춘다: 비었으면 목록을 보이고, 검색어가 있으면 숨긴다
+  function sync(tabId) {
+    const r = regs[tabId];
+    if (!r || !isPinned(tabId)) return;
+    if (r.input.value.trim()) r.hide();
+    else if (r.dd.style.display !== 'block') r.open();
+  }
+  function toggle(tabId) {
+    pins[tabId] = !pins[tabId];
+    try { localStorage.setItem(KEY, JSON.stringify(pins)); } catch (e) { /* 저장 못 해도 이번 화면에서는 그대로 쓴다 */ }
+    const r = regs[tabId];
+    r.hide();  // 모양이 바뀌면 목록을 새로 그린다(고정 카드로 바뀌면 아래 sync 가 다시 연다)
+    applyShape(tabId);
+    if (pins[tabId]) sync(tabId);
+  }
+  return {
+    isPinned, decorate, sync, toggle,
+    register(tabId, o) {
+      regs[tabId] = o;
+      applyShape(tabId);
+      o.dd.addEventListener('click', (ev) => {
+        if (!ev.target.closest('.pin-btn')) return;
+        ev.stopPropagation();
+        toggle(tabId);
+      }, true);
+    },
+    syncActive() { const p = document.querySelector('.tab-panel.active'); if (p) sync(p.id); },
+  };
+})();
 function closeAllDropdowns() {
-  closeDropdown();
-  document.querySelectorAll('.combo-dropdown').forEach(d => { d.style.display = 'none'; });
+  // (고정 카드 목록은 닫지 않는다: 다른 탭으로 갔다 와도 그대로 펼쳐져 있다)
+  document.querySelectorAll('.combo-dropdown:not(.pinned-list)').forEach(d => { d.style.display = 'none'; });
+  openToken += 1;
   syncDropdownOpenClass();
 }
-function closeDropdown() {
+// force: 고정 카드 목록도 숨긴다(검색어를 입력해 검색 결과를 보일 때). 그렇지 않으면 고정 카드 목록은 그대로 둔다
+function closeDropdown(force) {
+  if (!force && ListPin.isPinned('fpTab')) return;
   openToken += 1;
   dropdown.style.display = 'none';
   syncDropdownOpenClass();
@@ -627,18 +717,20 @@ async function openDropdown() {
   dropdown.innerHTML = items.length
     ? splitListHtml([`한글원료 목록 (${ko.length.toLocaleString()})`, ko.map(it => rowHtml(it, '', true))], [`영문원료 목록 (${en.length.toLocaleString()})`, en.map(it => rowHtml(it, '', true))])
     : '<div class="empty-msg">선택한 별표·분류에 원료가 없습니다.</div>';
+  ListPin.decorate('fpTab');
   dropdown.scrollTop = 0;
   dropdown.style.display = 'block';
   syncDropdownOpenClass();
   markSelected();
-  // 위아래로 쌓이는 좁은 화면: 검색칸을 화면 위쪽으로 올려 목록이 가려지지 않고 충분히 보이게 한다
-  if (window.matchMedia('(max-width: 860px)').matches) input.closest('.search-box').scrollIntoView({ block: 'start', behavior: 'instant' });
+  // 위아래로 쌓이는 좁은 화면: 검색칸을 화면 위쪽으로 올려 목록이 가려지지 않고 충분히 보이게 한다(고정 카드 목록은 늘 펼쳐져 있으므로 올리지 않는다)
+  if (window.matchMedia('(max-width: 860px)').matches && !ListPin.isPinned('fpTab')) input.closest('.search-box').scrollIntoView({ block: 'start', behavior: 'instant' });
   fitDropdownHeight();
 }
 // 목록 키 조작: ↑↓ 로 고르고 PageUp/PageDown 으로 한 화면씩, Enter 로 열고 Esc 로 닫는다. 검색칸에서 ↓ 를 누르면 목록이 열린다.
 // (탭마다 목록(dd)과 검색칸(inp)이 따로라서 탭마다 한 번씩 부른다. pest.js 도 쓴다)
 function setupDropdownKeys(dd, inp, openFn, closeFn) {
   const rows = () => [...dd.querySelectorAll('.result-item')].filter(el => !el.closest('[hidden]'));  // 숨겨진 칸(농약/식품 반쪽 제목으로 가려진 목록)의 줄은 뺀다
+  const isPinned = () => dd.classList.contains('pinned-list');  // 늘 펼쳐진 고정 카드 목록
   const setActive = (el) => {
     dd.querySelectorAll('.kb-active').forEach(e => e.classList.remove('kb-active'));
     el.classList.add('kb-active');
@@ -646,10 +738,12 @@ function setupDropdownKeys(dd, inp, openFn, closeFn) {
   };
   document.addEventListener('keydown', (ev) => {
     if (dd.style.display !== 'block') {
-      if (ev.key === 'ArrowDown' && document.activeElement === inp) { ev.preventDefault(); openFn(); }
+      if (!isPinned() && ev.key === 'ArrowDown' && document.activeElement === inp) { ev.preventDefault(); openFn(); }
       return;
     }
-    if (ev.key === 'Escape') { ev.preventDefault(); closeFn(); return; }
+    if (isPinned()) {  // 고정 카드 목록은 키를 검색칸이나 목록에 포커스가 있을 때만 받는다(오른쪽 설명창을 키보드로 넘기는 데 방해하지 않는다). Esc 로 닫지 않는다
+      if (ev.key === 'Escape' || !(document.activeElement === inp || dd.contains(document.activeElement))) return;
+    } else if (ev.key === 'Escape') { ev.preventDefault(); closeFn(); return; }
     const list = rows();
     if (!list.length) return;
     const cur = list.findIndex(el => el.classList.contains('kb-active'));
@@ -680,6 +774,8 @@ function setupDropdownKeys(dd, inp, openFn, closeFn) {
   });
 }
 setupDropdownKeys(dropdown, input, openDropdown, closeDropdown);
+setupCardClose(resultsBox, input);
+ListPin.register('fpTab', { dd: dropdown, toggle, input, anchor: bpEl, open: openDropdown, hide: () => closeDropdown(true) });
 
 // ---- 설명창 ------------------------------------------------------------------------------------------------------
 function showDetailBox() {
@@ -803,6 +899,10 @@ resultsBox.addEventListener('click', (ev) => openRow(ev.target.closest('.result-
 dropdown.addEventListener('click', (ev) => {
   const row = ev.target.closest('.result-item');
   if (!row) return;
+  if (ListPin.isPinned('fpTab')) {  // 고정 카드 목록: 목록은 그대로 두고 설명창만 연다(검색 결과 카드는 만들지 않는다)
+    openRow(row);
+    return;
+  }
   // 목록에서 고른 항목: 검색칸에 이름을 채우고, 그 이름이 든 결과 카드를 보여 준 뒤 설명창에 연다
   const name = row.querySelector('.rname').firstChild.textContent;
   closeDropdown();
@@ -820,16 +920,17 @@ dropdown.addEventListener('click', (ev) => {
   closeDropdown();
   const q = input.value.trim();
   if (q) doSearch(q);
+  else if (ListPin.isPinned('fpTab')) openDropdown();  // 고정 카드 목록은 거른 별표에 맞춰 다시 그린다
 }));
 toggle.addEventListener('click', () => { if (dropdown.style.display === 'block') closeDropdown(); else openDropdown(); });
-input.addEventListener('click', () => { if (dropdown.style.display === 'block') closeDropdown(); else openDropdown(); });  // 검색칸을 누르면 전체 목록을 펼친다(펼쳐져 있으면 닫는다)
+input.addEventListener('click', () => { if (ListPin.isPinned('fpTab')) return; if (dropdown.style.display === 'block') closeDropdown(); else openDropdown(); });  // 검색칸을 누르면 전체 목록을 펼친다(펼쳐져 있으면 닫는다). 고정 카드 목록은 늘 펼쳐져 있다
 input.addEventListener('input', () => {
   done = false;
   clearTimeout(timer);
-  closeDropdown();
+  closeDropdown(true);
   const q = input.value.trim();
   navSet({ q }, 'replace');  // 검색어는 글자마다 쌓지 않고 현재 기록만 고친다
-  if (!q) { clearResults(); return; }
+  if (!q) { clearResults(); ListPin.sync('fpTab'); return; }  // 검색칸을 비우면 고정 카드 목록이 다시 보인다
   timer = setTimeout(() => doSearch(q), 200);
 });
 // 배타적 선택 칸(체크박스 모양): 하나를 고르면 나머지는 해제되고, 고른 것은 다른 것을 고르기 전에는 해제되지 않는다(pest.js, vet.js 도 쓴다)
@@ -844,7 +945,7 @@ input.addEventListener('keydown', async (ev) => {
   clearTimeout(timer);
   const q = input.value.trim();
   if (!q) return;
-  closeDropdown();
+  closeDropdown(true);
   dismissKeyboard(input);
   const data = await doSearch(q);
   done = true;
@@ -872,6 +973,7 @@ async function applyNav(st) {
       input.value = q;
       if (q) await doSearch(q); else clearResults();
     }
+    ListPin.syncActive();
     if (st.pv || st.vv || st.ev) { /* 다른 탭의 설명창은 아래 pestRestore·vetRestore·exRestore 가 다시 그린다 */ }
     else if (st.i === null || st.i === undefined) hideDetail();
     else if (st.i !== shownI || !detailBox.querySelector('.fp-doc')) await showItem(st.i);
@@ -894,6 +996,7 @@ function activateTab(tabId) {
   tabButtons.forEach(b => b.classList.toggle('active', b.dataset.tab === tabId));
   document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === tabId));
   closeAllDropdowns();
+  ListPin.syncActive();  // 고정 카드 목록이 있는 탭이면 목록을 펼친다
   fitAll();
 }
 tabButtons.forEach(btn => btn.addEventListener('click', () => {
@@ -908,6 +1011,7 @@ tabButtons.forEach(btn => btn.addEventListener('click', () => {
   const q = (new URLSearchParams(location.search).get('q') || '').trim();
   if (!q) return;
   input.value = q;
+  ListPin.sync('fpTab');  // (검색어가 있으니 고정 카드 목록은 숨는다)
   const data = await doSearch(q);
   done = true;
   history.replaceState(history.state, '', location.pathname);
@@ -917,6 +1021,7 @@ tabButtons.forEach(btn => btn.addEventListener('click', () => {
 window.addEventListener('load', () => { fitAll(); input.focus({ preventScroll: true }); });
 // 처음 크기(왼쪽 칸 너비, 배경 그림 칸 높이)가 모두 정해졌으니 숨겨 둔 본문을 보인다(templates 의 head 스크립트 참조)
 fitAll();
+ListPin.syncActive();  // 처음에도 고정 카드 목록(핀을 꽂은 탭)을 펼쳐 둔다
 document.documentElement.classList.remove('ui-pending');
 
 // ---- 카드·목록 제목이 길어도 다 보이게 ---------------------------------------------------------------------------
@@ -931,7 +1036,32 @@ document.documentElement.classList.remove('ui-pending');
       el.style.fontSize = '';
       if (el.classList.contains('dd-split')) {  // 반으로 나눈 제목: 두 반쪽 중 더 긴 쪽이 들어가도록 두 쪽의 글자 크기를 같이 줄인다
         const halves = [...el.querySelectorAll('.dd-half')];
-        halves.forEach(h => { h.style.fontSize = ''; });
+        halves.forEach(h => { h.style.fontSize = ''; h.style.paddingLeft = ''; h.style.paddingRight = ''; });
+        if (el.closest('#vetTab')) {  // 동물용의약품 탭의 목록 제목: 글자 크기를 '식품 원료' 탭의 목록 제목과 같게 하고, 그 크기에서 긴 쪽이 안 들어가면 반쪽의 가로 여백을 줄인다
+          const ref = [...document.querySelectorAll('#fpDropdown .dd-half')].map(x => x.textContent);
+          const h0 = halves[0], hs0 = getComputedStyle(h0);
+          const avail0 = Math.min(...halves.map(h => h.clientWidth)) - parseFloat(hs0.paddingLeft) - parseFloat(hs0.paddingRight);  // (두 반쪽 중 좁은 쪽 기준: 식품 원료 탭과 같다)
+          if (ref.length && avail0 > 0) {
+            const base = parseFloat(hs0.fontSize);
+            const probe = document.createElement('span');  // (글자 폭을 화면 그리기와 똑같이 재려고 보이지 않는 글자 칸을 쓴다: 식품 원료 탭 제목의 크기와 소수점까지 같아진다)
+            probe.style.cssText = `position:absolute;visibility:hidden;white-space:nowrap;font-weight:${hs0.fontWeight};font-family:${hs0.fontFamily}`;
+            document.body.appendChild(probe);
+            const widthAt = (text, px) => { probe.style.fontSize = px + 'px'; probe.textContent = text; return probe.getBoundingClientRect().width; };
+            const refNeed = Math.max(...ref.map(t => widthAt(t, base)));
+            let px = Math.floor(base * Math.min(1, avail0 / refNeed) * 10) / 10;  // 식품 원료 탭 제목이 칸에 맞게 줄어든 글자 크기
+            const texts = halves.map(h => h.textContent);
+            const full = h0.clientWidth;
+            const needAt = (p) => Math.max(...texts.map(t => widthAt(t, p)));
+            let pad = Math.min(16, Math.floor((full - needAt(px)) / 2));
+            if (pad < 4) {  // 여백을 줄여도 안 들어가면 그만큼만 글자를 줄인다
+              pad = 4;
+              px = Math.max(9, Math.floor(px * (full - 8) / needAt(px) * 10) / 10);
+            }
+            probe.remove();
+            halves.forEach(h => { h.style.fontSize = px + 'px'; h.style.paddingLeft = pad + 'px'; h.style.paddingRight = pad + 'px'; });
+            return;
+          }
+        }
         let ratio = 1;
         halves.forEach(h => {
           const hs = getComputedStyle(h);
@@ -951,9 +1081,16 @@ document.documentElement.classList.remove('ui-pending');
       const cs = getComputedStyle(el);
       const avail = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
       if (avail <= 0) return;  // 숨겨진 목록
-      const range = document.createRange();
-      range.selectNodeContents(el);
-      const need = range.getBoundingClientRect().width;
+      let need;
+      const pinSpan = el.classList.contains('has-pin') ? el.querySelector(':scope > span') : null;
+      if (pinSpan) {  // 핀이 달린 제목: 글자 칸(줄임표로 잘려 있을 수 있어 scrollWidth 로 잰다) + 간격 + 핀
+        const pin = el.querySelector(':scope > .pin-btn');
+        need = pinSpan.scrollWidth + (pin ? pin.offsetWidth + 8 : 0);
+      } else {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        need = range.getBoundingClientRect().width;
+      }
       if (need > avail) el.style.fontSize = Math.max(9, Math.floor(parseFloat(cs.fontSize) * avail / need * 10) / 10) + 'px';
     });
     mo.takeRecords();  // 방금 바꾼 글자 크기는 다시 맞출 일이 아니다

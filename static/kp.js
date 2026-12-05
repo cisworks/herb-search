@@ -499,14 +499,10 @@ function rowHtml(it, withBadge) {
   return `<div class="result-item" data-id="${it.id}"><span class="rname">${no}${escapeHtml(it.ko)}${withBadge ? sourceBadge(it) : ''}${groupLineHtml(it)}</span></div>`;
 }
 
-// 전체 목록의 '분류별' 보기: 켜면 "의약품 각조 제1부"와 "의약품 각조 제2부"(그 안은 2) 생물학적제제 등 ... 6) 의약외품 분류별)만 + 로 접혀 보이고,
-// + 를 누르면 그 아래 품목이 펼쳐진다. 선택은 이 브라우저에 기억해 둔다.
-const CLS_KEY = 'kpClsMode';
-function loadClsMode() { try { return localStorage.getItem(CLS_KEY) === '1'; } catch (e) { return false; } }
-function saveClsMode(on) { try { localStorage.setItem(CLS_KEY, on ? '1' : '0'); } catch (e) { /* 저장 못 해도 이번 화면에서는 그대로 쓴다 */ } }
-let clsMode = loadClsMode();
-function clsNode(title, count, inner, open, headAttrs = '') {
-  return `<div class="cls-node"><div class="cls-head"${headAttrs} role="button" tabindex="0" aria-expanded="${open ? 'true' : 'false'}"><span class="cls-sign">${open ? '−' : '+'}</span><span class="cls-name">${escapeHtml(title)}</span><span class="cls-count">(${count})</span></div><div class="cls-body"${open ? '' : ' hidden'}>${inner}</div></div>`;
+// 의약품 등 탭 전체 목록은 분류별로 보인다(선택 기능은 없다): "의약품 각조 제1부"와 "의약품 각조 제2부"(그 안은 2) 생물학적제제 등 ... 6) 의약외품 분류)가
+// + 로 접혀 보이고(제2부만 펼친 채), + 를 누르면 그 아래 품목이 펼쳐진다.
+function clsNode(title, count, inner, open, headAttrs = '', leaf = true) {  // leaf: 품목 줄이 바로 든 분류(true) / 하위 분류가 든 분류(false)
+  return `<div class="cls-node"><div class="cls-head"${headAttrs} role="button" tabindex="0" aria-expanded="${open ? 'true' : 'false'}"><span class="cls-sign">${open ? '−' : '+'}</span><span class="cls-name">${escapeHtml(title)}</span><span class="cls-count">(${count})</span></div><div class="cls-body${leaf ? ' cls-leaf' : ''}"${open ? '' : ' hidden'}>${inner}</div></div>`;
 }
 function groupedDrugHtml(items) {
   const part1 = items.filter(it => it.doc === 3);
@@ -521,24 +517,83 @@ function groupedDrugHtml(items) {
   const inner2 = groups.map(g => clsNode(g.name, g.items.length, g.items.map(it => rowHtml(it, false)).join(''), false)).join('');
   // 제2부는 분류별 보기를 켤 때마다 항상 펼쳐져 나온다(그 안의 2)~6) 분류는 접힌 채)
   return clsNode('의약품 각조 제1부', part1.length, part1.map(it => rowHtml(it, false)).join(''), false)
-    + clsNode('의약품 각조 제2부', part2.length, inner2, true);
+    + clsNode('의약품 각조 제2부', part2.length, inner2, true, '', false);
+}
+// 분류별 보기: 접힌 분류 머리와 제목줄은 그대로 두고, 펼친 품목 목록(.cls-leaf)들이 남는 높이를 나눠 갖게 max-height 를 정한다(짧은 목록의 남는 몫은 긴 목록에 준다).
+// 목록 칸 자체는 스크롤하지 않으므로, 접힌(+) 분류는 늘 보이고 펼친(−) 분류의 품목만 스크롤된다.
+function fitClsAccordion() {
+  [combos.drug.dropdown, combos.ref.dropdown].forEach(fitClsAccordionOf);
+}
+function fitClsAccordionOf(dd) {
+  if (!dd.classList.contains('cls-accordion') || dd.style.display !== 'block') return;
+  const leaves = [...dd.querySelectorAll('.cls-body.cls-leaf')].filter(b => !b.hidden);
+  dd.querySelectorAll('.cls-body.cls-leaf').forEach(b => { b.style.maxHeight = ''; });
+  if (!leaves.length) return;
+  const nat = leaves.map(b => b.scrollHeight);
+  const fixed = dd.scrollHeight - leaves.reduce((s, b) => s + b.offsetHeight, 0);
+  let budget = Math.max(dd.clientHeight - fixed, 0);
+  const minH = 72;  // 펼친 목록은 적어도 두어 줄은 보이게
+  const order = leaves.map((_, i) => i).sort((a, b) => nat[a] - nat[b]);
+  const give = new Array(leaves.length).fill(0);
+  order.forEach((i, k) => {
+    const share = budget / (order.length - k);
+    give[i] = Math.max(Math.min(nat[i], share), Math.min(nat[i], minH));
+    budget -= give[i];
+  });
+  leaves.forEach((b, i) => { b.style.maxHeight = give[i] >= nat[i] ? '' : Math.floor(give[i]) + 'px'; });
+}
+
+// 의약품 등 탭 목록 카드 제목의 보기 방식 아이콘 버튼(지금 보이는 방식의 아이콘이 보이고 - 분류별은 폴더, 평면 목록은 파일 -, 누르면 다른 방식으로 바뀌며 아이콘도 바뀐다): 분류별(+/− 분류) 목록과 평면 목록(품목 전체를 한 줄씩)이 번갈아 보인다. 이 브라우저에 기억해 둔다.
+const DRUG_VIEW_KEY = 'kpDrugView';
+let drugView = (() => { try { return localStorage.getItem(DRUG_VIEW_KEY) === 'flat' ? 'flat' : 'cls'; } catch (e) { return 'cls'; } })();
+(() => {  // 이 브라우저의 스크롤바 너비(겹쳐 보이는 스크롤바는 0)를 CSS 변수 --sbw 로 알려 둔다
+  const p = document.createElement('div');
+  p.style.cssText = 'position:absolute;top:-9999px;width:100px;height:100px;overflow:scroll;visibility:hidden';
+  document.body.appendChild(p);
+  document.documentElement.style.setProperty('--sbw', (p.offsetWidth - p.clientWidth) + 'px');
+  p.remove();
+})();
+const SVG_ATTR = 'viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"';
+const VIEW_ICON_CLS = `<svg ${SVG_ATTR}><path d="M5 19l2.757-7.351a1 1 0 0 1 .936-.649h12.307a1 1 0 0 1 .986 1.164l-.996 5.211a2 2 0 0 1-1.964 1.625h-14.026a2 2 0 0 1-2-2v-11a2 2 0 0 1 2-2h4l3 3h7a2 2 0 0 1 2 2v2"/></svg>`;  // 열린 폴더 = 분류별
+const VIEW_ICON_FLAT = `<svg ${SVG_ATTR}><path d="M14 3v4a1 1 0 0 0 1 1h4"/><path d="M17 21h-10a2 2 0 0 1-2-2v-14a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2z"/></svg>`;  // 파일 = 평면 목록
+function drugViewBtnHtml() {
+  const cls = drugView === 'cls';
+  const ico = cls ? VIEW_ICON_CLS : VIEW_ICON_FLAT;
+  return `<button type="button" class="view-btn" aria-label="${cls ? '분류별 목록 보는 중. 평면 목록으로 바꾸기' : '평면 목록 보는 중. 분류별 목록으로 바꾸기'}" title="${cls ? '평면 목록으로 보기' : '분류별 목록으로 보기'}">${ico}</button>`;
+}
+function toggleDrugView() {
+  drugView = drugView === 'cls' ? 'flat' : 'cls';
+  try { localStorage.setItem(DRUG_VIEW_KEY, drugView); } catch (e) { /* 저장 못 해도 이번 화면에서는 그대로 쓴다 */ }
+  const c = combos.drug;
+  c.dropdown.innerHTML = dropdownHtml('drug', c.items);
+  c.dropdown.classList.toggle('cls-accordion', drugView === 'cls');
+  c.dropdown.scrollTop = 0;
+  c.savedScroll = 0;
+  c.leafScroll = [];
+  markPicked(c, detailBox.dataset.itemId, true);  // 지금 보이는 품목이 목록에 있으면 선택 표시(분류별이면 그 분류를 펼쳐서)
+  syncPinned('drug');  // (핀 단추 상태를 새 제목에 맞춘다)
+  fitDropdownHeights();
+  const pk = c.dropdown.querySelector('.result-item.picked'); if (pk) pk.scrollIntoView({ block: 'nearest' });
 }
 
 function dropdownHtml(tab, items) {
   if (tab === 'drug') {
-    const label = `<div class="group-label"><span>의약품각조 전체 목록 (${items.length})</span><label class="cls-check"><input type="checkbox" id="clsCheck"${clsMode ? ' checked' : ''}> 분류별</label></div>`;
-    return label + (clsMode ? groupedDrugHtml(items) : items.map(it => rowHtml(it, true)).join(''));
+    const label = `<div class="group-label has-pin"><span>의약품각조 전체 목록 (${items.length})</span>${drugViewBtnHtml()}${pinBtnHtml('drug')}</div>`;
+    return label + (drugView === 'cls' ? groupedDrugHtml(items) : items.map(it => rowHtml(it, true)).join(''));
   }
   if (tab === 'method') {  // 일반시험법 탭: 시험법 전체 목록(번호·이름 줄)
-    return `<div class="group-label"><span>일반시험법 전체 목록 (${items.length})</span></div>` + refRowsHtml(items, false, true);
+    return `<div class="group-label has-pin"><span>일반시험법 전체 목록 (${items.length})</span>${pinBtnHtml('method')}</div>` + refRowsHtml(items, false, true);
   }
-  // 목록에는 문서 셋("[별표 1] 통칙", "[별표 2] 제제총칙", "[별표 6] 일반정보")이 +/− 기호 없이 한 줄씩 나온다.
-  // 문서 이름 줄을 누르면 그 문서를 고른다(검색칸에 문서 이름, 아래 카드에 그 문서의 항목들). 항목은 카드에서 고른다.
+  // 통칙·제제총칙·일반정보 탭: 문서 셋("[별표 1] 통칙", "[별표 2] 제제총칙", "[별표 6] 일반정보")이 의약품 등 탭의 분류별 목록처럼 + / − 로 접히고 펴진다.
+  // 펼친(−) 문서는 하나뿐이고(다른 문서를 펼치면 접힌다), 그 안의 항목 줄만 스크롤된다. 항목 줄을 누르면 그 항목을 고른다.
   const cats = [];
   items.forEach(it => {
-    if (!cats.some(x => x.cat === it.cat)) cats.push({ cat: it.cat, doc: it.doc });
+    let g = cats.find(x => x.cat === it.cat);
+    if (!g) cats.push(g = { cat: it.cat, doc: it.doc, items: [] });
+    g.items.push(it);
   });
-  return cats.map(c => `<div class="result-item" data-cat="${escapeHtml(c.cat)}"><span class="rname">[별표 ${c.doc}] ${escapeHtml(c.cat)}</span></div>`).join('');
+  const label = `<div class="group-label has-pin"><span>통칙·제제총칙·일반정보 전체 목록 (${items.length})</span>${pinBtnHtml('ref')}</div>`;
+  return label + cats.map(g => clsNode(`[별표 ${g.doc}] ${g.cat}`, g.items.length, refRowsHtml(g.items, false), false)).join('');
 }
 
 // 통칙/제제총칙/일반시험법/일반정보 항목 줄들(제제총칙은 투여 경로별 소제목 포함). showCat: 문서 이름 구분줄을 넣을지
@@ -557,23 +612,38 @@ const METHOD_SUBS = [
   { key: 'bap', mk: '바.', name: '벤조피렌', level: 2 },
   { key: 'dye', mk: '사.', name: '색소', level: 2 },
 ];
-// 목록(▾)에서 '생약시험법'과 '순도시험' 줄 오른쪽의 +/− 버튼: 그 아래 하위 항목 줄을 접고 편다(true = 펼침). 목록을 다시 열어도 유지한다
-const methodFold = { tm: true, purity: true };
+// 일반시험법 목록의 +/− 버튼: '35. 생약시험법', '92. 표준품, 시약·시액 등 (개요)', '순도시험' 줄 모두 글자 왼쪽 여백(번호·이름 칸 바깥)에 있어, 줄의 번호·이름 세로 위치는 버튼이 없는 줄과 같다.
+// 누르면 그 아래 하위 항목 줄(생약시험법의 검체 채취 ~ 순도시험, 92 의 92-1. ~ 92-8.)을 접고 편다(true = 펼침). 목록을 다시 열어도 유지한다
+const methodFold = { tm: false, purity: false, p92: false };  // 처음에는 모두 + (접힌 상태)
+const LEAD_FOLDS = ['tm', 'p92', 'purity'];  // 줄 왼쪽 여백에 붙는 버튼
 function foldSignHtml(key, open = methodFold[key]) {
-  return `<span class="cls-sign fold-sign" data-fold="${key}" role="button" aria-label="${open ? '하위 항목 접기' : '하위 항목 펼치기'}" title="${open ? '하위 항목 접기' : '하위 항목 펼치기'}">${open ? '−' : '+'}</span>`;
+  return `<span class="cls-sign fold-sign${LEAD_FOLDS.includes(key) ? ' fold-lead fold-' + key : ''}" data-fold="${key}" role="button" aria-label="${open ? '하위 항목 접기' : '하위 항목 펼치기'}" title="${open ? '하위 항목 접기' : '하위 항목 펼치기'}">${open ? '−' : '+'}</span>`;
+}
+// 목록 줄 html 맨 앞에 +/− 버튼을 달고, 줄에 .has-fold-lead 를 붙인다
+function leadFoldRow(html, key) {
+  return html.replace('class="result-item ref-row', 'class="result-item ref-row has-fold-lead').replace(/^(<div[^>]*>)/, '$1' + foldSignHtml(key));
 }
 function methodSubRowHtml(s, withSign) {
-  return `<div class="result-item ref-row ref-sub tm-sub${s.level === 2 ? ' ref-sub2 tm-sub2' : ' tm-sub1'}${withSign && s.key === 'purity' ? ' has-fold' : ''}" data-sub="${s.key}">${s.mk ? `<span class="rno">${s.mk}</span>` : ''}<span class="rtext"><span class="rname">${escapeHtml(s.name)}</span></span>${withSign && s.key === 'purity' ? foldSignHtml('purity') : ''}</div>`;
+  const sign = withSign && s.key === 'purity';  // 순도시험 줄: +/− 버튼이 왼쪽 여백에
+  return `<div class="result-item ref-row ref-sub tm-sub${s.level === 2 ? ' ref-sub2 tm-sub2' : ' tm-sub1'}${sign ? ' has-fold-lead' : ''}" data-sub="${s.key}">${sign ? foldSignHtml('purity') : ''}${s.mk ? `<span class="rno">${s.mk}</span>` : ''}<span class="rtext"><span class="rname">${escapeHtml(s.name)}</span></span></div>`;
 }
 function methodSubRowsHtml() {
   return METHOD_SUBS.map(s => methodSubRowHtml(s, true)).join('');
 }
+// 일반시험법 탭 제목 검색: 생약시험법의 하위 제목(검체 채취 ~ 순도시험, 가. 이물 ~ 사. 색소)도 찾는다. 검색어가 이름에 들어 있는 하위 제목을 돌려준다(공백·대소문자 무시)
+const subNorm = (s) => String(s).replace(/\s+/g, '').toLowerCase();
+function matchMethodSubs(q) {
+  const k = subNorm(q);
+  return k ? METHOD_SUBS.filter(s => subNorm(s.name).includes(k)) : [];
+}
+const isTmParent = (it) => it.doc === 5 && it.ko === '생약시험법';
 // 접힌 상태에 맞춰 하위 항목 줄을 숨기고 +/− 표시를 고친다(목록 root 안에서)
 function applyMethodFold(root, state = methodFold) {
   root.querySelectorAll('.result-item[data-sub]').forEach((r) => {
     const s = METHOD_SUBS.find(x => x.key === r.dataset.sub);
     r.hidden = !state.tm || (s && s.level === 2 && !state.purity);
   });
+  root.querySelectorAll('.result-item[data-par]').forEach((r) => { r.hidden = !state[r.dataset.par]; });  // 92 의 하위 항목(92-1. ~ 92-8.)
   root.querySelectorAll('.fold-sign').forEach((sg) => {
     const open = state[sg.dataset.fold];
     sg.textContent = open ? '−' : '+';
@@ -587,6 +657,13 @@ function applyMethodFold(root, state = methodFold) {
 function renderMethodPath(anchor, entryId) {
   const row = methodResultsBox.querySelector(`.result-item[data-id="${entryId}"]`);
   if (!row || row.classList.contains('text-hit')) return;  // (본문 검색 결과 카드에는 붙이지 않는다)
+  if (methodResultsBox.dataset.subq) {  // 제목 검색 결과에 하위 제목이 함께 나온 경우: 결과 줄은 그대로 두고 고른 하위 제목에만 표시한다
+    const k = String(anchor || '').replace(/^sub-/, '');
+    methodResultsBox.querySelectorAll('.sub-picked').forEach(r => r.classList.remove('sub-picked'));
+    const p = methodResultsBox.querySelector(`.result-item[data-sub="${k}"]`);
+    if (p) p.classList.add('sub-picked');
+    return;
+  }
   const key = String(anchor || '').replace(/^sub-/, '');
   const all = key === 'all';
   if (!all && methodResultsBox.querySelectorAll('.result-item[data-sub]').length === METHOD_SUBS.length) {
@@ -610,8 +687,9 @@ function renderMethodPath(anchor, entryId) {
   const cardFold = { tm: true, purity: all || s.key !== 'purity' };  // (순도시험을 고른 경우 그 하위 항목은 접힌 채 시작)
   const addSign = (r, k) => {
     if (!r) return;
-    r.classList.add('has-fold');
-    r.insertAdjacentHTML('beforeend', foldSignHtml(k, cardFold[k]));
+    const lead = LEAD_FOLDS.includes(k);
+    r.classList.add(lead ? 'has-fold-lead' : 'has-fold');
+    r.insertAdjacentHTML(lead ? 'afterbegin' : 'beforeend', foldSignHtml(k, cardFold[k]));
     r.querySelector('.fold-sign').addEventListener('click', (ev) => {
       ev.stopPropagation();  // (줄을 고른 것으로 처리하지 않는다)
       cardFold[k] = !cardFold[k];
@@ -625,7 +703,7 @@ function renderMethodPath(anchor, entryId) {
 methodResultsBox.addEventListener('click', (ev) => {  // 카드의 하위 항목 줄을 누르면 그 항목 제목이 설명창 맨 위로
   const r = ev.target.closest('.result-item[data-sub]');
   if (!r) return;
-  const id = methodResultsBox.querySelector('.result-item[data-id]')?.dataset.id;
+  const id = r.dataset.pid || methodResultsBox.querySelector('.result-item[data-id]')?.dataset.id;  // (검색 결과의 하위 제목 줄은 data-pid 에 생약시험법의 id 가 있다)
   if (id) showEntry(Number(id), { anchor: 'sub-' + r.dataset.sub });
 });
 function refRowsHtml(items, showCat, withMethodSubs) {
@@ -643,8 +721,12 @@ function refRowsHtml(items, showCat, withMethodSubs) {
       html += `<div class="case-subgroup-label">${escapeHtml(it.group)}</div>`;
     }
     lastGroup = it.group;
-    if (withMethodSubs && it.doc === 5 && it.ko === '생약시험법') {  // 일반시험법 목록: 생약시험법 줄 오른쪽에 +/− 버튼, 바로 아래에 하위 항목
-      html += rowHtml(it, false).replace('class="result-item ref-row"', 'class="result-item ref-row has-fold"').replace(/<\/div>\s*$/, foldSignHtml('tm') + '</div>') + methodSubRowsHtml();
+    if (withMethodSubs && it.doc === 5 && it.ko === '생약시험법') {  // 일반시험법 목록: 생약시험법 줄 앞에 +/− 버튼, 바로 아래에 하위 항목
+      html += leadFoldRow(rowHtml(it, false), 'tm') + methodSubRowsHtml();
+    } else if (withMethodSubs && it.doc === 5 && it.no === '92') {  // 92. 표준품, 시약·시액 등 (개요): 줄 앞에 +/− 버튼, 아래 92-1. ~ 92-8. 이 하위 항목
+      html += leadFoldRow(rowHtml(it, false), 'p92');
+    } else if (withMethodSubs && it.doc === 5 && /^92-\d+$/.test(it.no || '')) {
+      html += rowHtml(it, false).replace('class="result-item', 'data-par="p92" class="result-item');
     } else {
       html += rowHtml(it, false);
     }
@@ -661,8 +743,11 @@ const combos = {
 const suggests = [];  // 검색칸 추천 문구 팝업들(makeSuggest 가 채운다)
 function closeSuggests() { suggests.forEach(s => s.close()); }
 function syncDropdownOpenClass() {
-  const open = Object.values(combos).some(c => c.dropdown.style.display === 'block') || suggests.some(s => s.isOpen());
-  leftPanelEl.classList.toggle('dropdown-open', open);
+  const open = Object.values(combos).some(c => c.dropdown.style.display === 'block' && !c.dropdown.classList.contains('pinned-list')) || suggests.some(s => s.isOpen());
+  leftPanelEl.classList.toggle('dropdown-open', open);  // (늘 펼쳐진 고정 카드 목록은 팝업이 아니므로 세지 않는다)
+  Object.values(combos).forEach(c => {  // 고정 카드 목록이 보이는 탭은 검색 결과 카드를 숨긴다
+    document.getElementById(c.tab + 'Tab').classList.toggle('list-card-on', c.dropdown.classList.contains('pinned-list') && c.dropdown.style.display === 'block');
+  });
 }
 function fitDropdownHeights() {
   Object.values(combos).forEach(c => {
@@ -670,6 +755,7 @@ function fitDropdownHeights() {
     const top = c.dropdown.getBoundingClientRect().top;
     c.dropdown.style.maxHeight = Math.max(160, window.innerHeight - top - 24) + 'px';
   });
+  fitClsAccordion();
 }
 window.addEventListener('resize', fitDropdownHeights);
 // 아이폰·아이패드(터치 화면): 의약품등 검색칸의 전체 목록은 품목을 누르는 등으로 닫혔다가 다시 열 때 닫히기 전 상태(스크롤 위치, 펼쳐 둔 분류)로 보인다.
@@ -677,11 +763,62 @@ window.addEventListener('resize', fitDropdownHeights);
 const isTouchScreen = () => window.matchMedia('(pointer: coarse), (hover: none), (max-width: 860px)').matches;  // 아이패드에 키보드·트랙패드가 붙어 있어도(pointer: fine) 좁은 화면이면 터치 화면으로 본다
 function closeDropdown(c) {
   c.token += 1;  // 목록을 받아 오는 중에 닫으면 그 열기를 취소한다
-  c.dropdown.style.display = 'none';  // 스크롤 위치는 목록이 보이는 동안 scroll 이벤트로 계속 적어 둔다(닫힌 뒤에는 읽을 수 없다)
+  if (c.dropdown.style.display === 'block') c.savedScroll = c.dropdown.scrollTop;  // (scroll 이벤트가 늦게 오는 경우에도 닫는 순간의 위치를 확실히 적어 둔다)
+  if (c.dropdown.style.display === 'block') c.leafScroll = [...c.dropdown.querySelectorAll('.cls-leaf')].map(b => b.scrollTop);  // 펼친 분류 안의 스크롤 위치(분류별 목록)
+  c.dropdown.style.display = 'none';  // 바깥 스크롤 위치는 목록이 보이는 동안 scroll 이벤트로 계속 적어 둔다(닫힌 뒤에는 읽을 수 없다)
   syncDropdownOpenClass();
 }
-function closeAllDropdowns() { Object.values(combos).forEach(closeDropdown); closeSuggests(); }
-combos.drug.dropdown.addEventListener('scroll', () => { if (combos.drug.dropdown.style.display === 'block') combos.drug.savedScroll = combos.drug.dropdown.scrollTop; }, { passive: true });
+// 통칙·제제총칙·일반정보 탭과 일반시험법 탭은 전체 목록(▾)이 기본으로 왼쪽 패널에 펼쳐져 있다(탭을 열 때, 검색칸을 비웠을 때).
+// 목록 밖(오른쪽 설명창 등)을 눌러도 닫히지 않고, ▾ 단추·검색칸 클릭·Esc·검색어 입력으로 닫을 수 있다.
+// 의약품 등 탭은 '분류별'을 체크한 동안(본문 검색이 아닐 때)만 그렇다(syncPinned). 체크를 풀면 예전처럼 ▾ 로 여는 팝업이다. 핀을 풀면(listPin) 세 탭 모두 팝업이다.
+const PINNED_TABS = { refTab: 'ref', methodTab: 'method', drugTab: 'drug' };
+const typedSearch = { ref: false, method: false, drug: false };  // true: 검색칸에 입력해 찾은 검색 결과를 보이는 중(목록 카드는 숨는다). false: 목록 카드가 보인다
+function showDefaultList(tabId) {
+  const key = PINNED_TABS[tabId];
+  if (key && combos[key].dropdown.classList.contains('pinned-list') && !typedSearch[key] && !noListMode(key)) openDropdown(combos[key]);
+}
+// 목록 카드의 핀: 카드 제목 맨 오른쪽의 핀 아이콘. 기본은 핀을 꽂은 상태(검색칸 아래의 고정 카드)이고, 핀을 누르면 카드가 없어지고 검색칸 오른쪽에 ▼ 가 생긴다(▼ 로 여는 팝업).
+// 팝업의 제목에도 핀이 있어 누르면 다시 고정 카드가 된다. 탭마다 따로 이 브라우저에 기억해 둔다. 의약품 등 탭은 '분류별'을 체크했을 때만 핀이 있다.
+const PIN_KEY = 'kpListPin';
+const listPin = (() => {
+  const d = { ref: true, method: true, drug: true };
+  try { return { ...d, ...JSON.parse(localStorage.getItem(PIN_KEY) || '{}') }; } catch (e) { return d; }
+})();
+function saveListPin() { try { localStorage.setItem(PIN_KEY, JSON.stringify(listPin)); } catch (e) { /* 저장 못 해도 이번 화면에서는 그대로 쓴다 */ } }
+const PIN_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z"/></svg>';
+const pinTitle = (on) => on ? '고정 해제: 목록 카드를 없애고 검색칸 오른쪽 ▼ 로 엽니다' : '고정: 목록을 카드로 항상 보여 줍니다';
+function pinBtnHtml(key) {
+  const on = listPin[key];
+  return `<button type="button" class="pin-btn${on ? ' on' : ''}" data-pin="${key}" aria-pressed="${on}" aria-label="목록 카드 고정" title="${pinTitle(on)}">${PIN_SVG}</button>`;
+}
+// 목록의 모양: 핀을 꽂았으면(의약품 등 탭은 '분류별' 체크 + 제목 검색일 때) 검색칸 아래의 고정 카드(▼ 단추 없음), 아니면 ▼ 로 여는 팝업(검색칸 안에 둔다)
+function syncPinned(key) {
+  const c = combos[key], dd = c.dropdown, tab = document.getElementById(key + 'Tab');
+  const pinned = listPin[key] && !noListMode(key);
+  if (pinned !== dd.classList.contains('pinned-list')) {
+    dd.classList.toggle('pinned-list', pinned);
+    tab.classList.toggle('pinned-on', pinned);
+    if (pinned) (key === 'ref' ? tab.querySelector('.search-box') : document.getElementById(key + 'Scope')).after(dd);  // 검색칸(통칙 탭) 또는 검색 범위 줄 아래, 검색 결과 카드 위
+    else c.toggle.after(dd);  // 검색칸 안(팝업)
+    syncDropdownOpenClass();
+  }
+  dd.querySelectorAll('.pin-btn').forEach(b => { b.classList.toggle('on', listPin[key]); b.setAttribute('aria-pressed', listPin[key]); b.title = pinTitle(listPin[key]); });
+}
+function toggleListPin(key) {
+  listPin[key] = !listPin[key];
+  saveListPin();
+  syncPinned(key);
+  if (!listPin[key]) closeDropdown(combos[key]);  // 핀을 풀면 카드가 없어지고 ▼ 만 남는다
+  else fitDropdownHeights();
+}function closeAllDropdowns(keepPinned) {
+  Object.values(combos).forEach(c => {
+    // (열리는 중(목록을 받아 오는 중)에 탭 단추를 눌러 이 함수가 불려도 그 열기를 취소하지 않도록, 보이는 중인지는 따지지 않는다)
+    if (keepPinned && c.dropdown.classList.contains('pinned-list') && document.getElementById(c.tab + 'Tab').classList.contains('active')) return;
+    closeDropdown(c);
+  });
+  closeSuggests();
+}
+Object.values(combos).forEach(c => c.dropdown.addEventListener('scroll', () => { if (c.dropdown.style.display === 'block') c.savedScroll = c.dropdown.scrollTop; }, { passive: true }));
 async function openDropdown(c) {
   if (noListMode(c.tab)) return;  // 본문 검색 중에는 전체 목록(▾)을 열지 않는다
   closeSuggests();  // 추천 문구 팝업이 열려 있으면 닫고 전체 목록을 보여 준다
@@ -689,45 +826,64 @@ async function openDropdown(c) {
   const items = await getList(c.tab);
   if (token !== c.token) return;
   c.items = items;
-  const keep = c.tab === 'drug' && isTouchScreen() && c.kept && c.dropdown.firstChild;  // 닫히기 전 상태 그대로 다시 보이기
+  // 닫히기 전 상태(펼쳐 둔 분류, 스크롤 위치) 그대로 다시 보이기: 고정 카드 목록은 늘(검색 결과 카드의 x 버튼·탭 전환으로 돌아올 때), 팝업은 터치 화면의 의약품 등 탭만
+  const keep = c.kept && c.dropdown.firstChild && (c.dropdown.classList.contains('pinned-list') || (c.tab === 'drug' && isTouchScreen()));
   if (!keep) {
     c.dropdown.innerHTML = dropdownHtml(c.tab, items);
+    c.dropdown.classList.toggle('cls-accordion', c.tab === 'ref' || (c.tab === 'drug' && drugView === 'cls'));  // 분류별 보기: 접힌 분류는 고정, 펼친 분류만 스크롤
     c.dropdown.scrollTop = 0;
     c.savedScroll = 0;
     c.kept = true;
     markPicked(c, detailBox.dataset.itemId, true);  // 지금 오른쪽 화면에 보이는 품목이 목록에 있으면 선택 표시(접힌 분류 안이면 펼쳐서)
+  } else {
+    markPicked(c, detailBox.dataset.itemId, false);  // (펼침 상태는 그대로 두고, 선택 표시만 지금 보이는 품목에 맞춘다)
   }
   if (c.tab === 'method') applyMethodFold(c.dropdown);  // (접어 둔 하위 항목은 숨긴 채로)
   c.dropdown.style.display = 'block';
   syncDropdownOpenClass();
   fitDropdownHeights();
-  if (keep) c.dropdown.scrollTop = c.savedScroll || 0;  // 보이게 된 뒤에야 스크롤 위치를 되돌릴 수 있다
+  if (c.tab === 'ref' && !keep) { const pk = c.dropdown.querySelector('.result-item.picked'); if (pk) pk.scrollIntoView({ block: 'nearest' }); }  // 지금 열려 있는 항목 줄이 펼친 문서 안에서 보이게
+  if (keep) {  // 보이게 된 뒤에야 스크롤 위치를 되돌릴 수 있다
+    c.dropdown.scrollTop = c.savedScroll || 0;
+    const leaves = c.dropdown.querySelectorAll('.cls-leaf');
+    (c.leafScroll || []).forEach((v, i) => { if (leaves[i]) leaves[i].scrollTop = v; });
+  }
 }
 
-function toggleClsNode(head) {
-  const open = head.getAttribute('aria-expanded') !== 'true';
+function setClsNode(head, open) {
   head.setAttribute('aria-expanded', open ? 'true' : 'false');
   head.querySelector('.cls-sign').textContent = open ? '−' : '+';
   head.nextElementSibling.hidden = !open;
 }
-combos.drug.dropdown.addEventListener('change', (ev) => {
-  if (ev.target.id !== 'clsCheck') return;
-  clsMode = ev.target.checked;
-  saveClsMode(clsMode);
-  const dd = combos.drug.dropdown;
-  dd.innerHTML = dropdownHtml('drug', combos.drug.items);
-  markPicked(combos.drug, detailBox.dataset.itemId, true);
-  combos.drug.kept = true;
-  dd.scrollTop = 0;
-  fitDropdownHeights();
-});
-combos.drug.dropdown.addEventListener('keydown', (ev) => {
+function toggleClsNode(head) {
+  const open = head.getAttribute('aria-expanded') !== 'true';
+  const dd = head.closest('.combo-dropdown.cls-accordion');
+  if (open && dd) {  // 분류별 보기: 펼친(−) 분류는 하나만 둔다. 다른 분류를 펼치면 기존에 펼쳐 둔 분류는 접힌다(펼치는 분류를 품은 상위 분류는 그대로 둔다)
+    const node = head.parentElement;
+    dd.querySelectorAll('.cls-head[aria-expanded="true"]').forEach(h => {
+      if (h !== head && !h.parentElement.contains(node)) setClsNode(h, false);
+    });
+  }
+  setClsNode(head, open);
+  fitClsAccordion();
+}
+[combos.drug.dropdown, combos.ref.dropdown].forEach(dd => dd.addEventListener('keydown', (ev) => {
   const head = ev.target.closest && ev.target.closest('.cls-head');
   if (head && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); toggleClsNode(head); }
-});
+}));
 
 Object.values(combos).forEach(c => {
   c.dropdown.addEventListener('click', (ev) => {
+    if (ev.target.closest('.view-btn')) {  // 의약품 등 카드 제목의 '분류 | 목록' 버튼: 분류별 <-> 평면 목록
+      ev.stopPropagation();
+      toggleDrugView();
+      return;
+    }
+    if (ev.target.closest('.pin-btn')) {  // 카드 제목 오른쪽의 핀: 고정 카드 <-> ▼ 팝업
+      ev.stopPropagation();
+      toggleListPin(c.tab);
+      return;
+    }
     const fold = ev.target.closest('.fold-sign');
     if (fold) {  // '생약시험법'/'순도시험' 줄의 +/− 버튼: 하위 항목을 접고 편다(줄을 고른 것은 아니다)
       ev.stopPropagation();
@@ -736,27 +892,27 @@ Object.values(combos).forEach(c => {
       return;
     }
     const subRow = ev.target.closest('.result-item[data-sub]');
-    if (subRow) {  // 일반시험법 목록의 생약시험법 하위 항목: 생약시험법을 열고 그 항목 제목을 설명창 맨 위로
-      closeDropdown(c);
+    if (subRow) {  // 일반시험법 목록의 생약시험법 하위 항목: 생약시험법을 열고 그 항목 제목을 설명창 맨 위로(목록은 닫지 않고, 누른 줄만 표시한다)
+      c.dropdown.querySelectorAll('.result-item.picked').forEach(el => el.classList.remove('picked'));
+      subRow.classList.add('picked');
+      typedSearch.method = false;
+      if (subRow.dataset.sub === 'purity') {  // 순도시험 줄: 누를 때마다 아래 가. 이물 ~ 사. 색소가 열렸다 닫힌다(+/− 버튼과 같고, 그 자리로 이동하는 것도 그대로)
+        methodFold.purity = !methodFold.purity;
+        applyMethodFold(c.dropdown);
+      }
+      if (isTouchScreen() && !c.dropdown.classList.contains('pinned-list')) closeDropdown(c);  // 아이폰·아이패드: 고르면 목록이 닫힌다(고정 카드 목록은 닫지 않는다)
       selectMethodSub(subRow.dataset.sub);
       return;
     }
     const head = ev.target.closest('.cls-head');
-    if (head && head.dataset.cat && !ev.target.closest('.cls-sign')) {  // 통칙 탭 목록의 문서 이름 줄(+/− 기호가 아닌 곳): 그 문서를 고른다
-      closeDropdown(c);
-      refSelectedId = null;
-      selectRefCat(head.dataset.cat);
-      return;
-    }
     if (head) { toggleClsNode(head); return; }
     const row = ev.target.closest('.result-item');
-    if (row && row.dataset.cat) {  // 문서 이름(통칙/제제총칙/일반시험법/일반정보)을 고르면 검색칸에 표시하고 카드에는 그 문서의 항목만 나온다
-      closeDropdown(c);
-      refSelectedId = null;
-      selectRefCat(row.dataset.cat);
-      return;
-    }
     if (!row || !c.items) return;
+    const foldBtn = c.tab === 'method' ? row.querySelector(':scope > .fold-sign') : null;
+    if (foldBtn) {  // 일반시험법 목록의 '35. 생약시험법', '92. 표준품, 시약·시액 등' 줄: 줄을 누를 때마다 하위 항목이 열렸다 닫힌다(+/− 버튼과 같고, 그 시험법을 고르는 것도 그대로)
+      methodFold[foldBtn.dataset.fold] = !methodFold[foldBtn.dataset.fold];
+      applyMethodFold(c.dropdown);
+    }
     const it = c.items.find(x => String(x.id) === row.dataset.id);
     if (it) selectFromCombo(c, it);
   });
@@ -796,6 +952,7 @@ window.addEventListener('resize', fitRefResultsHeight);
 function showRefCard(titleHtml, itemsHtml, items) {
   refResultsBox.style.display = 'flex';
   refResultsBox.innerHTML = `<div class="result-group"><div class="group-label">${titleHtml}</div>${itemsHtml}</div>`;
+  addCardClose(refResultsBox);
   fitRefResultsHeight();
   refResultsBox.querySelectorAll('.result-item[data-id]').forEach(el => el.addEventListener('click', () => {
     const t = items.find(x => String(x.id) === el.dataset.id);
@@ -848,22 +1005,19 @@ async function renderRefSelection(it) {
 }
 // 목록 밖을 누르면 목록을 닫는다
 document.addEventListener('click', (ev) => {
-  if (!ev.target.closest('.search-box')) closeAllDropdowns();
+  if (!ev.target.closest('.search-box')) closeAllDropdowns(true);
 });
 
 // 의약품등 검색칸 전체 목록에서 고른 품목 줄에 선택 표시(.picked)를 단다(분류별이든 아니든). id 가 없거나 목록에 없으면 표시를 지운다
 function markPicked(c, id, reveal) {
-  if (c.tab !== 'drug' && c.tab !== 'ref') return;
+  if (c.tab !== 'drug' && c.tab !== 'ref' && c.tab !== 'method') return;
   c.dropdown.querySelectorAll('.result-item.picked').forEach(el => el.classList.remove('picked'));
   if (id == null || id === '') return;
-  let row = c.dropdown.querySelector(`.result-item[data-id="${id}"]`);
-  if (!row && c.tab === 'ref' && c.items) {  // 통칙 탭 목록은 문서 이름 줄만 있다: 지금 보이는 항목이 속한 문서 줄에 표시한다
-    const it = c.items.find(x => String(x.id) === String(id));
-    if (it) row = [...c.dropdown.querySelectorAll('.result-item[data-cat]')].find(el => el.dataset.cat === it.cat);
-  }
+  const row = c.dropdown.querySelector(`.result-item[data-id="${id}"]`);
   if (!row) return;
   row.classList.add('picked');
-  if (reveal && c.tab === 'drug') {  // 목록을 새로 그린 경우: 접힌 분류 안에 있으면 그 분류를 펼쳐 선택 표시가 보이게 한다(통칙 탭 목록은 +/− 기호를 눌러야만 펼쳐진다)
+  if (row.dataset.par && !methodFold[row.dataset.par]) { methodFold[row.dataset.par] = true; applyMethodFold(c.dropdown); }  // 접힌 92 아래 항목이면 펼친다
+  if (reveal) {  // 목록을 새로 그린 경우: 접힌 분류(문서) 안에 있으면 그 분류를 펼쳐 선택 표시가 보이게 한다
     for (let body = row.closest('.cls-body'); body; body = body.parentElement && body.parentElement.closest('.cls-body')) {
       if (body.hidden) toggleClsNode(body.previousElementSibling);
     }
@@ -880,10 +1034,11 @@ async function selectMethodSub(key) {
 }
 
 async function selectFromCombo(c, it) {
-  if (c.tab === 'drug') {
-    // 의약품등 검색칸의 전체 목록은(분류별이든 아니든) 품목을 눌러도 닫지 않는다(펼쳐 둔 분류와 스크롤 위치가 그대로 유지된다). 고른 줄만 표시한다
+  if (c.tab in typedSearch) typedSearch[c.tab] = false;  // 목록에서 고른 것(검색 결과가 아니다): 목록 카드는 그대로 보인다
+  if (c.tab === 'drug' || c.tab === 'ref' || c.tab === 'method') {
+    // 의약품등·통칙·제제총칙·일반정보·일반시험법 검색칸의 전체 목록은 품목을 눌러도 닫지 않는다(펼쳐 둔 분류와 스크롤 위치가 그대로 유지된다). 고른 줄만 표시한다
     markPicked(c, it.id);
-    if (isTouchScreen()) closeDropdown(c);  // 아이폰·아이패드: 품목을 고르면 목록이 닫힌다. 다시 열면 닫히기 전 상태(스크롤 위치, 펼친 분류)로 보인다
+    if (isTouchScreen() && !c.dropdown.classList.contains('pinned-list')) closeDropdown(c);  // 아이폰·아이패드: 품목을 고르면 목록이 닫힌다(고정 카드 목록은 닫지 않는다). 다시 열면 닫히기 전 상태(스크롤 위치, 펼친 분류)로 보인다
   } else {
     closeDropdown(c);
   }
@@ -906,6 +1061,7 @@ function activateTab(tabId) {
   tabButtons.forEach(b => b.classList.toggle('active', b.dataset.tab === tabId));
   document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === tabId));
   closeAllDropdowns();
+  showDefaultList(tabId);  // 통칙·제제총칙·일반정보, 일반시험법 탭은 목록을 기본으로 보여 준다
   fitRefResultsHeight();
   fitDrugResultsHeight();
 }
@@ -947,6 +1103,7 @@ function setMethodScope(mode) {
   methodScopeEl.querySelectorAll('input').forEach(i => { i.checked = i.value === mode; });
   methodInput.placeholder = mode === 'body' ? '본문에서 찾을 말을 입력하세요. (2글자 이상)' : '시험법 이름을 입력하거나 목록에서 선택하세요.';
   methodToggle.hidden = mode === 'body';
+  syncPinned('method');
 }
 // 검색 범위(제목/본문)를 바꾼다(체크 표시와 검색칸 안내 문구)
 function setDrugScope(mode) {
@@ -954,6 +1111,7 @@ function setDrugScope(mode) {
   drugInput.placeholder = mode === 'body' ? '본문에서 찾을 말을 입력하세요. (2글자 이상)' : '의약품명을 입력하거나 목록에서 선택하세요.';
   document.getElementById('drugTab').classList.toggle('body-mode', mode === 'body');
   document.getElementById('drugToggle').hidden = mode === 'body';  // 본문 검색에는 전체 목록(▾)이 없다
+  syncPinned('drug');
 }
 function hideDetail() {
   detailBox.classList.remove('show');
@@ -972,6 +1130,7 @@ async function applyNav(st) {
       const q = (st.q && st.q.drug) || '';
       const dm = (st.q && st.q.dm) === 'body' ? 'body' : 'title';
       const modeChanged = dm !== (bodyMode() ? 'body' : 'title');
+      typedSearch.drug = !!q;
       if (modeChanged) setDrugScope(dm);
       if (modeChanged || drugInput.value.trim() !== q) {
         drugInput.value = q;
@@ -983,6 +1142,7 @@ async function applyNav(st) {
       const q = (st.q && st.q.method) || '';
       const mm = (st.q && st.q.mm) === 'body' ? 'body' : 'title';
       const mChanged = mm !== (methodBody() ? 'body' : 'title');
+      typedSearch.method = !!q;  // 검색어가 있으면 검색 결과를 보인다(목록에서 고른 것인지 구분해 적어 두지 않아 목록 카드는 숨긴다)
       if (mChanged) setMethodScope(mm);
       if (mChanged || methodInput.value.trim() !== q) {
         methodInput.value = q;
@@ -991,6 +1151,7 @@ async function applyNav(st) {
       }
     }
     const refQ = (st.q && st.q.ref) || '';
+    typedSearch.ref = !!(st.q && st.q.rm === 'q' && refQ);
     if (st.q && st.q.rm === 'q' && refQ) {  // 입력해 찾은 검색어
       if (!refSearchMode || refInput.value.trim() !== refQ) {
         refInput.value = refQ;
@@ -1014,6 +1175,8 @@ async function applyNav(st) {
     navLast = JSON.stringify(navState);
     navRestoring = false;
   }
+  closeAllDropdowns();
+  showDefaultList(st.tab);  // 복원한 상태에 맞춰 고정 카드 목록을 보이거나 숨긴다
   focusTabInput(st.tab);
 }
 window.addEventListener('popstate', (ev) => {
@@ -1021,8 +1184,14 @@ window.addEventListener('popstate', (ev) => {
 });
 
 // ---- 검색 ---------------------------------------------------------------------------------------
+// 검색 결과 카드 제목 맨 오른쪽의 x 버튼: 검색 결과 카드를 닫고(검색칸을 비운다) 목록 카드를 다시 보여 준다
+const CARD_CLOSE_BTN = '<button type="button" class="card-close" aria-label="검색 결과 닫기" title="검색 결과를 닫고 목록 보기"><svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><path d="M2 2 10 10M10 2 2 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>';
+function addCardClose(box) {
+  box.querySelectorAll('.result-group > .group-label:not(.has-close)').forEach(l => { l.classList.add('has-close'); l.insertAdjacentHTML('beforeend', CARD_CLOSE_BTN); });
+}
 const RESULT_BOX = { drug: drugResultsBox, ref: refResultsBox, method: methodResultsBox, text: textResultsBox };
 function clearResults(tab) {
+  delete RESULT_BOX[tab].dataset.subq;
   RESULT_BOX[tab].style.display = 'none';
   RESULT_BOX[tab].innerHTML = '';
 }
@@ -1050,9 +1219,10 @@ function groupByCat(items) {
   return out;
 }
 
-function renderNameResults(tab, items, q) {
+function renderNameResults(tab, items, q, subs = []) {
   const box = RESULT_BOX[tab];
   box.style.display = 'flex';
+  delete box.dataset.subq;
   if (!items.length) {
     box.innerHTML = `<div class="empty-msg">"${escapeHtml(q)}"에 대한 검색 결과가 없습니다.</div>`;
     return;
@@ -1060,9 +1230,12 @@ function renderNameResults(tab, items, q) {
   if (tab === 'drug') {
     box.innerHTML = `<div class="result-group"><div class="group-label">의약품각조 (${items.length})</div>${items.map(it => rowHtml(it, true)).join('')}</div>`;
   } else {
-    box.innerHTML = groupByCat(items).map(g => `<div class="result-group"><div class="group-label">${escapeHtml(g.cat)} (${g.items.length})</div>${g.items.map(it => rowHtml(it, false)).join('')}</div>`).join('');
+    if (subs.length) box.dataset.subq = q;  // 하위 제목이 함께 나온 검색 결과(생약시험법 줄 아래에 붙는다)
+    const subRows = (it) => subs.length && isTmParent(it) ? subs.map(s => methodSubRowHtml(s, false).replace('data-sub=', `data-pid="${it.id}" data-sub=`)).join('') : '';
+    box.innerHTML = groupByCat(items).map(g => `<div class="result-group"><div class="group-label">${escapeHtml(g.cat)} (${g.items.length})</div>${g.items.map(it => rowHtml(it, false) + subRows(it)).join('')}</div>`).join('');
   }
-  box.querySelectorAll('.result-item').forEach(el => el.addEventListener('click', () => showEntry(Number(el.dataset.id))));
+  addCardClose(box);
+  box.querySelectorAll('.result-item[data-id]').forEach(el => el.addEventListener('click', () => showEntry(Number(el.dataset.id))));
   applyShownHighlight();
   if (tab === 'drug') fitDrugResultsHeight();
 }
@@ -1071,11 +1244,27 @@ async function runNameSearch(tab, q, quiet) {
   const seq = ++requestSeq;
   const res = await fetch(`${KP}/api/search?tab=${tab}&q=${encodeURIComponent(q)}`);
   const data = await res.json();
+  let subs = [], parentAdded = false;
+  if (tab === 'method') {  // 제목 검색: 생약시험법의 하위 제목도 찾는다. 생약시험법 줄이 결과에 없으면 하위 제목 위에 그 줄을 함께 보인다
+    subs = matchMethodSubs(q);
+    if (subs.length) {
+      const list = await getList('method');
+      const parent = list.find(isTmParent);
+      if (parent && !data.items.some(x => x.id === parent.id)) {
+        const order = new Map(list.map((x, i) => [x.id, i]));
+        data.items.push(parent);
+        data.items.sort((a, b) => (order.get(a.id) ?? 1e9) - (order.get(b.id) ?? 1e9));
+        parentAdded = true;
+      }
+    }
+  }
+  data.subs = subs;
+  data.parentAdded = parentAdded;
   if (seq === requestSeq) {
     if (tab === 'drug') clearResults('text');  // (본문 검색 결과는 걷는다)
-    renderNameResults(tab, data.items, q);
+    renderNameResults(tab, data.items, q, subs);
     setQuery(tab, q);
-    if (!quiet && data.items.length === 1 && !navRestoring) showEntry(data.items[0].id, { replace: true });
+    if (!quiet && data.items.length === 1 && !navRestoring) showEntry(data.items[0].id, parentAdded ? { replace: true, anchor: 'sub-' + subs[0].key } : { replace: true });
   }
   return data;
 }
@@ -1107,6 +1296,7 @@ function renderTextResults(data, q, box = textResultsBox) {
       ${g.total > g.items.length ? `<button type="button" class="text-more">더 보기 (남은 ${g.total - g.items.length}개)</button>` : ''}
     </div>`).join('');
   box.dataset.q = q;
+  addCardClose(box);
   applyShownHighlight();
   if (box === methodResultsBox) fitDrugResultsHeight();
   if (box === refResultsBox) fitRefResultsHeight();
@@ -1197,7 +1387,7 @@ function setupSearchInput(tab) {
   });
   if (c) {
     input.addEventListener('click', () => {
-      if (noListMode(tab)) return;  // 본문 검색에는 전체 목록(▾)이 없다
+      if (noListMode(tab) || c.dropdown.classList.contains('pinned-list')) return;  // 본문 검색에는 전체 목록(▾)이 없다. 고정 카드 목록은 검색칸을 눌러도 여닫지 않는다
       if (c.dropdown.style.display === 'block') closeDropdown(c);
       else if (wasFocused) openDropdown(c);
     });
@@ -1217,11 +1407,13 @@ function setupSearchInput(tab) {
     if (c) closeDropdown(c);  // 검색어를 치면 펼쳐 둔 전체 목록은 닫고 검색 결과를 보여 준다
     const text = isTextSearch(tab);
     const q = input.value.trim();
+    if (tab in typedSearch) typedSearch[tab] = !!q;
     if (!q) {
       if (tab === 'drug') { textSuggest.close(); clearResults('text'); }
       if (tab === 'ref') { refSearchMode = false; refParentKey = ''; refSelectedId = null; }
       clearResults(tab);
       setQuery(tab, '');
+      showDefaultList(tab + 'Tab');  // 검색칸을 비우면 기본 목록이 다시 보인다
       return;
     }
     if (text && tab === 'drug' && q.replace(/\s+/g, '').length < 2) { textSuggest.close(); clearResults('text'); return; }
@@ -1235,6 +1427,7 @@ function setupSearchInput(tab) {
     clearTimeout(textSuggestTimer);  // 글자를 치고 바로 Enter 를 눌렀을 때, 아직 요청 전인 추천 문구가 Enter 뒤에 다시 뜨지 않게 한다
     const q = input.value.trim();
     if (!q) return;
+    if (tab in typedSearch) typedSearch[tab] = true;
     if (c) closeDropdown(c);
     closeSuggests();
     dismissKeyboard(input);
@@ -1246,11 +1439,21 @@ function setupSearchInput(tab) {
     } else {
       const data = await runNameSearch(tab, q, true);
       searchDone[tab] = true;
-      if (data.items[0]) showEntry(data.items[0].id);
+      if (data.parentAdded && data.items.length === 1) showEntry(data.items[0].id, { anchor: 'sub-' + data.subs[0].key });  // 하위 제목만 찾은 경우: 첫 하위 제목 자리로
+      else if (data.items[0]) showEntry(data.items[0].id);
     }
   });
 }
 ['drug', 'method', 'ref'].forEach(setupSearchInput);
+// 검색 결과 카드 제목의 x 버튼: 검색칸을 비운 것과 같다(검색 결과 카드가 닫히고, 핀을 꽂은 목록 카드가 다시 보인다)
+const BOX_TAB = { drugResults: 'drug', textResults: 'drug', refResults: 'ref', methodResults: 'method' };
+[drugResultsBox, textResultsBox, refResultsBox, methodResultsBox].forEach(box => box.addEventListener('click', (ev) => {
+  if (!ev.target.closest('.card-close')) return;
+  ev.stopPropagation();
+  const input = INPUTS[BOX_TAB[box.id]];
+  input.value = '';
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+}));
 // 검색 범위(제목/본문): 둘은 서로 배타적이고 늘 하나가 선택되어 있다(선택된 칸을 다시 눌러도 해제되지 않는다). 바꾸면 검색칸의 검색어를 새 범위로 다시 찾는다
 drugScopeEl.addEventListener('change', async (ev) => {
   if (!ev.target.checked) { ev.target.checked = true; return; }
@@ -1261,7 +1464,8 @@ drugScopeEl.addEventListener('change', async (ev) => {
   clearResults('drug');
   clearResults('text');
   const q = drugInput.value.trim();
-  if (!q) { setQuery('drug', ''); return; }
+  typedSearch.drug = !!q;
+  if (!q) { setQuery('drug', ''); showDefaultList('drugTab'); return; }
   if (bodyMode()) {
     if (q.replace(/\s+/g, '').length < 2) { setQuery('drug', q); return; }
     await runTextSearch(q);
@@ -1279,7 +1483,8 @@ methodScopeEl.addEventListener('change', async (ev) => {
   searchDone.method = false;
   clearResults('method');
   const q = methodInput.value.trim();
-  if (!q) { setQuery('method', ''); return; }
+  typedSearch.method = !!q;
+  if (!q) { setQuery('method', ''); showDefaultList('methodTab'); return; }
   await runSearch('method', q, true);
 });
 
@@ -1291,7 +1496,13 @@ function releaseToggleFocus() {
   if (el && el.classList && el.classList.contains('combo-toggle')) el.blur();
 }
 // PageDown/PageUp: 열린 목록을 한 화면만큼 넘긴다. 반전된 항목이 있으면 화면 안의 같은 높이 항목으로, 없으면 맨 위(아래) 항목으로 옮긴다.
-function pageScrollDropdown(dropdown, list, cur, dir, setActive) {
+function pageScrollDropdown(dropdown0, list, cur, dir, setActive) {
+  let dropdown = dropdown0;
+  if (dropdown0.classList.contains('cls-accordion')) {  // 분류별 보기: 목록 칸 자체는 스크롤하지 않고, 반전된 줄(없으면 맨 위 펼친 분류)이 든 가장 안쪽 .cls-body 가 스크롤된다
+    const from = cur >= 0 ? list[cur] : dropdown0.querySelector('.cls-body:not([hidden])');
+    const body = from && (from.closest('.cls-body') || from.querySelector('.cls-body'));
+    if (body) dropdown = body;
+  }
   const box = dropdown.getBoundingClientRect();
   const step = Math.max(dropdown.clientHeight - 40, 40);
   const offset = cur >= 0 ? list[cur].getBoundingClientRect().top - box.top : 0;
@@ -1320,14 +1531,20 @@ function setupDropdownKeys(c, openFn = openDropdown, closeFn = closeDropdown) {
     el.classList.add('kb-active');
     el.scrollIntoView({ block: 'nearest' });
   };
+  const isPinned = () => dropdown.classList.contains('pinned-list');  // 늘 펼쳐진 고정 카드 목록(의약품 등 탭은 분류별을 체크한 동안)
   document.addEventListener('keydown', (ev) => {
     if (dropdown.style.display !== 'block') {
       // (추천 문구 팝업이 열려 있으면 아래 방향키는 그 팝업의 몫이다)
-      if (ev.key === 'ArrowDown' && document.activeElement === input && !suggests.some(s => s.isOpen())) {
+      if (!isPinned() && ev.key === 'ArrowDown' && document.activeElement === input && !suggests.some(s => s.isOpen())) {
         ev.preventDefault();
         openFn(c);
       }
       return;
+    }
+    if (isPinned()) {  // 고정 카드 목록은 키를 검색칸이나 목록에 포커스가 있을 때만 받는다(오른쪽 설명창을 키보드로 넘기는 데 방해하지 않는다). Esc 로 닫지 않는다
+      const a = document.activeElement;
+      if (a !== input && !dropdown.contains(a)) return;
+      if (ev.key === 'Escape') return;
     }
     if (ev.key === 'Escape') {
       ev.preventDefault();
@@ -1376,6 +1593,9 @@ function setupDropdownKeys(c, openFn = openDropdown, closeFn = closeDropdown) {
   });
 }
 Object.values(combos).forEach(c => setupDropdownKeys(c));
+// 처음 화면: 의약품 등 탭이 '분류별'을 체크해 둔 상태(이 브라우저에 기억)이면 목록이 고정 카드로 바로 보인다
+['ref', 'method', 'drug'].forEach(syncPinned);
+if (document.getElementById('drugTab').classList.contains('active')) showDefaultList('drugTab');
 
 // ---- 추천 문구 팝업 (본문 검색 탭) ------------------------------------------------------------------------------------
 // 글자를 치면 검색칸 아래 팝업으로 후보를 추천한다. 항목을 누르거나 ↑↓ 로 고르고 Enter 를 누르면 그 후보를 고르고,

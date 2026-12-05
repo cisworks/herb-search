@@ -180,6 +180,10 @@
      (60px 이면 홈 화면에서도 페이지가 그만큼 아래로 스크롤된다) */
   @media (min-width: 861px) {
     .wrap { padding-bottom: 24px; }
+    /* 생약 검색: 검색 카드 윗면을 280px 로(약전·식품 검색과 같게). 검색 범위 줄 바닥(248px) 아래 32px. 약전·식품 검색은 각자의 CSS(kp.css, fp.css)에서 정한다 */
+    body:not(.kp-site) .left-panel .tab-panel .results { margin-top: 32px; }
+    body:not(.kp-site) .left-panel #testTab .pinned-list { margin-top: 32px; }
+    body:not(.kp-site) .left-panel #testTab.list-card-on .results { margin-top: 48px; }  /* 고정 목록 카드 아래에 이어지는 결과 카드 */
   }
   @media (max-width: 860px) {
     .wrap { flex-direction: column; }
@@ -242,6 +246,34 @@
     overflow-x: auto;
     max-height: 60vh;
   }
+
+  /* 생약규격집·시험항목 탭의 전체 목록: 팝업이 아니라 검색 범위 줄 아래에 늘 펼쳐져 있는 고정 카드(▾ 단추 없음). 카드 제목 맨 오른쪽의 핀을 누르면 카드가 없어지고
+     검색칸 오른쪽에 ▾ 가 생겨 예전처럼 팝업으로 연다(약전 검색의 목록 카드와 같다). 고정 카드 아래에는 고른 항목의 결과 카드가 이어진다 */
+  .combo-dropdown.pinned-list { position: static; margin-top: 48px; margin-bottom: 0; box-shadow: none; z-index: auto; }
+  #testTab.pinned-on #testItemToggle { display: none; }
+  #testTab.pinned-on .search-box input { padding-right: 14px; }
+  #testItemDropdown .result-item.picked { background: #eef3ee; box-shadow: inset 3px 0 0 var(--main); }
+  /* 생약규격집 목록의 '3. 생약시험법' 줄 왼쪽 +/− 버튼과 하위 항목(확인시험법, 함량시험법). 번호가 있는 줄은 모두 왼쪽 여백을 30px 로 넓혀(원래 16px) 버튼 자리를 만든다(약전 검색의 일반시험법 목록과 같다) */
+  .result-item[hidden] { display: none; }
+  #testItemDropdown[data-mode="doc"] .result-item, #testItemDropdown[data-mode="item"] .result-item { position: relative; padding-left: 30px; }
+  #testItemDropdown[data-mode="doc"] .result-item.test-sub { padding-left: 64px; font-size: 0.92em; }
+  #testItemDropdown .test-sub .fold-sign { left: 44px; }  /* 하위 항목(확인시험법, 함량시험법) 줄의 버튼: 이름 바로 왼쪽 */
+  #testItemDropdown[data-mode="doc"] .result-item.test-herb { padding-left: 86px; font-size: 0.92em; }  /* 그 아래 생약 줄 */
+  #testItemDropdown[data-mode="item"] .result-item.test-herb { padding-left: 54px; font-size: 0.92em; }  /* 시험항목 줄 아래, 그 시험항목이 있는 생약 줄 */
+  #testItemDropdown .fold-sign { position: absolute; left: 8px; top: 50%; transform: translateY(-50%); display: inline-flex; align-items: center; justify-content: center; width: 14.58px; height: 14.58px; border: 1.5px solid var(--main); border-radius: 4px; font-size: 0.648rem; line-height: 1; color: var(--main); background: #fff; cursor: pointer; user-select: none; }
+  @media (pointer: coarse) { #testItemDropdown .fold-sign { width: 16.04px; height: 16.04px; font-size: 0.7128rem; } }
+  .group-label.has-pin, .group-label.has-close { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .result-group > .group-label.has-close { padding-right: 8px; }  /* x 버튼의 가로 위치(스크롤바 쪽 끝): 세 사이트 같다 */
+  .result-group.no-sb > .group-label.has-close { padding-right: calc(8px + var(--rsbw, 17px)); }  /* 스크롤바가 없는 카드: 스크롤바 자리만큼 더 비워 x 버튼이 스크롤바가 있는 카드와 같은 자리에 있게 한다(result-scrollbar.js) */
+  .group-label.has-pin > span:first-child { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .combo-dropdown .group-label.has-pin { padding-right: 8px; }
+  /* 카드 제목 맨 오른쪽의 핀 아이콘(꽂은 상태: 곧게, 진한 색 / 푼 상태: 45도 기울여 옅게) */
+  .pin-btn, .card-close { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; margin: -2px -4px -2px 0; padding: 0; border: none; border-radius: 5px; background: transparent; color: var(--sub); cursor: pointer; }
+  .pin-btn svg { transform: rotate(45deg); opacity: .7; transition: transform .15s, opacity .15s; }
+  .pin-btn.on { color: var(--main-dark); }
+  .pin-btn.on svg { transform: none; opacity: 1; }
+  .pin-btn:hover, .pin-btn:focus-visible, .card-close:hover, .card-close:focus-visible { background: #e3ebe0; outline: none; }
+  .card-close:hover, .card-close:focus-visible { color: var(--main-dark); }
 
   /* 기원 추천 목록: 생약명 아래 줄에 기원 문장 조각을 작게 보여 주고 일치한 말을 강조한다 */
   .origin-item { flex-direction: column; align-items: flex-start; gap: 2px; }
@@ -1287,6 +1319,7 @@
        - 검색칸과 첫 카드 사이: 48px -> 24px(-50%)
        - 마지막 카드와 생약 상세 화면 사이: 44px -> 22px(-50%) (카드 아래 여백 24px -> 12px, 왼쪽/오른쪽 화면 사이 간격 20px -> 10px) */
     .results { gap: 23.5px; margin-top: 24px; margin-bottom: 12px; }
+    .combo-dropdown.pinned-list { margin-top: 24px; }
     .result-item { padding-top: 6.6px; padding-bottom: 6.6px; }
     .wrap { gap: 10px; }
     /* 카드 안의 '검색 결과가 없습니다.' 칸도 15% 줄인다(위아래 여백: 왼쪽 정렬 12px -> 8.8px, 가운데 정렬 20px -> 15.6px) */

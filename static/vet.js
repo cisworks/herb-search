@@ -104,7 +104,9 @@
       }
       return data;
     };
-    function closeDropdown() {
+    // force: 고정 카드 목록도 숨긴다(검색어를 입력해 검색 결과를 보일 때). 그렇지 않으면 고정 카드 목록은 그대로 둔다
+    function closeDropdown(force) {
+      if (!force && ListPin.isPinned(cfg.tab)) return;
       openToken += 1;
       dropdown.style.display = 'none';
       syncDropdownOpenClass();
@@ -115,11 +117,12 @@
       const html = sc.length ? await cfg.listHtml(sc) : `<div class="empty-msg">${cfg.emptyScope}</div>`;
       if (my !== openToken) return;
       dropdown.innerHTML = html;
+      ListPin.decorate(cfg.tab);
       dropdown.scrollTop = 0;
       dropdown.style.display = 'block';
       syncDropdownOpenClass();
       T.markSelected();
-      if (window.matchMedia('(max-width: 860px)').matches) input.closest('.search-box').scrollIntoView({ block: 'start', behavior: 'instant' });
+      if (window.matchMedia('(max-width: 860px)').matches && !ListPin.isPinned(cfg.tab)) input.closest('.search-box').scrollIntoView({ block: 'start', behavior: 'instant' });
       fitDropdownHeight();
     }
     T.closeDropdown = closeDropdown;
@@ -127,6 +130,7 @@
     dropdown.addEventListener('click', (ev) => {
       const row = ev.target.closest('.result-item');
       if (!row) return;
+      if (ListPin.isPinned(cfg.tab)) { cfg.openRow(row); return; }  // 고정 카드 목록: 목록은 그대로 두고 설명창만 연다(검색 결과 카드는 만들지 않는다)
       // 목록에서 고른 항목: 검색칸에 이름을 채우고, 그 이름이 든 결과 카드를 보여 준 뒤 설명창에 연다
       closeDropdown();
       input.value = cfg.rowName(row);
@@ -140,16 +144,17 @@
       closeDropdown();
       const q = input.value.trim();
       if (q && !JAMO_ONLY.test(q)) T.doSearch(q);
+      else if (!q && ListPin.isPinned(cfg.tab)) openDropdown();  // 고정 카드 목록은 고른 범위에 맞춰 다시 그린다
     });
     toggle.addEventListener('click', () => { if (dropdown.style.display === 'block') closeDropdown(); else openDropdown(); });
-    input.addEventListener('click', () => { if (dropdown.style.display === 'block') closeDropdown(); else openDropdown(); });
+    input.addEventListener('click', () => { if (ListPin.isPinned(cfg.tab)) return; if (dropdown.style.display === 'block') closeDropdown(); else openDropdown(); });
     input.addEventListener('input', () => {
       done = false;
       clearTimeout(timer);
-      closeDropdown();
+      closeDropdown(true);
       const q = input.value.trim();
       navSet({ [cfg.qkey]: q }, 'replace');
-      if (!q || JAMO_ONLY.test(q)) { clearResults(); return; }
+      if (!q || JAMO_ONLY.test(q)) { clearResults(); if (!q) ListPin.sync(cfg.tab); return; }  // 검색칸을 비우면 고정 카드 목록이 다시 보인다
       timer = setTimeout(() => T.doSearch(q), 200);
     });
     input.addEventListener('keydown', async (ev) => {
@@ -158,7 +163,7 @@
       clearTimeout(timer);
       const q = input.value.trim();
       if (!q || JAMO_ONLY.test(q)) return;
-      closeDropdown();
+      closeDropdown(true);
       dismissKeyboard(input);
       const data = await T.doSearch(q);
       done = true;
@@ -173,6 +178,8 @@
     });
     document.addEventListener('click', (ev) => { if (!ev.target.closest('#' + cfg.tab + ' .search-box')) closeDropdown(); });
     setupDropdownKeys(dropdown, input, openDropdown, closeDropdown);
+    setupCardClose(resultsBox, input);
+    ListPin.register(cfg.tab, { dd: dropdown, toggle, input, anchor: scopeEl, open: openDropdown, hide: () => closeDropdown(true) });
     document.querySelector('.tab-btn[data-tab="' + cfg.tab + '"]').addEventListener('click', T.fitResultsHeight);
     // 뒤로/앞으로 가기에서 부른다: 그 시점의 검색어·검색 결과를 다시 그린다
     T.restoreSearch = async function (q) {
@@ -180,6 +187,7 @@
       clearTimeout(timer);
       closeDropdown();
       input.value = q;
+      ListPin.sync(cfg.tab);
       if (q && !JAMO_ONLY.test(q)) await T.doSearch(q); else clearResults();
     };
     T.setDone = (v) => { done = v; };
@@ -221,7 +229,7 @@
     async listHtml(sc) {
       if (sc[0] === 'exempt') {
         const g = (await getJson('/api/exempt_list')).find(x => x.key === 'vet');
-        return `<div class="group-label">${EX_TITLE} 전체 목록 (${g.items.length})</div>${g.items.map(it => exRow('vet', it)).join('')}`;
+        return `<div class="group-label">${EX_TITLE} 목록(${g.items.length})</div>${g.items.map(it => exRow('vet', it)).join('')}`;
       }
       const [drugs, foods] = await Promise.all([getJson('/api/vet_list'), getJson('/api/vet_foods')]);
       return splitListHtml([`동물용의약품 목록 (${drugs.length})`, drugs.map(drugRow)], [`식품 목록 (${foods.length})`, foods.map(vfoodRow)]);  // 제목 반쪽에 마우스를 올리면 그 목록을 보여 준다(fp.js)

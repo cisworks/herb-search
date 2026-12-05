@@ -74,6 +74,7 @@ if (/[?&](?:rg|id)=\d/.test(location.search)) {
         <button type="button" class="combo-toggle" id="refToggle" aria-label="통칙·제제총칙·일반시험법·일반정보 항목 목록 보기" title="통칙·제제총칙·일반시험법·일반정보 항목 목록 보기">▾</button>
         <div class="combo-dropdown" id="refDropdown" style="display:none;"></div>
       </div>
+      <!-- 전체 목록: 기본은 핀을 꽂은 상태라 스크립트가 검색칸 아래의 고정 카드로 옮겨 둔다(핀을 풀면 ▼ 로 여는 팝업) -->
       <div class="results" id="refResults" style="display:none;"></div>
     </div>
 
@@ -105,5 +106,6 @@ if (/[?&](?:rg|id)=\d/.test(location.search)) {
 <script src="{{ asset('panel-scroll.js') }}"></script>
 <script src="{{ asset('ref-popup.js') }}"></script>
 <script src="{{ asset('search-icon.js') }}"></script>
+<script src="{{ asset('result-scrollbar.js') }}"></script>
 <script src="{{ asset('kp.js') }}"></script></body>
 </html>
