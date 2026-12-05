@@ -2071,7 +2071,7 @@ function createTabPin(o) {  // o: { key, tabId, dd, toggle, anchor, input, open(
 }
 namePin = createTabPin({ key: 'name', tabId: 'nameTab', dd: comboDropdown, toggle: comboToggle, anchor: document.getElementById('searchScope'), input: searchInput,
   open: () => openComboDropdown(), hide: (force) => closeComboDropdown(force),
-  off: () => scopeOriginEl.checked });  // 기원 범위에서는 목록 카드를 보이지 않는다
+  off: () => scopeOriginEl.checked || scopeBodyEl.checked });  // 기원·본문 범위에서는 목록 카드를 보이지 않는다
 prepPin = createTabPin({ key: 'prep', tabId: 'prepTab', dd: prepDropdown, toggle: prepToggle, anchor: document.getElementById('prepScope'), input: prepInput,
   open: () => openPrepDropdown(), hide: (force) => closePrepDropdown(force) });
 
