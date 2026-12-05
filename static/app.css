@@ -182,8 +182,7 @@
     .wrap { padding-bottom: 24px; }
     /* 생약 검색: 검색 카드 윗면을 280px 로(약전·식품 검색과 같게). 검색 범위 줄 바닥(248px) 아래 32px. 약전·식품 검색은 각자의 CSS(kp.css, fp.css)에서 정한다 */
     body:not(.kp-site) .left-panel .tab-panel .results { margin-top: 32px; }
-    body:not(.kp-site) .left-panel #testTab .pinned-list { margin-top: 32px; }
-    body:not(.kp-site) .left-panel #testTab.list-card-on .results { margin-top: 48px; }  /* 고정 목록 카드 아래에 이어지는 결과 카드 */
+    body:not(.kp-site) .left-panel .tab-panel .pinned-list { margin-top: 32px; }
   }
   @media (max-width: 860px) {
     .wrap { flex-direction: column; }
@@ -252,11 +251,36 @@
   .combo-dropdown.pinned-list { position: static; margin-top: 48px; margin-bottom: 0; box-shadow: none; z-index: auto; }
   #testTab.pinned-on #testItemToggle { display: none; }
   #testTab.pinned-on .search-box input { padding-right: 14px; }
+  #nameTab.pinned-on #comboToggle, #prepTab.pinned-on #prepToggle { display: none; }  /* 생약·생약제제 탭도 핀을 꽂은 동안(고정 카드)만 ▾ 단추가 없다 */
+  #nameTab.pinned-on .search-box input, #prepTab.pinned-on .search-box input { padding-right: 14px; }
+  #nameTab.list-card-on #results, #testTab.list-card-on #testResults, #prepTab.list-card-on #prepResults { display: none !important; }  /* 고정 목록 카드가 보이는 동안 검색 결과 카드는 숨는다(약전 검색의 고정 카드와 같다) */
   #testItemDropdown .result-item.picked { background: #eef3ee; box-shadow: inset 3px 0 0 var(--main); }
   /* 생약규격집 목록의 '3. 생약시험법' 줄 왼쪽 +/− 버튼과 하위 항목(확인시험법, 함량시험법). 번호가 있는 줄은 모두 왼쪽 여백을 30px 로 넓혀(원래 16px) 버튼 자리를 만든다(약전 검색의 일반시험법 목록과 같다) */
   .result-item[hidden] { display: none; }
   #testItemDropdown[data-mode="doc"] .result-item, #testItemDropdown[data-mode="item"] .result-item { position: relative; padding-left: 30px; }
   #testItemDropdown[data-mode="doc"] .result-item.test-sub { padding-left: 64px; font-size: 0.92em; }
+  /* 목록 배경색: 약전 검색의 +/− 목록(분류별)처럼 테마색(초록)을 단계마다 다르게 입힌다 - 맨 위 단계 줄(총칙·포제법·생약시험법)이 가장 진하고, 하위 항목 줄(확인시험법·함량시험법)은 그보다 옅고, 그 아래 생약 줄은 흰색.
+     마우스를 올린 줄·방향키로 옮긴 줄은 한 단계 더 진하고, 지금 고른(선택된) 줄이 가장 진하다 */
+  #testItemDropdown[data-mode="doc"] .result-item, #testItemDropdown[data-mode="item"] .result-item { background: #eef5ef; }
+  #testItemDropdown[data-mode="doc"] .result-item.test-sub { background: #f6faf7; }
+  #testItemDropdown[data-mode="doc"] .result-item.test-herb, #testItemDropdown[data-mode="item"] .result-item.test-herb { background: #fff; }
+  #testItemDropdown[data-mode="doc"] .result-item:hover, #testItemDropdown[data-mode="doc"] .result-item.kb-active,
+  #testItemDropdown[data-mode="item"] .result-item:hover, #testItemDropdown[data-mode="item"] .result-item.kb-active { background: #e6f0e8; }
+  #testItemDropdown[data-mode="doc"] .result-item.selected, #testItemDropdown[data-mode="doc"] .result-item.picked,
+  #testItemDropdown[data-mode="item"] .result-item.selected, #testItemDropdown[data-mode="item"] .result-item.picked { background: #dcebe0; }
+  #testItemDropdown[data-mode] .result-item.picked:not(.test-sub):not(.test-herb) { background: #e8f2ea; }  /* 고른 맨 위 단계 줄(총칙 등): 설명창에 연 생약 줄(세로띠 줄)과 같은 배경색 */
+  #testItemDropdown .result-item.test-herb.selected { background: #e8f2ea; box-shadow: inset 3px 0 0 var(--main); }  /* 설명창에 열린 생약 줄: 맨 앞 세로띠로 표시하고, 배경은 흰 줄과 구분되게 */
+  #testItemDropdown[data-mode="doc"] .result-item.test-sub.picked { background: #f6faf7; box-shadow: none; }  /* 고른 하위 항목 줄(확인시험법·함량시험법): 맨 위 단계(생약시험법)보다 옅게 */
+  /* 펼친 확인시험법·함량시험법 줄은 스크롤해도 목록 맨 위 제목 줄 바로 아래에 고정되고, 그 묶음(.test-sub-grp)의 마지막 생약 줄까지만 머문다 */
+  /* 생약규격집 목록: 목록 칸은 스크롤하지 않는다(약전 검색의 분류별 목록과 같다): 제목 줄과 총칙·생약시험법·확인시험법·함량시험법 줄은 제자리에 고정하고, 펼친 줄 아래 생약 줄 묶음(.test-leaf)만 그 안에서 스크롤한다(높이는 fitTestLeaves 가 남는 높이에 맞춘다) */
+  /* 시험항목 목록: 펼친 시험항목 줄은 스크롤해도 제목 줄 바로 아래에 고정되고, 그 묶음(.test-it-grp)의 마지막 생약 줄까지만 머문다. 제목 줄이 그 위에 겹쳐 보이게 한다 */
+  #testItemDropdown .group-label { z-index: 3; }
+  #testItemDropdown .test-it-grp > .result-item:not(.test-herb) { border-bottom: 1px solid var(--border); }  /* 시험항목 줄은 묶음 안의 마지막 자식이라 .result-item:last-child 규칙에 구분선이 없어지므로 다시 그린다 */
+  #testItemDropdown .test-it-grp:last-child > .result-item:not(.test-herb):last-child { border-bottom: none; }  /* (목록 맨 끝 줄만 카드 테두리와 겹치지 않게 없앤다) */
+  #testItemDropdown[data-mode="item"] .test-it-grp > .result-item:not(.test-herb) { position: sticky; top: calc(var(--tl-h, 26px) - 1px); z-index: 2; }
+  #testItemDropdown.test-acc { overflow-y: auto; overflow-x: hidden; }  /* (창이 아주 낮아 고정 줄만으로 넘칠 때만 목록 칸이 스크롤된다) */
+  #testItemDropdown .test-leaf { overflow-y: auto; overflow-x: hidden; }
+  #testItemDropdown[data-mode="doc"] .result-item:not(.test-herb) .rname, #testItemDropdown[data-mode="item"] .result-item:not(.test-herb) .rname { font-weight: 700; }  /* 생약 줄을 뺀 줄(1. 총칙, 2. 포제법, 3. 생약시험법, 확인시험법·함량시험법, 4. 표준품·시약·시액, 시험항목)은 굵게 */
   #testItemDropdown .test-sub .fold-sign { left: 44px; }  /* 하위 항목(확인시험법, 함량시험법) 줄의 버튼: 이름 바로 왼쪽 */
   #testItemDropdown[data-mode="doc"] .result-item.test-herb { padding-left: 86px; font-size: 0.92em; }  /* 그 아래 생약 줄 */
   #testItemDropdown[data-mode="item"] .result-item.test-herb { padding-left: 54px; font-size: 0.92em; }  /* 시험항목 줄 아래, 그 시험항목이 있는 생약 줄 */

@@ -10,6 +10,17 @@ const comboToggle = document.getElementById('comboToggle');
 const comboDropdown = document.getElementById('comboDropdown');
 const originDropdown = document.getElementById('originDropdown');
 let originTimer = null, originSeq = 0, originItems = [];  // 기원 추천 목록(아래 '기원 추천 목록' 참고)
+// 목록 카드의 핀(생약·생약규격집·시험항목·생약제제 탭 공통): 핀을 꽂았는지를 탭마다 따로 이 브라우저에 기억한다(기본은 꽂음)
+const ListPins = (function () {
+  const KEY = 'hpListPin';
+  let d = { name: true, test: true, prep: true };
+  try { d = { ...d, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch (e) { /* 못 읽으면 기본값 */ }
+  return {
+    get: (k) => d[k] !== false,
+    set(k, v) { d[k] = v; try { localStorage.setItem(KEY, JSON.stringify(d)); } catch (e) { /* 저장 못 해도 이번 화면에서는 그대로 쓴다 */ } },
+  };
+})();
+let namePin = null, prepPin = null;  // 생약·생약제제 탭 목록 카드의 핀(createTabPin 으로 아래에서 만든다)
 const resultsBox = document.getElementById('results');
 const detailBox = document.getElementById('detail');
 const detailPlaceholder = document.getElementById('detailPlaceholder');
@@ -626,7 +637,8 @@ function openComboDropdown(q) {
   fitComboDropdownHeight();
 }
 
-function closeComboDropdown() {
+function closeComboDropdown(force) {
+  if (!force && namePin && namePin.pinned) return;  // (고정 카드 목록은 force 일 때만 숨긴다: 항목을 골라도, 밖을 눌러도 그대로)
   comboDropdown.style.display = 'none';
   syncDropdownOpenClass();
 }
@@ -636,11 +648,14 @@ function closeComboDropdown() {
 // 짧을 때). 팝업이 열려 있는 동안만 패널의 overflow를 풀어 팝업이 패널 밖으로
 // 그대로 펼쳐지게 한다.
 function syncDropdownOpenClass() {
-  const testPinnedShown = testItemDropdown.classList.contains('pinned-list') && testItemDropdown.style.display === 'block';  // (늘 펼쳐진 고정 카드 목록은 팝업이 아니므로 세지 않는다)
-  const open = comboDropdown.style.display === 'block' || (testItemDropdown.style.display === 'block' && !testPinnedShown)
-    || prepDropdown.style.display === 'block' || originDropdown.style.display === 'block';
+  const shown = (dd) => dd.style.display === 'block';
+  const pinnedShown = (dd) => shown(dd) && dd.classList.contains('pinned-list');  // (늘 펼쳐진 고정 카드 목록은 팝업이 아니므로 세지 않는다)
+  const open = [comboDropdown, testItemDropdown, prepDropdown].some(dd => shown(dd) && !pinnedShown(dd)) || shown(originDropdown);
   document.querySelector('.left-panel').classList.toggle('dropdown-open', open);
-  document.getElementById('testTab').classList.toggle('list-card-on', testPinnedShown);  // 고정 목록 카드가 보이는 동안(아래에 결과 카드가 이어진다)
+  // 고정 목록 카드가 보이는 동안 그 탭의 검색 결과 카드는 숨는다(CSS)
+  document.getElementById('nameTab').classList.toggle('list-card-on', pinnedShown(comboDropdown));
+  document.getElementById('testTab').classList.toggle('list-card-on', pinnedShown(testItemDropdown));
+  document.getElementById('prepTab').classList.toggle('list-card-on', pinnedShown(prepDropdown));
 }
 
 // 배경 그림(detailPlaceholder)의 아래끝은 항상 "창 아래끝 - 24px"에
@@ -664,7 +679,8 @@ window.addEventListener('resize', fitComboDropdownHeight);
 // 오른쪽 화면에 표시한다(동명이품목이 있어도 고른 id를 그대로 보여주기
 // 위해 검색 결과와 무관하게 마지막에 다시 확정한다).
 async function selectComboItem(it) {
-  closeComboDropdown();
+  namePin.setTyped(true);  // 목록에서 고르면 카드 목록은 닫히고 검색 결과 카드가 보인다(결과 카드를 닫으면 카드 목록이 다시 나타난다)
+  closeComboDropdown(true);
   const nameOnly = it.name_only || it.name_primary || it.korean_name;
   searchInput.value = nameOnly;
   await doNameSearch(nameOnly);  // (목록에서 고른 생약은 검색 범위와 상관없이 이름으로 보여 준다)
@@ -691,6 +707,8 @@ function activateTab(tabId) {
   closePrepDropdown();
   if (tabId === 'testTab') { fitTestResultsHeight(); showDefaultTestList(); }  // 생약규격집·시험항목 탭은 목록이 고정 카드로 늘 보인다
   if (tabId === 'prepTab') fitPrepResultsHeight();
+  if (namePin && tabId === 'nameTab') namePin.sync();  // 생약·생약제제 탭도 목록이 고정 카드로 늘 보인다
+  if (prepPin && tabId === 'prepTab') prepPin.sync();
 }
 // 그 탭의 검색칸에 커서를 놓아 바로 입력할 수 있게 한다: 탭을 누를 때, 처음 열 때, 뒤로/앞으로 가기로 상태가 복원될 때.
 // 생약규격집·시험항목 탭의 칸은 직접 치는 칸이 아니라(읽기 전용, 목록에서 고름) 제외한다. preventScroll: 포커스가 화면을 움직여서
@@ -744,6 +762,7 @@ async function applyNav(st) {
     activateTab(st.tab);
     if (searchInput.value.trim() !== st.q) {
       searchInput.value = st.q;
+      if (namePin) namePin.setTyped(!!st.q);
       if (st.q) {
         await doSearch(st.q);
       } else {
@@ -926,8 +945,7 @@ function fitNoticeNames(root) {
 window.addEventListener('resize', () => { fitNoticeNames(testItemDropdown); fitNoticeNames(testResultsBox); });
 // 목록 카드의 핀(약전 검색과 같다): 기본은 핀을 꽂은 상태(검색 범위 줄 아래의 고정 카드)이고, 핀을 누르면 카드가 없어지고 검색칸 오른쪽에 ▾ 가 생긴다(▾ 로 여는 팝업).
 // 팝업의 제목에도 핀이 있어 누르면 다시 고정 카드가 된다. 이 브라우저에 기억해 둔다.
-const TEST_PIN_KEY = 'hpListPin';
-let testPinned = (() => { try { return JSON.parse(localStorage.getItem(TEST_PIN_KEY) || '{}').test !== false; } catch (e) { return true; } })();
+let testPinned = ListPins.get('test');
 let testTypedSearch = false;  // true: 검색칸에 입력해 찾은 검색 결과를 보이는 중(고정 목록 카드는 숨는다). false: 목록 카드가 보인다
 let testOpenToken = 0;        // 목록을 받아 오는 동안 닫기/검색어 입력이 있으면 그 열기를 취소하려고
 const TEST_PIN_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z"/></svg>';
@@ -949,7 +967,7 @@ function syncTestPinned() {
 function toggleTestPin() {
   const wasOpen = testItemDropdown.style.display === 'block';
   testPinned = !testPinned;
-  try { localStorage.setItem(TEST_PIN_KEY, JSON.stringify({ test: testPinned })); } catch (e) { /* 저장 못 해도 이번 화면에서는 그대로 쓴다 */ }
+  ListPins.set('test', testPinned);
   syncTestPinned();
   if (!testPinned) closeTestItemDropdown();  // 핀을 풀면 카드가 없어지고 ▾ 만 남는다
   else if (!wasOpen) showDefaultTestList();
@@ -959,6 +977,7 @@ function toggleTestPin() {
 function markTestPicked() {
   testItemDropdown.querySelectorAll('.result-item.picked').forEach(el => el.classList.remove('picked'));
   if (navState.testMode !== testMode() || navState.testIdx < 0) return;
+  if (testItemDropdown.querySelector('.result-item.test-herb.selected:not([hidden])')) return;  // 설명창에 연 생약 줄이 보이면 세로띠는 그 줄에만(고른 줄이 하나만 표시된다)
   const sub = testMode() === 'doc' ? (navState.testSub || '') : '';  // 생약시험법의 하위 항목(확인시험법·함량시험법)을 골랐으면 그 줄을 표시한다
   const row = [...testItemDropdown.querySelectorAll(`.result-item[data-idx="${navState.testIdx}"]`)].find(el => (el.dataset.sub || '') === sub);
   if (row) row.classList.add('picked');
@@ -981,9 +1000,11 @@ function applyTestFold() {
     sg.title = t;
     sg.setAttribute('aria-label', t);
   });
+  fitTestLeaves();
 }
 function toggleTestFold(key) {
   testFold[key] = !testFold[key];
+  if (testFold[key] && TEST_METHOD_SUBS.includes(key)) TEST_METHOD_SUBS.forEach(s => { if (s !== key) testFold[s] = false; });  // 확인시험법·함량시험법은 둘 중 하나만 펼쳐진다
   if (testFold[key] && key.startsWith('it')) loadTestItemHerbs(Number(key.slice(2)));
   applyTestFold();
 }
@@ -997,8 +1018,9 @@ async function loadTestItemHerbs(idx) {
   }
   const row2 = testItemDropdown.querySelector(`.result-item[data-idx="${idx}"]:not([data-par])`);  // (기다리는 사이 목록을 다시 그렸을 수 있다)
   if (!row2 || testItemDropdown.querySelector(`.result-item[data-par="it${idx}"]`)) return;
-  row2.insertAdjacentHTML('afterend', testItemHerbs[idx].map(it => `<div class="result-item test-herb" data-id="${it.id}" data-par="it${idx}"${testFold['it' + idx] ? '' : ' hidden'}><span class="rname">${escapeHtml(it.name_primary || it.korean_name)}</span></div>`).join(''));
+  row2.insertAdjacentHTML('afterend', '<div class="test-leaf">' + testItemHerbs[idx].map(it => `<div class="result-item test-herb" data-id="${it.id}" data-par="it${idx}"${testFold['it' + idx] ? '' : ' hidden'}><span class="rname">${escapeHtml(it.name_primary || it.korean_name)}</span></div>`).join('') + '</div>');
   applyShownHighlight();
+  fitTestLeaves();
 }// 고정 카드 목록은 검색어를 입력해 찾는 중이 아닐 때 늘 보인다
 function showDefaultTestList() {
   if (testPinned && !testTypedSearch) openTestItemDropdown();
@@ -1010,6 +1032,7 @@ async function openTestItemDropdown() {
     const list = await fetchNotices();
     if (token !== testOpenToken || testMode() !== 'notice') return;  // 기다리는 사이 닫았거나 범위를 바꿨다
     testItemDropdown.dataset.mode = 'notice';
+    testItemDropdown.classList.remove('test-acc');
     testItemDropdown.innerHTML = `<div class="group-label has-pin"><span>고시·예규 전체 목록 (${list.length})</span>${pin}</div>`
       + (list.length ? list.map((n, i) => noticeRowHtml(n, i, n.name === testItemInput.value)).join('') : '<div class="empty-msg">고시검색 폴더에 파일이 없습니다.</div>');
     testItemDropdown.querySelectorAll('.result-item[data-idx]').forEach(el => {
@@ -1033,15 +1056,16 @@ async function openTestItemDropdown() {
     + list.map((t, i) => {
       const fold = isDoc && t.key === 'method';
       const itemFold = !isDoc;  // 시험항목 목록은 모든 줄에 +/− 버튼(그 시험항목이 있는 생약 줄을 접고 편다)
-      return `
+      return (fold && mdoc ? '<div class="test-tm-grp">' : itemFold ? '<div class="test-it-grp">' : '') + `
     <div class="result-item${fold || itemFold ? ' has-fold-lead' : ''}" data-idx="${i}">${fold ? testFoldSignHtml('tm') : itemFold ? testFoldSignHtml('it' + i) : ''}
       <span class="rname">${escapeHtml(t.label)}</span>
     </div>
   ` + (fold && mdoc ? TEST_METHOD_SUBS.map(s => {
         const g = (mdoc.groups || []).find(x => x.label === s);
-        return `<div class="result-item test-sub has-fold-lead" data-idx="${i}" data-sub="${s}"${testFold.tm ? '' : ' hidden'}>${testFoldSignHtml(s)}<span class="rname">${s}</span></div>`
-          + (g ? g.items.map(it => `<div class="result-item test-herb" data-id="${it.id}" data-par="${s}"${testFold.tm && testFold[s] ? '' : ' hidden'}><span class="rname">${escapeHtml(it.name_primary || it.korean_name)}</span></div>`).join('') : '');
-      }).join('') : '');
+        // 하위 항목 줄과 그 아래 생약 줄을 한 묶음(.test-sub-grp)으로 싸 둔다: 펼친 하위 항목 줄이 그 묶음 안에서만 위에 고정(sticky)되려고
+        return `<div class="test-sub-grp" data-grp="${s}"><div class="result-item test-sub has-fold-lead" data-idx="${i}" data-sub="${s}"${testFold.tm ? '' : ' hidden'}>${testFoldSignHtml(s)}<span class="rname">${s}</span></div>`
+          + '<div class="test-leaf">' + (g ? g.items.map(it => `<div class="result-item test-herb" data-id="${it.id}" data-par="${s}"${testFold.tm && testFold[s] ? '' : ' hidden'}><span class="rname">${escapeHtml(it.name_primary || it.korean_name)}</span></div>`).join('') : '') + '</div></div>';
+      }).join('') + '</div>' : itemFold ? '</div>' : '');  // (시험항목 줄은 그 줄과 아래 생약 줄을 한 묶음(.test-it-grp)으로 싼다: 펼친 시험항목 줄이 그 묶음 안에서만 위에 고정되려고)
     }).join('');
   testItemDropdown.querySelectorAll('.result-item').forEach(el => {
     el.addEventListener('click', (ev) => {
@@ -1058,11 +1082,42 @@ async function openTestItemDropdown() {
     });
   });
   testItemDropdown.style.display = 'block';
+  setTestLabelHeight();
+  testItemDropdown.classList.toggle('test-acc', isDoc);  // (생약규격집 목록만 이 방식. 시험항목 목록은 줄이 많아 목록 칸 전체가 스크롤된다)
   if (!isDoc) Object.keys(testFold).filter(k => k.startsWith('it') && testFold[k]).forEach(k => loadTestItemHerbs(Number(k.slice(2))));  // (펼쳐 둔 시험항목은 생약 줄까지 다시 그린다)
   markTestPicked();
   syncDropdownOpenClass();
   fitTestItemDropdownHeight();
   applyShownHighlight();
+}
+// 목록 맨 위 제목 줄(sticky)의 높이: 시험항목 목록의 펼친 시험항목 줄이 그 바로 아래에 고정되도록 CSS 변수로 알려 준다
+function setTestLabelHeight() {
+  const l = testItemDropdown.querySelector('.group-label');
+  const h = l ? l.getBoundingClientRect().height : 0;
+  if (h) testItemDropdown.style.setProperty('--tl-h', h + 'px');
+}
+if (window.ResizeObserver) new ResizeObserver(setTestLabelHeight).observe(testItemDropdown);
+// 생약규격집·시험항목 목록(약전 검색의 분류별 목록과 같은 방식): 목록 칸 자체는 스크롤하지 않는다. 제목 줄과 총칙·생약시험법·확인시험법·함량시험법 등 줄은 제자리에 고정하고,
+// 펼친 줄 아래의 생약 줄 묶음(.test-leaf)만 그 안에서 스크롤한다. 펼친 묶음들이 남는 높이를 나눠 갖게 max-height 를 정한다(짧은 묶음의 남는 몫은 긴 묶음에 준다)
+function fitTestLeaves() {
+  const dd = testItemDropdown;
+  if (dd.style.display !== 'block' || !dd.classList.contains('test-acc')) return;
+  const all = [...dd.querySelectorAll('.test-leaf')];
+  all.forEach(b => { b.style.maxHeight = ''; });
+  const leaves = all.filter(b => b.offsetHeight > 0);
+  if (!leaves.length) return;
+  const nat = leaves.map(b => b.scrollHeight);
+  const fixed = dd.scrollHeight - leaves.reduce((s, b) => s + b.offsetHeight, 0);
+  let budget = Math.max(dd.clientHeight - fixed, 0);
+  const minH = 72;  // 펼친 묶음은 적어도 두어 줄은 보이게
+  const order = leaves.map((_, i) => i).sort((a, b) => nat[a] - nat[b]);
+  const give = new Array(leaves.length).fill(0);
+  order.forEach((i, k) => {
+    const share = budget / (order.length - k);
+    give[i] = Math.max(Math.min(nat[i], share), Math.min(nat[i], minH));
+    budget -= give[i];
+  });
+  leaves.forEach((b, i) => { b.style.maxHeight = give[i] >= nat[i] ? '' : Math.floor(give[i]) + 'px'; });
 }
 // keepPinned: 항목을 고르는 등으로 불릴 때, 고정 카드 목록은 닫지 않는다(팝업만 닫힌다)
 function closeTestItemDropdown(keepPinned) {
@@ -1094,14 +1149,8 @@ function fitTestItemDropdownHeight() {
   const top = testItemDropdown.getBoundingClientRect().top;
   const bottomGap = 24;
   const height = window.innerHeight - top - bottomGap;
-  let max = Math.max(160, height);
-  if (testItemDropdown.classList.contains('pinned-list') && testResultsBox.style.display !== 'none' && testResultsBox.children.length) {
-    // 고정 카드 목록 아래에 결과 카드가 이어질 때는 목록이 남는 높이의 40%까지만 차지한다(그보다 짧으면 내용만큼)
-    testItemDropdown.style.maxHeight = '';
-    const nat = testItemDropdown.scrollHeight + 2;
-    max = Math.min(nat, Math.max(160, Math.floor(height * 0.4), Math.min(nat, 300)));  // (300px 안에 다 들어가는 짧은 목록은 스크롤 없이 다 보인다)
-  }
-  testItemDropdown.style.maxHeight = max + 'px';
+  testItemDropdown.style.maxHeight = Math.max(160, height) + 'px';  // (고정 카드 목록이 보이는 동안 검색 결과 카드는 숨는다. 약전 검색의 고정 카드와 같다)
+  fitTestLeaves();
 }
 // 결과 카드가 나타나거나 사라지면 목록 카드와 결과 카드의 높이를 다시 맞춘다
 new MutationObserver(() => requestAnimationFrame(() => { fitTestItemDropdownHeight(); fitTestResultsHeight(); }))
@@ -1241,17 +1290,11 @@ async function selectTestItem(testItem) {
   testTypedSearch = false;
   navSet({ testMode: 'item', testIdx: TEST_ITEMS.indexOf(testItem), testQ: '' });
   markTestPicked();
-  const res = await fetch('/api/test_item_search?item=' + encodeURIComponent(testItem.keywords.join(',')));
-  const items = await res.json();
   // 목록에서 고른 항목은 검색 결과 카드를 만들지 않는다(목록 카드가 고른 항목을 표시한다)
   testResultsBox.style.display = 'none';
   testResultsBox.innerHTML = '';
   if (testItemDropdown.style.display !== 'block') showDefaultTestList();  // (이름을 입력해 찾은 결과에서 골랐으면 숨어 있던 목록 카드가 다시 보인다)
-  // 시험항목을 고르면 그 목록의 첫 번째 생약을 오른쪽 설명창에 연다(그 시험항목이 강조되어 보인다). 뒤로/앞으로 가기로 화면을 복원하는 중에는 열지 않는다
-  if (items.length && !navRestoring) {
-    await showDetail(items[0].id, testItem);
-    applyShownHighlight();
-  }
+  // (시험항목을 골라도 첫 번째 생약을 저절로 설명창에 열지 않는다. 생약 줄을 눌러야 열린다)
 }
 
 // sub: 생약시험법의 하위 항목('확인시험법' 또는 '함량시험법')을 골랐을 때 그 이름. 그 묶음의 카드만 보인다
@@ -1264,7 +1307,7 @@ async function selectKhpTab(idx, sub = '') {
   khpSearchDone = true;  // (목록에서 고른 뒤에도 칸을 누르면 이름 전체를 블록 선택한다)
   testTypedSearch = false;
   navSet({ testMode: 'doc', testIdx: idx, testSub: sub, testQ: '' });
-  if (sub && navRestoring) { testFold.tm = true; testFold[sub] = true; applyTestFold(); }  // 뒤로/앞으로 가기로 하위 항목 선택을 복원하면 그 줄이 보이게 펼친다
+  if (sub && navRestoring) { testFold.tm = true; TEST_METHOD_SUBS.forEach(s => { testFold[s] = s === sub; }); applyTestFold(); }  // 뒤로/앞으로 가기로 하위 항목 선택을 복원하면 그 줄이 보이게 펼친다
   markTestPicked();
   const doc = (await getKhpDocs()).find(d => d.key === tab.key);
   if (!doc) return;
@@ -1275,7 +1318,7 @@ async function selectKhpTab(idx, sub = '') {
   applyShownHighlight();
   // 항목을 고르면 그 목록의 첫 번째 항목(문서 하나면 그 문서)을 오른쪽 설명창에 연다. 뒤로/앞으로 가기로 화면을 복원하는 중에는 열지 않는다
   const first = groups.flatMap(g => g.items)[0];
-  if (first && !navRestoring) {
+  if (first && !sub && !doc.groups && !navRestoring) {  // (생약시험법·확인시험법·함량시험법 줄을 골랐을 때는 첫 생약을 저절로 열지 않는다)
     await showDetail(first.id);
     applyShownHighlight();
   }
@@ -1465,7 +1508,8 @@ async function getPrepList() {
 let prepItemsAll = null;  // 생약제제 전체 목록
 let prepOpenToken = 0;    // 목록을 받아 오는 동안 닫기/검색어 입력이 있으면 그 열기를 취소하려고
 
-function closePrepDropdown() {
+function closePrepDropdown(force) {
+  if (!force && prepPin && prepPin.pinned) return;
   prepOpenToken += 1;
   prepDropdown.style.display = 'none';
   syncDropdownOpenClass();
@@ -1567,8 +1611,9 @@ prepScopeEl.addEventListener('change', async (ev) => {
   prepScopeEl.querySelectorAll('input').forEach(i => { if (i !== ev.target) i.checked = false; });
   syncPrepPlaceholder();
   clearTimeout(prepTimer);
-  closePrepDropdown();
   const q = prepInput.value.trim();
+  prepPin.setTyped(!!q);
+  closePrepDropdown(true);
   if (q) await doPrepSearch(q);  // 검색칸에 든 검색어를 새 범위로 다시 찾는다
 });
 
@@ -1603,7 +1648,9 @@ async function doPrepSearch(q, scope = prepScope()) {
 }
 
 async function selectPrepItem(it) {
+  const fromList = !!(prepPin && prepPin.pinned && prepDropdown.style.display === 'block');  // 고정 카드 목록에서 골랐다: 목록은 그대로 두고 검색 결과 카드는 보이지 않는다
   closePrepDropdown();
+  if (prepPin) prepPin.typed = !fromList && prepPin.pinned;
   const name = it.name_primary || it.korean_name;
   prepInput.value = name;
   await doPrepSearch(name, 'name');  // (목록에서 고른 생약제제는 검색 범위와 상관없이 이름으로 보여 준다)
@@ -1619,13 +1666,15 @@ prepToggle.addEventListener('click', () => {
 prepInput.addEventListener('input', () => {
   prepDone = false;
   clearTimeout(prepTimer);
-  closePrepDropdown();  // 검색어를 치면 펼쳐 둔 전체 목록은 닫고 검색 결과를 보여 준다(목록을 받아 오는 중이었다면 그 열기도 취소)
+  closePrepDropdown(true);  // 검색어를 치면 펼쳐 둔 전체 목록은 닫고 검색 결과를 보여 준다(목록을 받아 오는 중이었다면 그 열기도 취소)
   const q = prepInput.value.trim();
   if (!q) {
     prepResultsBox.style.display = 'none';
     prepResultsBox.innerHTML = '';
+    prepPin.setTyped(false);  // 칸을 비우면 목록 카드가 다시 보인다
     return;
   }
+  prepPin.typed = true;
   prepTimer = setTimeout(() => doPrepSearch(q), 200);
 });
 
@@ -1635,7 +1684,8 @@ prepInput.addEventListener('keydown', async (ev) => {
   clearTimeout(prepTimer);
   const q = prepInput.value.trim();
   if (!q) return;
-  closePrepDropdown();  // 펼쳐 둔 전체 목록은 닫고 검색 결과를 보여 준다
+  prepPin.setTyped(true);
+  closePrepDropdown(true);  // 펼쳐 둔 전체 목록은 닫고 검색 결과를 보여 준다
   dismissKeyboard(prepInput);
   const data = await doPrepSearch(q);
   prepDone = true;
@@ -1801,8 +1851,10 @@ function setupDropdownKeys(dropdown, input, openFn, closeFn, onActive) {
   const rows = () => [...dropdown.querySelectorAll('.result-item')];
   const isPinned = () => dropdown.classList.contains('pinned-list');  // 늘 펼쳐진 고정 카드 목록
   const clearActive = () => dropdown.querySelectorAll('.result-item.kb-active').forEach(el => el.classList.remove('kb-active'));
-  const setActive = (el) => {
+  let activeByMouse = false;  // 지금의 반전 표시가 마우스 포인터를 올려서 생긴 것인가(포인터가 목록을 벗어나면 지운다. 방향키로 옮긴 표시는 그대로 둔다)
+  const setActive = (el, byMouse) => {
     clearActive();
+    activeByMouse = byMouse === true;
     el.classList.add('kb-active');
     el.scrollIntoView({ block: 'nearest' });
     if (onActive) onActive(el);  // 선택 띠가 가리키는 항목을 알린다(과명 추천 목록은 검색칸에 그 과명을 보여 준다)
@@ -1850,8 +1902,9 @@ function setupDropdownKeys(dropdown, input, openFn, closeFn, onActive) {
     // 목록이 열리거나 방향키로 스크롤될 때 브라우저가 보내는 가짜 mousemove(좌표가 직전과 같음)는 무시한다
     if (ev.clientX === pointerPos.x && ev.clientY === pointerPos.y) return;
     const row = ev.target.closest('.result-item');
-    if (row && !row.classList.contains('kb-active')) setActive(row);
+    if (row && !row.classList.contains('kb-active')) setActive(row, true);
   });
+  dropdown.addEventListener('mouseleave', () => { if (activeByMouse) { clearActive(); activeByMouse = false; } });  // 마우스 포인터가 목록을 벗어나면 포인터가 있던 줄의 배경색도 사라진다
 }
 // 과명 추천 목록의 선택 띠가 한 과명을 가리키면 검색칸에 그 완성된 과명을 보여 준다(입력한 일부 글자는 famTyped 에 두었다가, Esc 로 닫으면 되돌린다)
 let famTyped = '', famPreview = false;
@@ -1898,6 +1951,65 @@ function closeTestResults() {
   });
 });
 syncTestPinned();  // 핀을 풀어 둔 상태로 저장돼 있으면 목록을 검색칸 안의 팝업으로 둔다
+
+// 생약·생약제제 탭의 목록 카드 핀(생약규격집·시험항목 탭과 같다): 기본은 핀을 꽂은 상태(검색 범위 줄 아래에 늘 펼쳐진 고정 카드, ▾ 단추 없음)이고,
+// 핀을 누르면 카드가 없어지고 검색칸 오른쪽에 ▾ 가 생긴다(▾ 로 여는 팝업). 고정 카드가 보이는 동안 그 탭의 검색 결과 카드는 숨고(CSS .list-card-on),
+// 검색어를 입력하면 목록이 숨고 검색 결과가 나온다(검색칸을 비우면 다시 목록). 목록에서 항목을 골라도 목록은 그대로다.
+const PIN_SVG = TEST_PIN_SVG;
+function createTabPin(o) {  // o: { key, tabId, dd, toggle, anchor, input, open(), hide(force) }
+  const tab = document.getElementById(o.tabId);
+  const s = { pinned: ListPins.get(o.key), typed: false };  // typed: 검색칸에 입력해(또는 Enter 로) 찾은 검색 결과를 보이는 중(고정 목록 카드는 숨는다)
+  const btnHtml = () => `<button type="button" class="pin-btn${s.pinned ? ' on' : ''}" aria-pressed="${s.pinned}" aria-label="목록 카드 고정" title="${testPinTitle(s.pinned)}">${PIN_SVG}</button>`;
+  // 목록 제목(첫 .group-label) 맨 오른쪽에 핀 단추를 단다(목록을 새로 그릴 때마다)
+  function decorate() {
+    const label = o.dd.querySelector('.group-label');
+    if (!label || label.querySelector('.pin-btn')) return;
+    label.classList.add('has-pin');
+    label.innerHTML = `<span>${label.innerHTML}</span>${btnHtml()}`;
+  }
+  function applyShape() {
+    if (s.pinned !== o.dd.classList.contains('pinned-list')) {
+      o.dd.classList.toggle('pinned-list', s.pinned);
+      tab.classList.toggle('pinned-on', s.pinned);
+      if (s.pinned) o.anchor.after(o.dd); else o.toggle.after(o.dd);  // 검색 범위 줄 아래(결과 카드 위) / 검색칸 안(팝업)
+      syncDropdownOpenClass();
+    }
+    o.dd.querySelectorAll('.pin-btn').forEach(b => { b.classList.toggle('on', s.pinned); b.setAttribute('aria-pressed', s.pinned); b.title = testPinTitle(s.pinned); });
+  }
+  // 고정 카드 목록을 지금 상태에 맞춘다: 검색 결과를 보이는 중이면 숨기고, 아니면 보인다
+  function sync() {
+    if (!s.pinned) return;
+    if (s.typed) o.hide(true);
+    else if (o.dd.style.display !== 'block') o.open();
+  }
+  const api = {
+    get pinned() { return s.pinned; },
+    set typed(v) { s.typed = !!v; },
+    setTyped(v) { s.typed = !!v; sync(); },
+    sync,
+    toggle() {
+      s.pinned = !s.pinned;
+      ListPins.set(o.key, s.pinned);
+      o.hide(true);
+      applyShape();
+      if (s.pinned) sync();
+      else o.dd.dispatchEvent(new Event('pinchange'));
+    },
+  };
+  const mo = new MutationObserver(() => { decorate(); mo.takeRecords(); applyShownHighlight(); });  // (목록을 새로 그리면 핀 단추를 달고, 지금 설명창에 열린 항목을 표시한다)
+  mo.observe(o.dd, { childList: true });
+  o.dd.addEventListener('click', (ev) => {
+    if (!ev.target.closest('.pin-btn')) return;
+    ev.stopPropagation();
+    api.toggle();
+  }, true);
+  applyShape();
+  return api;
+}
+namePin = createTabPin({ key: 'name', tabId: 'nameTab', dd: comboDropdown, toggle: comboToggle, anchor: document.getElementById('searchScope'), input: searchInput,
+  open: () => openComboDropdown(), hide: (force) => closeComboDropdown(force) });
+prepPin = createTabPin({ key: 'prep', tabId: 'prepTab', dd: prepDropdown, toggle: prepToggle, anchor: document.getElementById('prepScope'), input: prepInput,
+  open: () => openPrepDropdown(), hide: (force) => closePrepDropdown(force) });
 
 detailBox.addEventListener('click', (ev) => {
   // '← 돌아가기': 생약제제 제법 표의 생약명 링크로 열린 생약 화면에서, 링크를 누르기 전 화면(그 생약제제)으로 돌아간다.
@@ -1947,10 +2059,12 @@ let searchWasFocused = false, prepWasFocused = false;
 searchInput.addEventListener('mousedown', () => { searchWasFocused = document.activeElement === searchInput; });
 prepInput.addEventListener('mousedown', () => { prepWasFocused = document.activeElement === prepInput; });
 searchInput.addEventListener('click', () => {
+  if (namePin.pinned) return;  // (고정 카드 목록은 검색칸을 눌러도 열고 닫지 않는다)
   if (comboDropdown.style.display === 'block') closeComboDropdown();
   else if (searchWasFocused || (isFamilyOnly() && !searchInput.value)) openComboDropdown();  // (과명 선택 중 빈 칸은 처음 눌러도 과명 전체 목록을 연다)
 });
 prepInput.addEventListener('click', () => {
+  if (prepPin.pinned) return;  // (고정 카드 목록은 검색칸을 눌러도 열고 닫지 않는다)
   if (prepDropdown.style.display === 'block') closePrepDropdown();
   else if (prepWasFocused) openPrepDropdown();
 });
@@ -1960,16 +2074,18 @@ searchInput.addEventListener('input', () => {
   famPreview = false;
   clearTimeout(debounceTimer);
   const famMode = isFamilyOnly();
-  if (!famMode) closeComboDropdown();  // 검색어를 치면 펼쳐 둔 전체 목록은 닫고 검색 결과를 보여 준다
+  if (!famMode) closeComboDropdown(true);  // 검색어를 치면 펼쳐 둔 전체 목록은 닫고 검색 결과를 보여 준다
   closeOriginSuggest();
   const q = searchInput.value.trim();
   if (!q) {
-    closeComboDropdown();
+    closeComboDropdown(true);
     resultsBox.style.display = 'none';
     resultsBox.innerHTML = '';
     navSet({ q: '' }, 'replace');
+    namePin.setTyped(false);  // 칸을 비우면 목록 카드가 다시 보인다
     return;
   }
+  namePin.typed = !famMode;  // (과명은 입력 중 그 말이 든 과명이 목록 카드에 추천으로 보인다)
   if (famMode) {  // 과명: 입력 중에는 그 말이 이름에 든 과명을 추천 목록으로 보여 주고, 고르거나 Enter 를 누르면 그 과의 생약명 카드를 보여 준다
     debounceTimer = setTimeout(() => openComboDropdown(q), 120);
     return;
@@ -2032,7 +2148,8 @@ searchInput.addEventListener('keydown', async (ev) => {
   clearTimeout(debounceTimer);
   const q = searchInput.value.trim();
   if (!q) return;
-  closeComboDropdown();  // 펼쳐 둔 전체 목록은 닫고 검색 결과를 보여 준다
+  namePin.setTyped(true);
+  closeComboDropdown(true);  // 펼쳐 둔 전체 목록은 닫고 검색 결과를 보여 준다
   closeOriginSuggest();
   dismissKeyboard(searchInput);
   const f = scopeFlags();
@@ -2072,7 +2189,7 @@ function addOriginGroup(origin, q) {
 let shownKey = '';
 let prevShownKey = '';  // 바로 앞에 보이던 항목(터치 기기에서 PDF 로 넘어갈 때 화면을 그대로 두려고 되돌리는 데 쓴다)
 function applyShownHighlight() {
-  [resultsBox, testResultsBox, prepResultsBox, testItemDropdown].forEach(box => {
+  [resultsBox, testResultsBox, prepResultsBox, testItemDropdown, comboDropdown, prepDropdown].forEach(box => {
     box.querySelectorAll('.result-item').forEach(el => {
       const key = el.classList.contains('case-item')
         ? `case:${el.dataset.file}:${el.dataset.start}`
@@ -2080,6 +2197,7 @@ function applyShownHighlight() {
       el.classList.toggle('selected', !!shownKey && key === shownKey);
     });
   });
+  markTestPicked();  // (설명창에 연 생약 줄이 바뀌면 목록의 세로띠 줄도 그에 맞춘다)
 }
 function setShownKey(key) {
   prevShownKey = shownKey;
@@ -2219,7 +2337,8 @@ async function showFamilyCards(q, token) {
 document.addEventListener('click', (ev) => {
   const row = ev.target.closest && ev.target.closest('.fam-row');
   if (!row || !comboDropdown.contains(row)) return;
-  closeComboDropdown();
+  namePin.setTyped(true);  // (과명을 고르면 그 과의 생약명 카드가 보인다)
+  closeComboDropdown(true);
   famPreview = false;
   searchInput.value = row.dataset.fam;
   doSearch(row.dataset.fam).then((data) => {
@@ -2238,6 +2357,8 @@ async function searchFamilyFromLink(name) {
   searchScopeEl.querySelectorAll('input').forEach(i => { i.checked = i === scopeFamilyEl; });
   syncScopePlaceholder();
   closeOriginSuggest();
+  namePin.setTyped(true);
+  closeComboDropdown(true);
   searchInput.value = name;
   searchDone = true;
   await doSearch(name);
@@ -2263,9 +2384,10 @@ searchScopeEl.addEventListener('change', async (ev) => {
   searchScopeEl.querySelectorAll('input').forEach(i => { if (i !== ev.target) i.checked = false; });
   clearTimeout(debounceTimer);
   closeOriginSuggest();
-  closeComboDropdown();  // 열려 있던 목록(▾)은 닫는다(범위에 따라 내용이 다르다)
+  closeComboDropdown(true);  // 열려 있던 목록(▾)은 닫는다(범위에 따라 내용이 다르다)
   syncScopePlaceholder();
   const q = searchInput.value.trim();
+  namePin.setTyped(!!q);  // (고정 카드 목록은 검색어가 없으면 새 범위의 목록으로 다시 열린다)
   if (!q) return;
   const f = scopeFlags();
   const both = f.t && f.o;
@@ -3348,3 +3470,6 @@ initRefPopup({
   },
   clickRoot: detailBox,
 });
+
+// 처음 화면(생약 탭)과 생약제제 탭의 목록 카드(위에서 만든 핀 모듈이 쓰는 함수·상수가 모두 정의된 뒤에 연다)
+namePin.sync(); prepPin.sync();
