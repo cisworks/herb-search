@@ -180,7 +180,7 @@
       <div class="detail-header">
         <div class="detail-title-row">
           <div class="detail-name-line">
-            <h2>${titleHtml}<span class="source-badge">별표 4</span></h2>
+            <h2>${titleHtml}<span class="source-badge">별표 4. 식품 중 농약 잔류허용기준</span></h2>
             <span class="detail-name-gap" aria-hidden="true"></span>
             <div class="detail-zoom" role="group" aria-label="글자 크기">
               <button type="button" class="detail-zoom-btn" data-dir="-1" aria-label="글자 작게">가−</button>

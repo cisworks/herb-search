@@ -100,7 +100,7 @@
 .fp-site .vet-doc .pest-sortbtn { color: var(--main-dark); }
 /* 면제물질 설명창(고시 [별표 6] 원문 모양): 제목, 번호 | 유효성분(물질명) 표, 표 아래 생약재 풀이 */
 .fp-site .ex6 { line-height: 1.55; }
-.fp-site .ex6-title { margin: 0 0 14px; font-weight: 700; text-align: center; color: var(--main-dark); white-space: nowrap; }  /* 한 줄(넘치면 vet.js fitEx6Title 이 글자 크기를 줄인다) */
+.fp-site .ex6-title { margin: 0 0 14px; font-weight: 700; text-align: left; color: var(--main-dark); white-space: nowrap; }  /* 한 줄(넘치면 vet.js fitEx6Title 이 글자 크기를 줄인다) */
 .fp-site .ex6-cap { margin: 0 0 6px; font-weight: 700; color: var(--main-dark); }
 .fp-site .ex6-lead { margin: 0 0 8px; }
 .fp-site .ex6-tbl { width: 100%; border-collapse: collapse; }

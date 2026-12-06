@@ -291,7 +291,7 @@
       <div class="pest-defs">${defs}${d.extra ? `<p>${esc(d.extra.replace(/^〔|〕$/g, ''))}</p>` : ''}</div>${see}${notes}
       ${drugTables(d.rows, d.marks)}
       ${!d.rows.length && !d.see ? '<div class="empty-msg">식품별 기준이 없습니다.</div>' : ''}${legendHtml(d.marks)}`;
-    showDetailHtml(`${esc(d.ko)}<span class="notice-h2-sub">${esc(d.en)}</span>`, '별표 5', body, { vv: 'd:' + id, vq: V.input.value.trim(), view: null });
+    showDetailHtml(`${esc(d.ko)}<span class="notice-h2-sub">${esc(d.en)}</span>`, '별표 5. 식품 중 동물용의약품의 잔류허용기준', body, { vv: 'd:' + id, vq: V.input.value.trim(), view: null });
     V.shownKey = 'd:' + id;
     V.markSelected();
   }
@@ -305,7 +305,7 @@
       <div class="pest-tools"><input type="search" class="pest-filter" placeholder="약품명 검색" aria-label="약품명 검색" autocomplete="off"></div>
       <table class="pest-table"><thead><tr>${th('ko', '약품명')}${th('en', '영문명')}${th('cat', '용도')}${th('num', '기준(mg/kg)', 'num')}</tr></thead><tbody></tbody></table>
       ${legendHtml(d.marks)}`;
-    showDetailHtml(esc(d.name), '별표 5', body, { vv: 'f:' + name, vq: V.input.value.trim(), view: null });
+    showDetailHtml(esc(d.name), '별표 5. 식품 중 동물용의약품의 잔류허용기준', body, { vv: 'f:' + name, vq: V.input.value.trim(), view: null });
     V.shownKey = 'f:' + name;
     V.markSelected();
     const tb = detailBox.querySelector('.pest-table tbody');
