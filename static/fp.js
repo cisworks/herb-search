@@ -712,10 +712,10 @@ async function openDropdown() {
   const my = ++openToken;
   const items = await getJson(`${FP}/api/list?${filterQS()}`);
   if (my !== openToken) return;
-  // 이름에 한글이 있으면 한글원료, 한글이 하나도 없으면(영문 이름만) 영문원료로 나눠, 제목 반쪽에 마우스를 올리면 그 목록을 보여 준다
+  // 이름에 한글이 있으면 한글명 원료, 한글이 하나도 없으면(영문 이름만) 영문명 원료로 나눠, 제목 반쪽에 마우스를 올리면 그 목록을 보여 준다
   const ko = items.filter(it => /[가-힣]/.test(it.name)), en = items.filter(it => !/[가-힣]/.test(it.name));
   dropdown.innerHTML = items.length
-    ? splitListHtml([`한글원료 목록 (${ko.length.toLocaleString()})`, ko.map(it => rowHtml(it, '', true))], [`영문원료 목록 (${en.length.toLocaleString()})`, en.map(it => rowHtml(it, '', true))])
+    ? splitListHtml([`한글명 원료 목록 (${ko.length.toLocaleString()})`, ko.map(it => rowHtml(it, '', true))], [`영문명 원료 목록 (${en.length.toLocaleString()})`, en.map(it => rowHtml(it, '', true))])
     : '<div class="empty-msg">선택한 별표·분류에 원료가 없습니다.</div>';
   ListPin.decorate('fpTab');
   dropdown.scrollTop = 0;
@@ -772,6 +772,7 @@ function setupDropdownKeys(dd, inp, openFn, closeFn) {
     const row = ev.target.closest('.result-item');
     if (row && !row.classList.contains('kb-active')) setActive(row);
   });
+  dd.addEventListener('mouseleave', () => dd.querySelectorAll('.kb-active').forEach(e => e.classList.remove('kb-active')));  // 마우스 포인터가 목록을 벗어나면 선택띠(반전)가 사라진다
 }
 setupDropdownKeys(dropdown, input, openDropdown, closeDropdown);
 setupCardClose(resultsBox, input);
@@ -1034,34 +1035,9 @@ document.documentElement.classList.remove('ui-pending');
     raf = 0;
     leftPanelEl.querySelectorAll('.group-label').forEach((el) => {
       el.style.fontSize = '';
-      if (el.classList.contains('dd-split')) {  // 반으로 나눈 제목: 두 반쪽 중 더 긴 쪽이 들어가도록 두 쪽의 글자 크기를 같이 줄인다
+      if (el.classList.contains('dd-split')) {  // 반으로 나눈 제목: 글자 크기는 CSS 로 모든 탭이 같게 고정돼 있고(탭을 옮겨도 제목 높이가 안 변한다), 칸을 넘칠 때만 두 쪽을 같이 줄인다
         const halves = [...el.querySelectorAll('.dd-half')];
         halves.forEach(h => { h.style.fontSize = ''; h.style.paddingLeft = ''; h.style.paddingRight = ''; });
-        if (el.closest('#vetTab')) {  // 동물용의약품 탭의 목록 제목: 글자 크기를 '식품 원료' 탭의 목록 제목과 같게 하고, 그 크기에서 긴 쪽이 안 들어가면 반쪽의 가로 여백을 줄인다
-          const ref = [...document.querySelectorAll('#fpDropdown .dd-half')].map(x => x.textContent);
-          const h0 = halves[0], hs0 = getComputedStyle(h0);
-          const avail0 = Math.min(...halves.map(h => h.clientWidth)) - parseFloat(hs0.paddingLeft) - parseFloat(hs0.paddingRight);  // (두 반쪽 중 좁은 쪽 기준: 식품 원료 탭과 같다)
-          if (ref.length && avail0 > 0) {
-            const base = parseFloat(hs0.fontSize);
-            const probe = document.createElement('span');  // (글자 폭을 화면 그리기와 똑같이 재려고 보이지 않는 글자 칸을 쓴다: 식품 원료 탭 제목의 크기와 소수점까지 같아진다)
-            probe.style.cssText = `position:absolute;visibility:hidden;white-space:nowrap;font-weight:${hs0.fontWeight};font-family:${hs0.fontFamily}`;
-            document.body.appendChild(probe);
-            const widthAt = (text, px) => { probe.style.fontSize = px + 'px'; probe.textContent = text; return probe.getBoundingClientRect().width; };
-            const refNeed = Math.max(...ref.map(t => widthAt(t, base)));
-            let px = Math.floor(base * Math.min(1, avail0 / refNeed) * 10) / 10;  // 식품 원료 탭 제목이 칸에 맞게 줄어든 글자 크기
-            const texts = halves.map(h => h.textContent);
-            const full = h0.clientWidth;
-            const needAt = (p) => Math.max(...texts.map(t => widthAt(t, p)));
-            let pad = Math.min(16, Math.floor((full - needAt(px)) / 2));
-            if (pad < 4) {  // 여백을 줄여도 안 들어가면 그만큼만 글자를 줄인다
-              pad = 4;
-              px = Math.max(9, Math.floor(px * (full - 8) / needAt(px) * 10) / 10);
-            }
-            probe.remove();
-            halves.forEach(h => { h.style.fontSize = px + 'px'; h.style.paddingLeft = pad + 'px'; h.style.paddingRight = pad + 'px'; });
-            return;
-          }
-        }
         let ratio = 1;
         halves.forEach(h => {
           const hs = getComputedStyle(h);

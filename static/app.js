@@ -935,39 +935,42 @@ async function fetchNotices() {
   try { noticeList = await (await fetch('/api/notices')).json(); } catch (e) { /* 못 받으면 이전 목록 그대로 */ }
   return noticeList;
 }
-// 파일 종류 배지. 웹 페이지로 보이는 PDF(n.html)의 PDF 배지는 누르면 PDF 원문을 뷰어로 보이는 단추다
+// 설명창 제목 옆의 PDF 단추(PDF 원문 파일이 있는 문서만): 누르면 PDF 원문을 뷰어로 보인다. 목록 줄 이름에는 파일 종류(pdf·hwpx)를 적지 않는다
 function noticeBadgeHtml(n, hl) {
-  const label = escapeHtml((n.ext || '').toUpperCase());
-  if (n.ext === 'pdf' && n.html) return `<span class="source-badge notice-pdf-btn" role="button" data-file="${escapeHtml(n.file)}" data-hl="${escapeHtml(hl || '')}" title="PDF 원문을 뷰어로 보기">${label}</span>`;
-  return `<span class="source-badge">${label}</span>`;
+  if (!n.pdf) return '';
+  return `<span class="source-badge notice-pdf-btn" role="button" tabindex="0" data-file="${escapeHtml(n.file)}" data-hl="${escapeHtml(hl || '')}" title="PDF 원문을 뷰어로 보기">PDF</span>`;
 }
-// (캡처 단계에서 받아, 줄 전체의 '문서 열기' 클릭보다 먼저 처리한다)
 document.addEventListener('click', (ev) => {
   const b = ev.target.closest('.notice-pdf-btn');
   if (!b) return;
   ev.preventDefault();
   ev.stopPropagation();
-  const file = b.dataset.file;
-  const idx = noticeList.findIndex(x => x.file === file);
+  const idx = noticeList.findIndex(x => x.file === b.dataset.file);
   if (b.closest('#testItemDropdown') && idx >= 0) { selectNotice(idx, { pdf: true }); return; }  // 목록의 줄: 그 줄을 고르고 PDF 원문을 연다
-  const n = noticeList.find(x => x.file === file);
-  if (n) showNotice({ ...n, html: false }, { hl: b.dataset.hl || '', force: true });
+  const n = noticeList[idx];
+  if (n) showNotice(n, { viewPdf: true, hl: b.dataset.hl || '', force: true });
 }, true);
 function noticeNameHtml(n) {
   // 이름 끝의 "(" 로 시작하는 부분("(식약처 고시 제2019-21호, 2019.03.18)")은 글자를 줄여 다음 줄에 보인다(이름 가운데의 "한약(생약)의 ..."는 이름의 일부라 나누지 않는다)
   const m = /^(.*?)\s*(\([^()]*\))$/.exec(n.name);
   const main = m ? m[1] : n.name;
-  const badge = noticeBadgeHtml(n);
-  // 괄호 부분이 있으면 파일 종류 배지는 그 줄(작은 글자 줄) 끝에 둔다: 이름 줄이 배지 폭만큼 더 넓어져 글자를 덜 줄여도 한 줄에 들어간다
-  const sub = m ? `<span class="notice-sub">${escapeHtml(m[2])} ${badge}</span>` : '';
-  return `<span class="rname"><span class="notice-line"><span class="notice-main" title="${escapeHtml(n.name)}">${escapeHtml(main)}</span>${m ? '' : badge}</span>${sub}</span>`;
+  const sub = m ? `<span class="notice-sub">${escapeHtml(m[2])}</span>` : '';
+  return `<span class="rname"><span class="notice-line"><span class="notice-main" title="${escapeHtml(n.name)}">${escapeHtml(main)}</span></span>${sub}</span>`;
 }
 // 목차(n.toc)가 있는 문서는 줄 왼쪽에 +/− 버튼이 있고, 그 아래에 목차 줄(장 제목 / 그 아래 절 제목)이 하위 목록으로 이어진다(처음에는 접혀 있다)
 function noticeRowHtml(n, idx, selected) {
   const toc = n.toc || [];
   const key = 'nt' + idx;
-  return `<div class="result-item notice-row${toc.length ? ' has-fold-lead' : ''}${selected ? ' notice-picked' : ''}" data-idx="${idx}">${toc.length ? testFoldSignHtml(key) : ''}${noticeNameHtml(n)}</div>`
-    + toc.map(s => `<div class="result-item notice-sec l${s.level}" data-nidx="${idx}" data-par="${key}" data-sec="${s.sec}"${testFold[key] ? '' : ' hidden'}><span class="rname">${escapeHtml(s.text)}</span></div>`).join('');
+  let grp = '';  // 지금 이어지는 장(1단계) 줄의 접기 키: 그 아래 절(2단계) 줄은 장 줄의 +/− 버튼으로도 접고 편다
+  return `<div class="result-item notice-row${toc.length ? ' has-fold-lead' : ''}${selected ? ' notice-picked' : ''}" data-idx="${idx}">${toc.length ? testFoldSignHtml(key) : ''}${noticeNameHtml(n)}${noticeBadgeHtml(n)}</div>`  // (줄 오른쪽 끝의 PDF 단추: 누르면 PDF 원문을 연다)
+    + toc.map((s, j) => {
+      const lead = s.level <= 1;
+      const kids = lead && toc[j + 1] && toc[j + 1].level > 1;  // 아래에 절 줄이 이어지는 장 줄만 +/− 버튼이 있다
+      if (lead) grp = kids ? key + 's' + j : '';
+      const par = !lead && grp ? grp : key;
+      const hide = !testFold[key] || (par !== key && !testFold[par]);
+      return `<div class="result-item notice-sec l${s.level}${kids ? ' has-fold-lead' : ''}" data-nidx="${idx}" data-par="${par}" data-sec="${s.sec}"${hide ? ' hidden' : ''}>${kids ? testFoldSignHtml(grp) : ''}<span class="rname">${escapeHtml(s.text)}</span></div>`;
+    }).join('');
 }
 // 목차 줄을 누르면: 그 문서를 설명창에 열고 그 제목이 설명창 맨 위에 오게 한다
 async function openNoticeSection(idx, sec, el) {
@@ -1040,7 +1043,11 @@ function testFoldSignHtml(key) {
 }
 function applyTestFold() {
   testItemDropdown.querySelectorAll('.result-item[data-sub]').forEach(r => { r.hidden = !testFold.tm; });
-  testItemDropdown.querySelectorAll('.result-item[data-par]').forEach(r => { r.hidden = /^(it|nt)\d/.test(r.dataset.par) ? !testFold[r.dataset.par] : !(testFold.tm && testFold[r.dataset.par]); });  // (시험항목 목록의 'it0'… 은 시험항목 줄 하나가 펼침 기준이다)
+  testItemDropdown.querySelectorAll('.result-item[data-par]').forEach(r => {
+    const p = r.dataset.par;
+    if (/^nt\d+s\d+$/.test(p)) r.hidden = !(testFold[p.split('s')[0]] && testFold[p]);  // (고시예규 목차의 절 줄: 문서 줄과 장 줄이 모두 펼쳐져야 보인다)
+    else r.hidden = /^(it|nt)\d/.test(p) ? !testFold[p] : !(testFold.tm && testFold[p]);  // (시험항목 목록의 'it0'… 은 시험항목 줄 하나가 펼침 기준이다)
+  });
   testItemDropdown.querySelectorAll('.fold-sign').forEach(sg => {
     const open = testFold[sg.dataset.fold];
     const t = open ? '하위 항목 접기' : '하위 항목 펼치기';
@@ -1087,7 +1094,12 @@ async function openTestItemDropdown() {
       el.addEventListener('click', (ev) => {
         const sign = ev.target.closest('.fold-sign');
         if (sign) { toggleTestFold(sign.dataset.fold); return; }  // +/− 버튼: 목차만 접고 편다(고르는 것은 아니다)
-        if (el.dataset.sec) { openNoticeSection(Number(el.dataset.nidx), el.dataset.sec, el); return; }
+        if (el.dataset.sec) {
+          const own = el.querySelector(':scope > .fold-sign');
+          if (own) toggleTestFold(own.dataset.fold);  // 절 줄이 이어지는 장 줄은 누를 때마다 절 줄이 열렸다 닫힌다(+/− 버튼과 같고, 그 제목으로 이동하는 것도 그대로)
+          openNoticeSection(Number(el.dataset.nidx), el.dataset.sec, el);
+          return;
+        }
         if (el.classList.contains('has-fold-lead')) toggleTestFold('nt' + el.dataset.idx);  // 목차가 있는 문서 줄을 누를 때마다 목차가 열렸다 닫힌다(+/− 버튼과 같고, 문서를 여는 것도 그대로)
         selectTestEntry(Number(el.dataset.idx));
       });
@@ -1234,7 +1246,7 @@ async function selectNotice(idx, opt = {}) {
   testResultsBox.style.display = 'none';
   testResultsBox.innerHTML = '';
   testItemDropdown.querySelectorAll('.notice-sec.sec-on').forEach(x => x.classList.remove('sec-on'));
-  if (!navRestoring) await showNotice(opt.pdf ? { ...n, html: false } : n, opt.pdf ? { force: true } : {});  // 오른쪽 설명창에 그 고시·예규의 내용을 연다(뒤로/앞으로 가기로 복원하는 중에는 설명창 복원이 따로 한다)
+  if (!navRestoring) await showNotice(n, opt.pdf ? { viewPdf: true, force: true } : {});  // 오른쪽 설명창에 그 고시·예규의 내용을 연다(뒤로/앞으로 가기로 복원하는 중에는 설명창 복원이 따로 한다)
 }
 
 // 고시예규 검색(검색칸에 입력): 문서 이름과 본문에서 찾는다(서버 /api/notice_search). 결과는 생약규격집 검색과 같은 모양(요약 줄, 카드, 줄마다 일치 쪽·횟수와 둘레의 글)이다.
@@ -1305,18 +1317,20 @@ detailBox.addEventListener('input', (ev) => {
 // 고시·예규 내용 보기: PDF 는 PDF 보기(관능검사해설서와 같은 방식), hwpx 는 글과 표를 읽어 설명창에 보인다(서버 /api/notice_doc)
 async function showNotice(n, opts = {}) {
   if (!n) return;
-  if (n.ext === 'pdf' && n.html === undefined) {
-    // (검색 결과·기록에서 온 항목에는 표시 방식이 없다 -> 고시예규 목록에서 찾아 붙인다)
+  if (n.pdf === undefined || (n.ext === 'pdf' && n.html === undefined)) {
+    // (검색 결과·기록에서 온 항목에는 표시 방식·PDF 원문 파일이 없다 -> 고시예규 목록에서 찾아 붙인다)
     const list = noticeList.length ? noticeList : await fetchNotices();
     const f = list.find(x => x.file === n.file);
-    n = { ...n, html: !!(f && f.html) };
+    n = { ...n, html: n.html === undefined ? !!(f && f.html) : n.html, pdf: f ? f.pdf : '' };
   }
   // 지금 설명창에 같은 문서가 같은 검색어·같은 보기(웹 페이지 / PDF 원문)로 이미 열려 있으면 다시 읽지 않는다(카드 목록의 같은 줄을 다시 눌러도 PDF·문서를 새로 받지 않는다)
-  const sig = `${n.file}|${opts.hl || ''}|${n.ext === 'pdf' && !n.html ? 'pdf' : 'doc'}`;
+  const asPdf = !!opts.viewPdf || (n.ext === 'pdf' && !n.html);  // PDF 단추로 연 것(또는 웹 페이지로 바꿀 수 없는 PDF)은 PDF 원문 뷰어로
+  const sig = `${n.file}|${opts.hl || ''}|${asPdf ? 'pdf' : 'doc'}`;
   if (!opts.force && detailBox.classList.contains('show') && [...detailBox.querySelectorAll('[data-notice]')].some(el => el.dataset.notice === sig)) return;
-  if (n.ext === 'pdf' && !n.html) {
+  if (asPdf) {
+    const pdfFile = n.pdf || n.file;
     // 검색해서 연 경우(opts.hl)에는 서버가 검색어 자리에 노란 형광펜을 넣은 PDF 를 보낸다
-    showSensoryDetail({ pdf_url: `/api/notice_pdf?file=${encodeURIComponent(n.file)}${opts.hl ? `&hl=${encodeURIComponent(opts.hl)}` : ''}`, korean_name: n.name, source_file: n.file, page_start: 0, page_end: 0, page: opts.page || 1, geo: opts.geo || null }, opts);
+    showSensoryDetail({ pdf_url: `/api/notice_pdf?file=${encodeURIComponent(pdfFile)}${opts.hl ? `&hl=${encodeURIComponent(opts.hl)}` : ''}`, korean_name: n.name, source_file: pdfFile, page_start: 0, page_end: 0, page: opts.page || 1, geo: opts.geo || null }, opts);
     const frame = detailBox.querySelector('.sensory-frame');
     if (frame) frame.dataset.notice = sig;
     return;
@@ -1476,29 +1490,37 @@ function matchTestItems(q) {
   if (!k) return [];
   return TEST_ITEMS.map((t, i) => (normItemQ(t.label).includes(k) || t.keywords.some(w => normItemQ(w).includes(k)) ? i : -1)).filter(i => i >= 0);
 }
-function doItemSearch(q) {
-  khpSearchSeq++;
-  testTypedSearch = true;
-  closeTestItemDropdown();
+async function doItemSearch(q) {
+  const seq = ++khpSearchSeq;
   const hits = matchTestItems(q);
-  testResultsBox.style.display = 'flex';
-  if (!hits.length) {
-    testResultsBox.innerHTML = `<div class="empty-msg">"${escapeHtml(q)}"에 해당하는 시험항목이 없습니다.</div>`;
+  if (hits.length) {
+    // 찾은 시험항목은 검색 결과 카드 대신 목록 카드에서 펼쳐 보인다: 찾은 항목만 하위 생약명 목록까지 펼치고(나머지는 접는다), 목록 순서는 그대로 두고 첫 찾은 항목이 목록 맨 위에 오게 스크롤한다
+    testTypedSearch = false;
+    testResultsBox.style.display = 'none';
+    testResultsBox.innerHTML = '';
+    Object.keys(testFold).filter(k => /^it\d+$/.test(k)).forEach(k => { testFold[k] = false; });
+    hits.forEach(i => { testFold['it' + i] = true; });
+    await openTestItemDropdown();
+    await Promise.all(hits.map(i => loadTestItemHerbs(i)));  // (생약 줄까지 그려져야 맨 위까지 스크롤할 수 있다)
+    if (seq === khpSearchSeq) scrollTestItemToTop(hits[0]);
   } else {
-    const k = normItemQ(q);
-    const label = (t) => { const at = t.label.toLowerCase().indexOf(q.toLowerCase()); return at >= 0 && normItemQ(t.label).includes(k) ? `${escapeHtml(t.label.slice(0, at))}<mark>${escapeHtml(t.label.slice(at, at + q.length))}</mark>${escapeHtml(t.label.slice(at + q.length))}` : escapeHtml(t.label); };
-    testResultsBox.innerHTML = `<div class="result-group"><div class="group-label">시험항목 (${hits.length})</div>${hits.map(i => `<div class="result-item" data-idx="${i}"><span class="rname">${label(TEST_ITEMS[i])}</span></div>`).join('')}</div>`;
-    testResultsBox.onclick = (ev) => {
-      const row = ev.target.closest('.result-item[data-idx]');
-      if (row) selectTestItem(TEST_ITEMS[Number(row.dataset.idx)]);
-    };
-    fitTestResultsHeight();
+    testTypedSearch = true;
+    closeTestItemDropdown();
+    testResultsBox.style.display = 'flex';
+    testResultsBox.innerHTML = `<div class="empty-msg">"${escapeHtml(q)}"에 해당하는 시험항목이 없습니다.</div>`;
   }
   navSet({ testMode: 'item', testIdx: -1, testSub: '', testQ: q }, 'replace');
   khpSearchDone = true;
   return hits;
 }
-// 생약규격집 범위: 검색을 마친 뒤(또는 칸에 커서가 없을 때) 검색칸을 누르면 검색어 전체를 블록 선택한다(약전 검색 화면의 검색칸과 같다)
+// 시험항목 목록 카드를 스크롤해 그 시험항목 줄이 제목 줄 바로 아래(맨 위)에 오게 한다
+function scrollTestItemToTop(idx) {
+  const dd = testItemDropdown;
+  const row = dd.querySelector(`.result-item[data-idx="${idx}"]:not([data-par])`);
+  if (!row || dd.style.display !== 'block') return;
+  const label = dd.querySelector('.group-label');
+  dd.scrollTop += row.getBoundingClientRect().top - dd.getBoundingClientRect().top - (label ? label.offsetHeight : 0) + 1;  // (목록 끝에 가까워 맨 위까지 못 올라가면 브라우저가 올라갈 수 있는 데까지만 올린다)
+}// 생약규격집 범위: 검색을 마친 뒤(또는 칸에 커서가 없을 때) 검색칸을 누르면 검색어 전체를 블록 선택한다(약전 검색 화면의 검색칸과 같다)
 // 이미 전체 선택된 상태에서 다시 누르면 목록(▾)을 펼치고, 또 누르면 닫는다(아래 click 처리). 이때도 전체 선택은 그대로 둔다.
 let khpWasAllSelected = false;  // 이번 누름 직전에 검색어 전체가 선택되어 있었는가
 let khpJustSelected = false;    // 이번 누름이 검색어 전체를 선택했는가(이 누름으로는 목록을 열지 않는다)
@@ -1544,13 +1566,13 @@ testItemInput.addEventListener('keydown', async (ev) => {
   clearTimeout(khpSearchTimer);
   const q = testItemInput.value.trim();
   if (!q) return;
-  closeTestItemDropdown();
-  if (window.matchMedia('(pointer: coarse)').matches) testItemInput.blur();
-  if (testMode() === 'item') {  // 시험항목: 이름에 맞는 첫 항목을 고른 것과 같다(맞는 항목이 없으면 결과 안내만)
-    const hits = matchTestItems(q);
-    if (hits.length) selectTestItem(TEST_ITEMS[hits[0]]); else doItemSearch(q);
+  if (testMode() === 'item') {  // 시험항목: 입력 중에 보이던 것과 같은 결과를 다시 보인다(찾은 항목만 펼치고 맨 위로 스크롤. 목록 카드는 닫지 않는다)
+    if (window.matchMedia('(pointer: coarse)').matches) testItemInput.blur();
+    doItemSearch(q);
     return;
   }
+  closeTestItemDropdown();
+  if (window.matchMedia('(pointer: coarse)').matches) testItemInput.blur();
   if (testMode() === 'notice') {
     const again = q === noticeEnterQ;  // 같은 검색어로 Enter 를 또 눌렀다
     const nd = await doNoticeSearch(q);  // (목록은 늘 새로 받아 다시 그린다)

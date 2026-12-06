@@ -1591,6 +1591,7 @@ function setupDropdownKeys(c, openFn = openDropdown, closeFn = closeDropdown) {
     const row = ev.target.closest('.result-item, .cls-head');
     if (row && !row.classList.contains('kb-active')) setActive(row);
   });
+  dropdown.addEventListener('mouseleave', clearActive);  // 마우스 포인터가 목록을 벗어나면 선택띠(반전)가 사라진다
 }
 Object.values(combos).forEach(c => setupDropdownKeys(c));
 // 처음 화면: 의약품 등 탭이 '분류별'을 체크해 둔 상태(이 브라우저에 기억)이면 목록이 고정 카드로 바로 보인다

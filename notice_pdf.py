@@ -7,6 +7,7 @@ PDF 보기(브라우저 PDF 뷰어) 대신 웹 페이지로 보이게 하려는 
 import base64
 import re
 import unicodedata
+from collections import Counter
 from html import escape
 
 # 문서 파일 이름 -> 설정.
@@ -56,7 +57,8 @@ def _cfg_for(filename):
 
 
 def supports(filename):
-    return _cfg_for(filename) is not None
+    """웹 페이지로 보일 수 있는 PDF 인가: DOCS 에 적어 둔 문서는 그 설정으로, 나머지 PDF(일반 고시·예규)는 법령 글 변환(_legal_html)으로 바꾼다."""
+    return unicodedata.normalize("NFC", filename or "").lower().endswith(".pdf")
 
 
 def _bold(span):
@@ -382,6 +384,8 @@ def _merge_tables(seq, cfg):
 def pdf_to_html(path):
     import pymupdf
 
+    if _cfg_for(path.name) is None:
+        return _legal_html(path)
     cfg = dict(_cfg_for(path.name) or {})
     cfg.setdefault("figures", {})
     cfg.setdefault("formulas", {})
@@ -426,6 +430,300 @@ def pdf_to_html(path):
     if open_box:
         out.append("</div>")
     html = '<div class="notice-doc nd-pdf">' + "".join(out) + "</div>"
+    if len(_cache) > 8:
+        _cache.clear()
+    _cache[key] = html
+    return html
+
+
+# ---- 일반 고시·예규 PDF(DOCS 에 없는 문서) -> 법령 글 -------------------------------------------------------
+# 한글(HWP)에서 만든 고시·예규 PDF 는 글줄이 글자 단위로 줄바꿈되고 단어 사이 띄어쓰기가 글에 빠진 것이 많아서, 글자 사이 간격이 벌어진 자리에 띄어쓰기를 되살린다.
+# 조·항·호·목 줄은 문단으로 묶고, 서식(표·그림 틀이 있는 쪽)은 그 쪽을 그림으로 넣는다.
+_ART = re.compile(r"^제\s*\d+\s*조(?:의\s*\d+)?\s*(?:\([^)]*\)|삭제)")  # "제4조(목적)" (괄호 제목이 없는 "제51조 및 …"는 앞 문장의 이어지는 줄일 수 있어 조 제목으로 보지 않는다)
+_CHAP = re.compile(r"^(제\s*\d+\s*(장|절|편)\b|부\s*칙|\[별(표|지)\b|<별(표|지)\b)")
+_LMARK = re.compile(r"^\s*(○|※|ㆍ(?=\s)|·(?=\s)|․(?=\s)|\(\d+\)(?=\s)|\([가-하]\)(?=\s)|\d+\)(?=\s)|\d{1,2}(?:-\d{1,2})*\.(?=[\s「“\"(<가-힣A-Za-z])|[가-하]\.(?=[\s「“\"(<])|[가-하]\)(?=\s)|[①-⑳]|-(?=\s))\s*")
+
+
+def _mtype(mk):
+    """개요 번호 모양의 종류: 1. / 가. / 1) / 가) / (1) / (가) (그 밖의 글머리표는 None)."""
+    if re.fullmatch(r"\d+(?:-\d+)*\.", mk):
+        return "n."
+    if re.fullmatch(r"[가-하]\.", mk):
+        return "k."
+    if re.fullmatch(r"\d+\)", mk):
+        return "n)"
+    if re.fullmatch(r"[가-하]\)", mk):
+        return "k)"
+    if re.fullmatch(r"\(\d+\)", mk):
+        return "(n)"
+    if re.fullmatch(r"\([가-하]\)", mk):
+        return "(k)"
+    return None
+_FORM_HEAD = re.compile(r"\[별지")
+_ANNEX_HEAD = re.compile(r"\[별표")
+
+
+def _chars_line(line):
+    """rawdict 의 글줄 -> 글줄 객체. 글자 사이가 글자 크기의 0.22배 넘게 벌어진 자리에는 띄어쓰기를 넣는다."""
+    segs = []
+    prev_x1 = None
+    prev_c = ""
+    size = max((s["size"] for s in line["spans"]), default=10)
+    for s in line["spans"]:
+        bold = _bold(s)
+        for ch in s["chars"]:
+            c = _PUA.sub("", ch["c"])
+            if not c:
+                continue
+            x0, x1 = ch["bbox"][0], ch["bbox"][2]
+            if prev_x1 is not None and c != " " and prev_c != " " and x0 - prev_x1 > 0.22 * size:
+                segs.append((" ", bold))
+            segs.append((c, bold))
+            prev_x1, prev_c = x1, c
+    text = "".join(t for t, _ in segs)
+    if not text.strip():
+        return None
+    x0, y0, x1, y1 = line["bbox"]
+    return {"x0": x0, "y0": y0, "x1": x1, "y1": y1, "size": size, "segs": segs, "text": text}
+
+
+def _legal_lines(pg):
+    """한 쪽의 글줄(위에서 아래 순서). 같은 줄에 따로 놓인 조각은 하나로 잇고, 쪽 번호 줄은 뺀다."""
+    frags = []
+    for blk in pg.get_text("rawdict")["blocks"]:
+        if blk.get("type") != 0:
+            continue
+        for l in blk["lines"]:
+            o = _chars_line(l)
+            if o:
+                frags.append(o)
+    frags.sort(key=lambda o: (o["y0"], o["x0"]))
+    rows = []
+    for o in frags:
+        yc = (o["y0"] + o["y1"]) / 2
+        if rows and abs(yc - rows[-1]["yc"]) < 0.4 * o["size"]:
+            rows[-1]["items"].append(o)
+        else:
+            rows.append({"yc": yc, "items": [o]})
+    out = []
+    for r in rows:
+        items = sorted(r["items"], key=lambda o: o["x0"])
+        segs = list(items[0]["segs"])
+        for a, b in zip(items, items[1:]):
+            if b["x0"] - a["x1"] > 0.22 * b["size"] and not (a["text"].endswith(" ") or b["text"].startswith(" ")):
+                segs.append((" ", False))
+            segs += b["segs"]
+        o = {"x0": items[0]["x0"], "y0": min(i["y0"] for i in items), "x1": items[-1]["x1"], "y1": max(i["y1"] for i in items),
+             "size": max(i["size"] for i in items), "segs": segs}
+        o["text"] = _WS.sub(" ", "".join(t for t, _ in segs)).strip()
+        o["pw"] = pg.rect.width
+        if o["y0"] > pg.rect.height * 0.9 and re.fullmatch(r"[-–‒\s\d]+", o["text"]):
+            continue  # 쪽 번호("- 2 -")
+        out.append(o)
+    return out
+
+
+def _picture_rects(pg):
+    """쪽에 들어 있는 그림(래스터 이미지) 자리. 글자를 그림으로 넣은 작은 조각은 빼고, 세로로 겹치는 그림은 하나로 묶는다. [(x0, y0, x1, y1)]"""
+    boxes = []
+    for i in pg.get_image_info():
+        x0, y0, x1, y1 = i["bbox"]
+        if x1 - x0 >= 100 and y1 - y0 >= 60:
+            boxes.append([x0, y0, x1, y1])
+    boxes.sort(key=lambda b: b[1])
+    merged = []
+    for b in boxes:
+        if merged and b[1] < merged[-1][3]:
+            m = merged[-1]
+            m[0], m[1], m[2], m[3] = min(m[0], b[0]), min(m[1], b[1]), max(m[2], b[2]), max(m[3], b[3])
+        else:
+            merged.append(b)
+    return [(m[0] - 3, m[1] - 3, m[2] + 3, m[3] + 3) for m in merged]
+
+
+def _is_form_page(pg):
+    """두 줄 이상인 표가 있는 쪽 = 서식 쪽. (글줄에 밑줄·테두리가 있는 쪽은 선 그림이 많아도 글 쪽이다. 한 줄짜리 '표'는 글줄을 잘못 잡은 것)"""
+    try:
+        return any(t.row_count >= 2 for t in pg.find_tables().tables)
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _page_image_html(pg, dpi=120):
+    pix = pg.get_pixmap(dpi=dpi)
+    try:
+        data, mime = pix.tobytes("jpeg", jpg_quality=82), "jpeg"
+    except Exception:  # noqa: BLE001
+        data, mime = pix.tobytes("png"), "png"
+    land = ' nd-fig-land' if pg.rect.width > pg.rect.height else ""
+    return '<div class="nd-figwrap nd-formpage"><img class="nd-fig%s" alt="서식" src="data:image/%s;base64,%s"></div>' % (land, mime, base64.b64encode(data).decode("ascii"))
+
+
+def _coalesce(segs):
+    """굵기가 같은 이웃 조각을 하나로 합친다."""
+    out = []
+    for t, b in segs:
+        if out and out[-1][1] == b:
+            out[-1] = (out[-1][0] + t, b)
+        else:
+            out.append((t, b))
+    return out
+
+
+def _split_segs(segs, n):
+    """segs 를 앞 n 글자(굵게)와 나머지로 나눈다."""
+    head, rest = [], []
+    for t, b in segs:
+        if n >= len(t):
+            head.append((t, True))
+            n -= len(t)
+        elif n > 0:
+            head.append((t[:n], True))
+            rest.append((t[n:], b))
+            n = 0
+        else:
+            rest.append((t, b))
+    return head, rest
+
+
+def _legal_html(path):
+    import pymupdf
+
+    st = path.stat()
+    key = ("legal", str(path), st.st_size, st.st_mtime_ns)
+    if key in _cache:
+        return _cache[key]
+    pages = []  # [(쪽 번호, 서식 쪽이면 그림 html, 글줄들)]
+    figs_by_page = {}  # 쪽 번호 -> [(그림 위 y, 그림 html)]
+    with pymupdf.open(path) as doc:
+        form_run = False
+        for pno, pg in enumerate(doc, 1):
+            lines = _legal_lines(pg)
+            top = " ".join(l["text"] for l in lines[:3])
+            if _FORM_HEAD.search(top):
+                form_run = True  # [별지 제N호 서식] 에서 시작해 다음 [별지]·[별표] 쪽 앞까지는 서식
+            elif _ANNEX_HEAD.search(top):
+                form_run = False
+            if form_run or _is_form_page(pg):
+                pages.append((pno, _page_image_html(pg), []))
+            else:
+                rects = _picture_rects(pg)  # 쪽에 들어 있는 그림(도안·도장 등): 그 자리를 그림으로 잘라 글 사이에 넣는다
+                if rects:
+                    lines = [l for l in lines if not any(_in(r, (l["x0"] + l["x1"]) / 2, (l["y0"] + l["y1"]) / 2, 1) for r in rects)]
+                    figs_by_page[pno] = [(r[1], _figure_html(pg, r, dpi=170).replace('<img class="nd-fig"', '<img class="nd-fig" data-w="%.1f"' % (r[2] - r[0]), 1)) for r in rects]  # (그림 너비 pt 는 나중에 본문 글자 크기에 맞춰 em 으로 바꾼다)
+                pages.append((pno, None, lines))
+    stats = []
+    for _, img, ls in pages:  # 쪽마다 글줄이 가득 찼을 때의 오른쪽 끝(쪽마다 글 폭이 다른 문서가 있다)
+        if img is None:
+            long_ = [l for l in ls if len(l["text"]) >= 10]
+            m = max((l["x1"] for l in long_), default=520)
+            # 오른쪽이 가지런한(양쪽 맞춤) 쪽이면 줄 끝이 글자 중간에서 바뀌는 글이라 줄을 이을 때 띄어쓰기를 넣지 않는다. 가지런하지 않으면 어절 끝에서 줄이 바뀐 것이라 띄어쓰기를 넣는다
+            ratio = sum(1 for l in long_ if l["x1"] >= m - 6) / len(long_) if long_ else 1
+            stats.append((len(long_), ratio, ls, m))
+    tot = sum(n for n, _, _, _ in stats)
+    doc_just = (sum(n * r for n, r, _, _ in stats) / tot >= 0.4) if tot else True
+    for n, r, ls, m in stats:
+        just = (r >= 0.25) if n >= 8 else doc_just  # (글줄이 적은 쪽은 문서 전체의 모양을 따른다)
+        for l in ls:
+            l["margin"], l["just"] = m, just
+    outline = []  # 개요 번호 모양을 처음 나온 순서대로
+    for _, img, ls in pages:
+        if img is None:
+            for l in ls:
+                m = _LMARK.match(l["text"])
+                t = _mtype(m.group(1)) if m else None
+                if t and t not in outline:
+                    outline.append(t)
+    out = []
+    cur = None  # 문단을 모으는 중: {"segs", "kind", "mk", "last"}
+
+    def flush():
+        nonlocal cur
+        if cur is None:
+            return
+        segs = cur["segs"]
+        if cur["kind"] == "art":
+            full_text = "".join(t for t, _ in segs)
+            lead = len(full_text) - len(full_text.lstrip())
+            m = _ART.match(full_text.lstrip())
+            head, rest = _split_segs(segs, lead + m.end() if m else 0)
+            out.append('<p class="nd-p nd-art">%s</p>' % _segs_html(_coalesce(head + [(" ", False)] + rest if rest else head)))
+        elif cur["kind"] == "mk":
+            text = "".join(t for t, _ in segs)
+            m = _LMARK.match(text)
+            body = _strip_marker(segs, m.end())
+            mk = m.group(1)
+            t = _mtype(mk)
+            lvl = (outline.index(t) + 1 if t in outline else 1) if t else 2 if mk == "-" else 1  # 개요 번호는 문서에서 처음 나온 순서가 단계(예: 1. > 가. > (1) > (가) > 1))
+            if re.fullmatch(r"[①-⑳]", mk):
+                out.append('<p class="nd-p">%s</p>' % _segs_html(segs))
+            else:
+                out.append('<p class="nd-p nd-i%d"><span class="nd-mk">%s</span><span class="nd-tx">%s</span></p>' % (lvl, escape(mk), _segs_html(body)))
+        else:
+            out.append('<p class="nd-p">%s</p>' % _segs_html(segs))
+        cur = None
+
+    body_started = False  # 첫 쪽의 제목·제정개정 이력 다음부터 본문
+    title_done = False
+    annex_sub = -1  # [별표] 제목줄 바로 아래의 가운데 맞춤 제목줄 수(-1: 해당 없음)
+    for pno, img, lines in pages:
+        if img is not None:
+            flush()
+            out.append(img)
+            body_started = True
+            continue
+        flow = [(l["y0"], 0, l) for l in lines] + [(y, 1, h) for y, h in figs_by_page.get(pno, [])]
+        flow.sort(key=lambda it: (it[0], it[1]))
+        for _y, is_fig, ln in flow:
+            if is_fig:
+                flush()
+                out.append(ln)
+                body_started = True
+                annex_sub = 0
+                continue
+            text = ln["text"]
+            if annex_sub >= 0 and annex_sub < 3 and ln["x0"] > 100 and len(text) <= 60 and abs((ln["x0"] + ln["x1"]) / 2 - ln["pw"] / 2) < 25 and not _LMARK.match(text):
+                flush()  # 별표 제목줄 바로 아래의 가운데 맞춤 줄: 가운데 정렬(첫 줄은 굵게)
+                out.append('<p class="nd-chap nd-annex-%s">%s</p>' % ("title" if annex_sub == 0 else "sub", escape(text)))
+                annex_sub += 1
+                continue
+            annex_sub = -1
+            is_head = bool(_CHAP.match(text) or _ART.match(text) or _LMARK.match(text))
+            if not body_started and not is_head:
+                flush()
+                if not out and not title_done:
+                    title_done = True  # 문서 제목(첫 줄)은 설명창 제목줄에 이미 있으므로 본문에는 싣지 않는다
+                elif ln["x0"] > 180:
+                    out.append('<p class="nd-rev">%s</p>' % escape(text))  # 제정·개정 이력(오른쪽에 모여 있다)
+                else:
+                    body_started = True
+                    cur = {"segs": list(ln["segs"]), "kind": "p", "last": ln, "first": ln}
+                continue
+            body_started = True
+            if _CHAP.match(text) and len(text) <= 40:
+                flush()
+                if re.match(r"^[\[<]별", text):  # [별표 N] 제목은 왼쪽 끝에 맞추고, 그 아래 가운데 맞춤 제목줄(위)이 이어질 수 있다
+                    out.append('<p class="nd-chap nd-annex">%s</p>' % escape(text))
+                    annex_sub = 0
+                else:
+                    out.append('<p class="nd-chap">%s</p>' % escape(text))
+                continue
+            kind = "art" if _ART.match(text) else "mk" if _LMARK.match(ln["text"]) and not re.fullmatch(r"-", text) else None
+            full = cur is not None and cur["last"]["x1"] >= cur["last"]["margin"] - 1.6 * cur["last"]["size"]
+            hanging = (cur is not None and ln["x0"] > cur["first"]["x0"] + 3 and ln["y0"] - cur["last"]["y1"] < 1.2 * ln["size"]
+                       and not cur["last"]["text"].endswith("."))  # 둘째 줄부터 들여 쓴 문단(오른쪽이 가지런하지 않은 글). 문장이 끝난 줄 다음은 새 문단
+            if kind is None and cur is not None and (full or hanging):
+                cur["segs"] = cur["segs"] + ([] if cur["last"]["just"] else [(" ", False)]) + ln["segs"]
+                cur["last"] = ln
+                continue
+            flush()
+            cur = {"segs": list(ln["segs"]), "kind": kind or "p", "last": ln, "first": ln}
+    flush()
+    html = '<div class="notice-doc nd-pdf nd-legal">' + "".join(out) + "</div>"
+    sizes = Counter(round(l["size"]) for _, img, ls in pages if img is None for l in ls if len(l["text"]) >= 10)
+    body_pt = sizes.most_common(1)[0][0] if sizes else 12
+    # 쪽 안의 그림은 원문의 비율대로: 그림 너비(pt) ÷ 본문 글자 크기(pt) em (좁은 화면에서는 화면 너비까지만)
+    html = re.sub(r'data-w="([\d.]+)"', lambda m: 'style="width:%.2fem"' % (float(m.group(1)) / body_pt), html)
     if len(_cache) > 8:
         _cache.clear()
     _cache[key] = html

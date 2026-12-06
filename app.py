@@ -1644,22 +1644,37 @@ def api_khp_search():
 def api_notices():
     """'생약규격집·시험항목' 탭의 □ 고시예규 목록: 고시검색 폴더의 파일 이름(확장자 뺀 이름 + 확장자). 폴더를 읽는 것이라 파일을 넣거나 빼면 바로 반영된다."""
     items = []
-    if NOTICE_DIR.is_dir():
-        for p in sorted(NOTICE_DIR.iterdir(), key=lambda x: x.name):
-            if p.is_file() and not p.name.startswith((".", "~$")):
-                item = {"name": p.stem, "ext": p.suffix.lstrip(".").lower(), "file": p.name}
-                if _notice_as_html(p):
-                    item["html"] = True  # PDF 이지만 PDF 보기 대신 웹 페이지로 보이는 문서
-                    try:
-                        import notice_pdf
+    for e in _notice_entries():
+        p = e["path"]
+        item = {"name": e["name"], "ext": p.suffix.lstrip(".").lower(), "file": p.name, "pdf": e["pdf"]}
+        if _notice_as_html(p):
+            item["html"] = True  # PDF 이지만 PDF 보기 대신 웹 페이지로 보이는 문서
+            try:
+                import notice_pdf
 
-                        item["toc"] = notice_pdf.toc(p)  # 목록의 하위 목록(목차)
-                    except Exception as exc:  # noqa: BLE001
-                        print(f"[경고] {p.name} 목차 읽기 실패: {exc}")
-                items.append(item)
+                item["toc"] = notice_pdf.toc(p)  # 목록의 하위 목록(목차)
+            except Exception as exc:  # noqa: BLE001
+                print(f"[경고] {p.name} 목차 읽기 실패: {exc}")
+        items.append(item)
     resp = jsonify(items)
     resp.headers["Cache-Control"] = "no-cache"
     return resp
+
+
+def _notice_entries():
+    """고시검색 폴더의 문서 목록 [{name, path(웹 페이지로 보일 파일), pdf(PDF 원문 파일 이름, 없으면 "")}]. 이름(확장자 뺀)이 같은 hwpx 와 pdf 는 한 문서다:
+    웹 페이지는 hwpx 로 보이고(더 정확하다), PDF 는 설명창의 PDF 단추로 연다."""
+    groups = {}
+    if NOTICE_DIR.is_dir():
+        for p in sorted(NOTICE_DIR.iterdir(), key=lambda x: x.name):
+            if p.is_file() and not p.name.startswith((".", "~$")):
+                groups.setdefault(unicodedata.normalize("NFC", p.stem), []).append(p)
+    out = []
+    for ps in groups.values():
+        main = next((p for p in ps if p.suffix.lower() == ".hwpx"), ps[0])
+        pdf = next((p for p in ps if p.suffix.lower() == ".pdf"), None)
+        out.append({"name": main.stem, "path": main, "pdf": pdf.name if pdf else ""})
+    return out
 
 
 def _notice_as_html(path):
@@ -1833,8 +1848,8 @@ def api_notice_search():
     items = []
     if not q or not NOTICE_DIR.is_dir():
         return jsonify({"q": raw, "items": items})
-    files = [p for p in sorted(NOTICE_DIR.iterdir(), key=lambda x: x.name) if p.is_file() and not p.name.startswith((".", "~$"))]
-    for idx, p in enumerate(files):
+    for idx, e in enumerate(_notice_entries()):
+        p = e["path"]
         name_hit = q in re.sub("[" + _DOT_CHARS + "]", "", _normalize(p.stem))
         count, page, snippet, snippet_toc = 0, 0, None, False
         as_html = _notice_as_html(p)  # 웹 페이지로 보이는 PDF 는 쪽 번호·쪽 위치를 알려 주지 않는다(검색어는 본문에서 칠한다)
@@ -1847,7 +1862,7 @@ def api_notice_search():
                         page, snippet, snippet_toc = (pno if p.suffix.lower() == ".pdf" and not as_html else 0), snip, toc_like
                     count += c
         if name_hit or count:
-            item = {"file": p.name, "name": p.stem, "ext": p.suffix.lstrip(".").lower(), "idx": idx, "count": count, "page": page, "snippet": snippet, "name_hit": name_hit}
+            item = {"file": p.name, "name": p.stem, "ext": p.suffix.lstrip(".").lower(), "pdf": e["pdf"], "idx": idx, "count": count, "page": page, "snippet": snippet, "name_hit": name_hit}
             if as_html:
                 item["html"] = True
             if page and p.suffix.lower() == ".pdf":
