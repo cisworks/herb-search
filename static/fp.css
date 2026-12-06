@@ -48,8 +48,8 @@
 .fp-site .results .group-label.has-close { padding-right: 8px; }
 .fp-site .results .result-group.no-sb > .group-label.has-close { padding-right: calc(8px + var(--rsbw, 17px)); }  /* 스크롤바가 없는 카드도 x 버튼이 같은 자리에 있게(result-scrollbar.js) */  /* 결과 카드의 x 버튼: 목록 카드의 핀과 같은 가로 위치(스크롤바 쪽 끝) */
 /* 반으로 나눈 제목(.dd-split)의 핀: 두 반쪽 오른쪽 셋째 칸 */
-.fp-site .combo-dropdown .group-label.dd-split.has-pin { display: grid; grid-template-columns: 1fr 1fr auto; align-items: center; padding: 0; }
-.fp-site .dd-split .pin-btn { margin: 0 3px 0 1px; }  /* 핀 둘레 가로폭을 줄여 제목 글자 자리를 넓힌다 */
+.fp-site .combo-dropdown .group-label.dd-split.has-pin { display: grid; grid-template-columns: 1fr 1fr auto; column-gap: 0; align-items: center; padding: 0; }
+.fp-site .dd-split .pin-btn { margin: 0 2px; }  /* 핀 둘레 가로폭을 줄여 제목 글자 자리를 넓힌다 */
 
 /* 목록/결과 줄: 이름(+기타명칭) 한 줄, 학명은 아래 줄 */
 .fp-site .result-item.fp-row { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; row-gap: 0; padding-top: 6px; padding-bottom: 6px; }
@@ -151,7 +151,7 @@
 
 /* ▾ 농약·식품 전체 목록: 제목 가로폭을 반으로 나눠 왼쪽(농약)·오른쪽(식품)에 마우스를 올리면 그 목록을 보여 준다. 지금 보이는 쪽 제목은 테마색 바탕·진한 글자 */
 /* 제목 글자 크기·줄 높이는 탭(식품 원료·농약·동물용의약품)마다 달라지지 않게 고정한다 */
-.fp-site .group-label.dd-split { display: grid; grid-template-columns: 1fr 1fr; padding: 0; }
+.fp-site .group-label.dd-split { display: grid; grid-template-columns: 1fr 1fr; column-gap: 0; padding: 0; }  /* (두 반쪽 사이에 틈이 없어야 선택띠가 분할선까지 칠해진다) */
 .fp-site .dd-half { min-width: 0; padding: 3px 6px; font-size: 12.5px; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--sub); cursor: default; }
 .fp-site .dd-half + .dd-half { border-left: 1px solid var(--border); }
 .fp-site .dd-half.on { color: var(--main-dark); background: color-mix(in srgb, var(--main) 14%, var(--label-bg)); }

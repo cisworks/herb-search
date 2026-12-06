@@ -105,8 +105,7 @@
   function fitDropdownHeight() {
     if (dropdown.style.display !== 'block') return;
     const top = dropdown.getBoundingClientRect().top;
-    const gap = window.matchMedia('(max-width: 860px)').matches ? 6 : 24;  // 좁은 화면은 화면 아래 끝까지 펼친다
-    dropdown.style.maxHeight = Math.max(160, window.innerHeight - top - gap) + 'px';
+    dropdown.style.maxHeight = (mobileListMaxHeight() || Math.max(160, window.innerHeight - top - 24)) + 'px';  // 좁은 화면은 화면 세로의 절반
   }
   window.addEventListener('resize', fitDropdownHeight);
   async function openDropdown() {

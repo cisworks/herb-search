@@ -753,7 +753,7 @@ function fitDropdownHeights() {
   Object.values(combos).forEach(c => {
     if (c.dropdown.style.display !== 'block') return;
     const top = c.dropdown.getBoundingClientRect().top;
-    c.dropdown.style.maxHeight = Math.max(160, window.innerHeight - top - 24) + 'px';
+    c.dropdown.style.maxHeight = (mobileListMaxHeight() || Math.max(160, window.innerHeight - top - 24)) + 'px';  // 좁은 화면은 화면 세로의 절반
   });
   fitClsAccordion();
 }

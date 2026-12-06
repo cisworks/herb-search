@@ -683,7 +683,7 @@ function fitComboDropdownHeight() {
   const top = comboDropdown.getBoundingClientRect().top;
   const bottomGap = 24;
   const height = window.innerHeight - top - bottomGap;
-  comboDropdown.style.maxHeight = Math.max(160, height) + 'px';
+  comboDropdown.style.maxHeight = (mobileListMaxHeight() || Math.max(160, height)) + 'px';  // 좁은 화면은 화면 세로의 절반
 }
 
 window.addEventListener('resize', fitComboDropdownHeight);
@@ -1216,7 +1216,7 @@ function fitTestItemDropdownHeight() {
   const top = testItemDropdown.getBoundingClientRect().top;
   const bottomGap = 24;
   const height = window.innerHeight - top - bottomGap;
-  testItemDropdown.style.maxHeight = Math.max(160, height) + 'px';  // (고정 카드 목록이 보이는 동안 검색 결과 카드는 숨는다. 약전 검색의 고정 카드와 같다)
+  testItemDropdown.style.maxHeight = (mobileListMaxHeight() || Math.max(160, height)) + 'px';  // (고정 카드 목록이 보이는 동안 검색 결과 카드는 숨는다. 약전 검색의 고정 카드와 같다)
   fitTestLeaves();
 }
 // 결과 카드가 나타나거나 사라지면 목록 카드와 결과 카드의 높이를 다시 맞춘다
@@ -1622,7 +1622,7 @@ function closePrepDropdown(force) {
 function fitPrepDropdownHeight() {
   if (prepDropdown.style.display !== 'block') return;
   const top = prepDropdown.getBoundingClientRect().top;
-  prepDropdown.style.maxHeight = Math.max(160, window.innerHeight - top - 24) + 'px';
+  prepDropdown.style.maxHeight = (mobileListMaxHeight() || Math.max(160, window.innerHeight - top - 24)) + 'px';
 }
 window.addEventListener('resize', fitPrepDropdownHeight);
 
@@ -1633,7 +1633,7 @@ function fitPrepResultsHeight() {
   const top = groups[0].getBoundingClientRect().top;
   // 카드가 둘이면(이름으로 찾은 것 + 제법에 든 것) 남은 높이를 나눠 쓰고, 카드 사이 간격(48px)을 뺀다
   const avail = window.innerHeight - top - 24 - 48 * (groups.length - 1);
-  groups.forEach(g => { g.style.maxHeight = Math.max(160, avail / groups.length) + 'px'; });
+  groups.forEach(g => { g.style.maxHeight = (mobileListMaxHeight() || Math.max(160, avail / groups.length)) + 'px'; });
 }
 window.addEventListener('resize', fitPrepResultsHeight);
 
@@ -1875,7 +1875,7 @@ function fitTestResultsHeight() {
   if (testResultsBox.querySelector('.khp-hit-summary')) {
     // 생약규격집 본문 검색 결과: 카드가 여럿이어도 카드마다 화면 아래끝(창 아래 24px 위)까지 늘어난다(아래 카드는 스크롤해서 본다)
     const top0 = groups[0].getBoundingClientRect().top;
-    groups.forEach(g => { g.style.maxHeight = Math.max(160, window.innerHeight - top0 - 24) + 'px'; });
+    groups.forEach(g => { g.style.maxHeight = (mobileListMaxHeight() || Math.max(160, window.innerHeight - top0 - 24)) + 'px'; });
     return;
   }
   // 확인시험/정량법은 "공정서"와 "생약제제에 적용" 두 카드가 위아래로 놓이므로 남은 높이를 나눠 쓴다(카드 사이 간격 48px).
@@ -1883,7 +1883,7 @@ function fitTestResultsHeight() {
   const bottomGap = 24;
   const rowGap = 48;
   const height = (window.innerHeight - top - bottomGap - rowGap * (groups.length - 1)) / groups.length;
-  groups.forEach(g => { g.style.maxHeight = Math.max(160, height) + 'px'; });
+  groups.forEach(g => { g.style.maxHeight = (mobileListMaxHeight() || Math.max(160, height)) + 'px'; });
 }
 
 window.addEventListener('resize', fitTestResultsHeight);
@@ -2289,7 +2289,7 @@ async function suggestOrigin(q) {
   originDropdown.scrollTop = 0;
   originDropdown.style.display = 'block';
   syncDropdownOpenClass();
-  originDropdown.style.maxHeight = Math.max(160, window.innerHeight - originDropdown.getBoundingClientRect().top - 24) + 'px';
+  originDropdown.style.maxHeight = (mobileListMaxHeight() || Math.max(160, window.innerHeight - originDropdown.getBoundingClientRect().top - 24)) + 'px';
 }
 originDropdown.addEventListener('click', (ev) => {
   const row = ev.target.closest('.origin-item');
