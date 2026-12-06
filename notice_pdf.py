@@ -42,6 +42,8 @@ DOCS = {
 _MARK = re.compile(r"^\s*(○|※|-|·|․|\d+\)|\d{1,2}\.(?=\s)|[가-하]\)|[①-⑳])\s*")  # (참고문헌의 "7. ..." 도 번호 줄: 둘째 줄부터 글자에 맞춰 들여 쓴다)
 _PUA = re.compile("[-]")
 _WS = re.compile(r"\s+")
+# 한글(HWP) 문서가 가운뎃점으로 쓰는 글자들(․ ‧ ⋅ ･): 웹 글꼴에서는 마침표처럼 아래에 찍히거나 모양이 달라서 보통 가운뎃점(·)으로 바꾼다
+_DOTS = str.maketrans({"․": "·", "‧": "·", "⋅": "·", "･": "·", "ㆍ": "·"})  # (ㆍ 도 글자 폭이 넓어 점이 떠 보이므로 같이 바꾼다)
 _cache = {}
 
 
@@ -66,12 +68,20 @@ def _bold(span):
     return bool(span["flags"] & 16) or "bold" in f or f.endswith("-bd") or "heavy" in f
 
 
+def _style(span):
+    """글자 꾸밈 하나로: 맨 아래 비트 = 굵게, 그 위 = 글자색(0xRRGGBB, 검정이면 0). 조각 (글, 꾸밈) 의 꾸밈 자리에 쓴다."""
+    c = span.get("color", 0) or 0
+    if (c >> 16 & 255) < 0x30 and (c >> 8 & 255) < 0x30 and (c & 255) < 0x30:
+        c = 0  # 검정에 가까운 색은 본문색
+    return (c << 1) | int(_bold(span))
+
+
 def _line_obj(line):
     segs = []
     for s in line["spans"]:
-        t = _PUA.sub("", s["text"])
+        t = _PUA.sub("", s["text"]).translate(_DOTS)
         if t:
-            segs.append((t, _bold(s)))
+            segs.append((t, _style(s)))
     text = "".join(t for t, _ in segs)
     if not text.strip():
         return None
@@ -81,9 +91,9 @@ def _line_obj(line):
 
 
 def _segs_html(segs):
-    """(글, 굵게) 조각들 -> html. 겹친 공백은 하나로, 앞뒤 공백은 뗀다."""
+    """(글, 꾸밈) 조각들 -> html. 겹친 공백은 하나로, 앞뒤 공백은 뗀다. 꾸밈이 같은 이웃 조각은 하나로 묶는다."""
     parts = []
-    for t, b in segs:
+    for t, b in _coalesce(segs):
         t = re.sub(r"[ \t　]+", " ", t)
         if parts and parts[-1][0].endswith(" ") and t.startswith(" "):
             t = t[1:]
@@ -95,7 +105,12 @@ def _segs_html(segs):
     out = []
     for t, b in parts:
         if t:
-            out.append("<b>" + escape(t) + "</b>" if b else escape(t))
+            h = escape(t)
+            if b & 1:
+                h = "<b>" + h + "</b>"
+            if b >> 1 and t.strip():
+                h = '<span style="color:#%06x">%s</span>' % (b >> 1, h)  # 원문에서 색을 칠한 글자
+            out.append(h)
     return "".join(out)
 
 
@@ -113,7 +128,7 @@ def _strip_marker(segs, n):
 def _clean_cell(c):
     if c is None:
         return ""
-    c = _PUA.sub("", str(c)).strip()
+    c = _PUA.sub("", str(c)).translate(_DOTS).strip()
     if "\n" in c:
         parts = [p.strip() for p in c.split("\n")]
         out = parts[0]
@@ -470,9 +485,9 @@ def _chars_line(line):
     prev_c = ""
     size = max((s["size"] for s in line["spans"]), default=10)
     for s in line["spans"]:
-        bold = _bold(s)
+        bold = _style(s)  # (굵게 + 글자색: _style)
         for ch in s["chars"]:
-            c = _PUA.sub("", ch["c"])
+            c = _PUA.sub("", ch["c"]).translate(_DOTS)
             if not c:
                 continue
             x0, x1 = ch["bbox"][0], ch["bbox"][2]
@@ -575,10 +590,10 @@ def _split_segs(segs, n):
     head, rest = [], []
     for t, b in segs:
         if n >= len(t):
-            head.append((t, True))
+            head.append((t, b | 1))
             n -= len(t)
         elif n > 0:
-            head.append((t[:n], True))
+            head.append((t[:n], b | 1))
             rest.append((t[n:], b))
             n = 0
         else:
@@ -637,8 +652,10 @@ def _legal_html(path):
     out = []
     cur = None  # 문단을 모으는 중: {"segs", "kind", "mk", "last"}
 
+    last_item = None  # 방금 낸 개요 항목 (단계, 왼쪽 x, 그때까지 낸 덩어리 수): 바로 뒤에 들여 쓴 문단이 오면 그 항목의 글 자리에 맞춘다
+
     def flush():
-        nonlocal cur
+        nonlocal cur, last_item
         if cur is None:
             return
         segs = cur["segs"]
@@ -659,8 +676,13 @@ def _legal_html(path):
                 out.append('<p class="nd-p">%s</p>' % _segs_html(segs))
             else:
                 out.append('<p class="nd-p nd-i%d"><span class="nd-mk">%s</span><span class="nd-tx">%s</span></p>' % (lvl, escape(mk), _segs_html(body)))
+                last_item = (lvl, cur["first"]["x0"], len(out))
         else:
-            out.append('<p class="nd-p">%s</p>' % _segs_html(segs))
+            if cur.get("cont"):
+                out.append('<p class="nd-p nd-c%d">%s</p>' % (cur["cont"], _segs_html(segs)))
+                last_item = (cur["cont"], last_item[1], len(out))  # (이어 오는 들여 쓴 문단도 같은 자리)
+            else:
+                out.append('<p class="nd-p">%s</p>' % _segs_html(segs))
         cur = None
 
     body_started = False  # 첫 쪽의 제목·제정개정 이력 다음부터 본문
@@ -709,10 +731,10 @@ def _legal_html(path):
                     out.append('<p class="nd-chap">%s</p>' % escape(text))
                 continue
             kind = "art" if _ART.match(text) else "mk" if _LMARK.match(ln["text"]) and not re.fullmatch(r"-", text) else None
-            glue = False
-            if kind == "mk" and cur is not None and re.match(r"^\s*다\.(?=\s|$)", text) and re.search(r"[가-힣]$", cur["last"]["text"]):
-                kind, glue = None, True  # 문장 끝 "…한" + "다." 가 줄바꿈으로 갈라진 것(가나다 개요가 아니다): 앞 줄에 붙인다
             full = cur is not None and cur["last"]["x1"] >= cur["last"]["margin"] - 1.6 * cur["last"]["size"]
+            glue = False
+            if kind == "mk" and full and re.match(r"^\s*다\.(?=\s|$)", text) and re.search(r"[가-힣]$", cur["last"]["text"]):
+                kind, glue = None, True  # 줄 끝까지 찬 줄의 "…한" + "다." 가 줄바꿈으로 갈라진 것(가나다 개요가 아니다): 앞 줄에 붙인다. 앞 줄이 중간에서 끝났으면 "다." 는 개요 번호
             hanging = (cur is not None and ln["x0"] > cur["first"]["x0"] + 3 and ln["y0"] - cur["last"]["y1"] < 1.2 * ln["size"]
                        and not cur["last"]["text"].endswith("."))  # 둘째 줄부터 들여 쓴 문단(오른쪽이 가지런하지 않은 글). 문장이 끝난 줄 다음은 새 문단
             if kind is None and cur is not None and (full or hanging or glue):
@@ -721,6 +743,8 @@ def _legal_html(path):
                 continue
             flush()
             cur = {"segs": list(ln["segs"]), "kind": kind or "p", "last": ln, "first": ln}
+            if kind is None and last_item and last_item[2] == len(out) and ln["x0"] > last_item[1] + 6:
+                cur["cont"] = last_item[0]  # 개요 항목 바로 뒤에 들여 쓰기로 시작하는 문단: 그 항목의 글(번호 뒤)에 맞춘다
     flush()
     html = '<div class="notice-doc nd-pdf nd-legal">' + "".join(out) + "</div>"
     sizes = Counter(round(l["size"]) for _, img, ls in pages if img is None for l in ls if len(l["text"]) >= 10)

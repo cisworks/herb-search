@@ -348,6 +348,12 @@
   .notice-doc .nd-i5 { margin-left: 7.8em; }
   .notice-doc .nd-mk { flex: none; min-width: 1.7em; white-space: nowrap; }
   .notice-doc .nd-tx { flex: 1 1 0; min-width: 0; overflow-wrap: break-word; }
+  /* 번호 항목 바로 뒤에 들여 쓴 문단: 항목 설명글 시작 자리(항목 왼쪽 여백 + 번호 칸 1.7em + 간격 0.35em)에 맞춘다 */
+  .notice-doc .nd-c1 { margin-left: 2.65em; }
+  .notice-doc .nd-c2 { margin-left: 4.45em; }
+  .notice-doc .nd-c3 { margin-left: 6.25em; }
+  .notice-doc .nd-c4 { margin-left: 8.05em; }
+  .notice-doc .nd-c5 { margin-left: 9.85em; }
   /* [별표 N] 제목 블록: [별표 1] 총 칙 (제4조 제1항 관련) */
   .notice-doc .nd-annex { margin: 30px 0 10px; }
   .notice-doc .nd-annex-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin: 0 0 14px; padding: 9px 14px; font-size: 1em; background: #eef3ee; border-left: 4px solid var(--main); border-radius: 0 6px 6px 0; }

@@ -45,8 +45,15 @@ def set_hangul_reader(fn):
 
 
 # ---- 읽기 -----------------------------------------------------------------------------------------
+_DOTS = str.maketrans({"․": "·", "‧": "·", "⋅": "·", "･": "·", "ㆍ": "·"})  # 한글이 가운뎃점으로 쓰는 글자들(․ ‧ ⋅ ･ ㆍ): 웹 글꼴에서 마침표처럼 찍히거나 점이 떠 보이므로 보통 가운뎃점(·)으로
+
+
 def _text_of(el):
     """hp:t 한 개의 글(탭·줄바꿈·고정폭 공백 표시 포함)."""
+    return _text_raw(el).translate(_DOTS)
+
+
+def _text_raw(el):
     out = []
     if el.text:
         out.append(el.text)
@@ -59,7 +66,7 @@ def _text_of(el):
         elif tag in ("fwSpace", "nbSpace"):
             out.append(" ")
         else:
-            out.append(_text_of(ch))
+            out.append(_text_raw(ch))
         if ch.tail:
             out.append(ch.tail)
     return "".join(out)
