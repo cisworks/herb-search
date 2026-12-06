@@ -709,11 +709,14 @@ def _legal_html(path):
                     out.append('<p class="nd-chap">%s</p>' % escape(text))
                 continue
             kind = "art" if _ART.match(text) else "mk" if _LMARK.match(ln["text"]) and not re.fullmatch(r"-", text) else None
+            glue = False
+            if kind == "mk" and cur is not None and re.match(r"^\s*다\.(?=\s|$)", text) and re.search(r"[가-힣]$", cur["last"]["text"]):
+                kind, glue = None, True  # 문장 끝 "…한" + "다." 가 줄바꿈으로 갈라진 것(가나다 개요가 아니다): 앞 줄에 붙인다
             full = cur is not None and cur["last"]["x1"] >= cur["last"]["margin"] - 1.6 * cur["last"]["size"]
             hanging = (cur is not None and ln["x0"] > cur["first"]["x0"] + 3 and ln["y0"] - cur["last"]["y1"] < 1.2 * ln["size"]
                        and not cur["last"]["text"].endswith("."))  # 둘째 줄부터 들여 쓴 문단(오른쪽이 가지런하지 않은 글). 문장이 끝난 줄 다음은 새 문단
-            if kind is None and cur is not None and (full or hanging):
-                cur["segs"] = cur["segs"] + ([] if cur["last"]["just"] else [(" ", False)]) + ln["segs"]
+            if kind is None and cur is not None and (full or hanging or glue):
+                cur["segs"] = cur["segs"] + ([] if cur["last"]["just"] or glue else [(" ", False)]) + ln["segs"]
                 cur["last"] = ln
                 continue
             flush()

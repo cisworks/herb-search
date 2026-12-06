@@ -25,6 +25,10 @@
 @media (max-width: 860px) {
   .fp-site .tab-bar .tab-btn { --tab-fs: min(0.95rem, calc(((100vw - 28px) / 3.75 - 8px) / 6.4)); }
 }
+/* 아이패드 세로(폭 740~860px): 탭 칸이 넉넉해서 '농약 잔류허용기준'·'동물용의약품 잔류허용기준'을 줄 바꾸지 않고 한 줄로 보인다(탭 높이는 그대로) */
+@media (min-width: 740px) and (max-width: 860px) {
+  .fp-site .tab-bar .tab-btn { flex-direction: row; flex-wrap: nowrap; column-gap: 0.3em; min-height: 47.2px; box-sizing: border-box; }
+}
 /* '식품중 농약잔류' 탭(app.css 의 .pest-* 와 pest.js): kp.css 의 줄 배치 대신 이름 왼쪽·개수 오른쪽 */
 .fp-site .result-item.pest-row { flex-wrap: nowrap; align-items: center; justify-content: space-between; padding-top: 6px; padding-bottom: 6px; }  /* 위아래 여백은 식품 원료 목록 줄(.fp-row)과 같게: 세 탭의 목록 줄 세로폭이 같다 */
 /* 농약·동물용의약품 목록: 이름이 길어도 줄을 바꾸지 않고 한 줄로 두어(넘치는 끝은 …) 모든 줄의 세로폭이 같다. 전체 이름은 마우스를 올리면 풍선(title)으로 보인다 */
@@ -33,7 +37,6 @@
 
 /* 검색 범위·거르기 줄 */
 .fp-site .search-scope { gap: 4px 12px; }
-.fp-site #fpTab .search-scope { margin-top: 10px; }
 @media (min-width: 861px) {  /* PC: 검색 카드 윗면을 280px 로(생약·약전 검색과 같게). 검색 범위 줄 바닥 248px(원료 구분 줄은 250px) 아래로 */
   .fp-site .left-panel .tab-panel .results { margin-top: 32px; }
   .fp-site .left-panel #fpTab .results { margin-top: 30px; }
