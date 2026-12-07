@@ -289,6 +289,8 @@
      마우스를 올린 줄·방향키로 옮긴 줄은 한 단계 더 진하고, 지금 고른(선택된) 줄이 가장 진하다 */
   #testItemDropdown[data-mode="doc"] .result-item { background: #eef5ef; }
   #testItemDropdown[data-mode="item"] .result-item { background: #f6f7f4; }  /* 시험항목 목록의 시험항목 줄 배경색(과명 목록과 같다) */
+  #testItemDropdown[data-mode="item"] .result-item:has(.test-cnt) { justify-content: flex-start; gap: 5px; }
+  #testItemDropdown .result-item .test-cnt { flex: none; font-size: 0.8rem; color: var(--sub); font-variant-numeric: tabular-nums; }  /* 시험항목 이름 바로 오른쪽 "(생약명 개수)" */
   #testItemDropdown[data-mode="doc"] .result-item.test-sub { background: #f6faf7; }
   #testItemDropdown[data-mode="doc"] .result-item.test-herb, #testItemDropdown[data-mode="item"] .result-item.test-herb { background: #fff; }
   #testItemDropdown[data-mode="doc"] .result-item:hover, #testItemDropdown[data-mode="doc"] .result-item.kb-active,

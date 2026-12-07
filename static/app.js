@@ -1089,6 +1089,17 @@ function toggleTestFold(key) {
 }
 // 시험항목 목록의 +/− 버튼: 시험항목 줄 아래에 그 시험항목이 있는 생약(공정서 품목) 줄들을 접고 편다. 처음 펼칠 때 한 번 받아 둔다(/api/test_item_search)
 const testItemHerbs = {};  // 시험항목 번호 -> 생약 목록
+// 시험항목 목록 줄 오른쪽에 보이는 "(생약명 개수)": 항목마다 /api/test_item_search 가 돌려줄 생약 수를 한 번에 받아 둔다(실패하면 개수는 표시하지 않는다)
+let testItemCounts = null;
+async function getTestItemCounts() {
+  if (testItemCounts) return testItemCounts;
+  try {
+    const res = await fetch('/api/test_item_counts?' + TEST_ITEMS.map(t => 'item=' + encodeURIComponent(t.keywords.join(','))).join('&'));
+    const list = res.ok ? await res.json() : null;
+    if (Array.isArray(list) && list.length === TEST_ITEMS.length) testItemCounts = list;
+  } catch (e) { /* 개수 없이 목록만 보인다 */ }
+  return testItemCounts;
+}
 async function loadTestItemHerbs(idx) {
   const row = testItemDropdown.querySelector(`.result-item[data-idx="${idx}"]:not([data-par])`);
   if (!row || testItemDropdown.querySelector(`.result-item[data-par="it${idx}"]`)) return;  // 이미 그려져 있다
@@ -1144,6 +1155,7 @@ async function openTestItemDropdown() {
   const list = testList();
   const isDoc = testMode() === 'doc';
   const docs = isDoc ? await getKhpDocs() : null;
+  const counts = isDoc ? null : await getTestItemCounts();  // 시험항목 목록 줄 오른쪽 "(생약명 개수)"
   if (token !== testOpenToken || testMode() !== (isDoc ? 'doc' : 'item')) return;  // 기다리는 사이 닫았거나 범위를 바꿨다
   const mdoc = isDoc ? docs.find(d => d.key === 'method') : null;
   testItemDropdown.dataset.mode = testMode();
@@ -1154,7 +1166,7 @@ async function openTestItemDropdown() {
       const itemFold = !isDoc;  // 시험항목 목록은 모든 줄에 +/− 버튼(그 시험항목이 있는 생약 줄을 접고 편다)
       return (fold && mdoc ? '<div class="test-tm-grp">' : itemFold ? '<div class="test-it-grp">' : '') + `
     <div class="result-item${fold || itemFold ? ' has-fold-lead' : ''}" data-idx="${i}">${fold ? testFoldSignHtml('tm') : itemFold ? testFoldSignHtml('it' + i) : ''}
-      <span class="rname">${escapeHtml(t.label)}</span>
+      <span class="rname">${escapeHtml(t.label)}</span>${counts && counts[i] != null ? `<span class="test-cnt">(${counts[i]})</span>` : ''}
     </div>
   ` + (fold && mdoc ? TEST_METHOD_SUBS.map(s => {
         const g = (mdoc.groups || []).find(x => x.label === s);

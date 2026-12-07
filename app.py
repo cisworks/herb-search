@@ -1609,7 +1609,29 @@ def api_test_item_search():
     needles_raw = [w.strip() for w in raw.split(",") if w.strip()]
     if not needles_raw:
         return jsonify([])
+    return jsonify([summary(e) for e in _test_item_matches(needles_raw)])
 
+
+_TEST_ITEM_COUNT_CACHE = {}
+
+
+@app.route("/api/test_item_counts")
+def api_test_item_counts():
+    """시험항목 목록 오른쪽에 보이는 "(생약명 개수)". item 을 여러 번 주면(각각 쉼표로 구분된 낱말들) 순서대로 개수 목록을 돌려준다.
+    개수는 /api/test_item_search 가 돌려주는 목록의 길이와 같다."""
+    counts = []
+    for raw in request.args.getlist("item"):
+        needles = tuple(w.strip() for w in raw.split(",") if w.strip())
+        if not needles:
+            counts.append(0)
+            continue
+        if needles not in _TEST_ITEM_COUNT_CACHE:
+            _TEST_ITEM_COUNT_CACHE[needles] = len(_test_item_matches(list(needles)))
+        counts.append(_TEST_ITEM_COUNT_CACHE[needles])
+    return jsonify(counts)
+
+
+def _test_item_matches(needles_raw):
     matches = []
     if len(needles_raw) == 1 and needles_raw[0] in SECTION_TEST_ITEMS:
         item = needles_raw[0]
@@ -1639,7 +1661,7 @@ def api_test_item_search():
             if not covered:
                 matches.append(pe)
     matches.sort(key=lambda e: e["korean_name"])
-    return jsonify([summary(e) for e in matches])
+    return matches
 
 
 @app.route("/api/khp_docs")
