@@ -81,6 +81,10 @@
     T.fitResultsHeight = function () {
       const groups = [...resultsBox.querySelectorAll('.result-group')];
       if (!groups.length || resultsBox.style.display === 'none') return;
+      if (window.matchMedia('(max-width: 860px)').matches) {  // 모바일은 페이지 전체가 스크롤되므로 기본 높이를 쓴다(식품 원료 탭과 같다)
+        groups.forEach(g => { g.style.maxHeight = ''; });
+        return;
+      }
       const top = groups[0].getBoundingClientRect().top;
       if (top <= 0) return;
       const avail = window.innerHeight - top - 15 - 48 * (groups.length - 1);

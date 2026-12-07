@@ -748,6 +748,7 @@ function activateTab(tabId) {
   if (tabId === 'prepTab') fitPrepResultsHeight();
   if (namePin && tabId === 'nameTab') namePin.sync();  // 생약·생약제제 탭도 목록이 고정 카드로 늘 보인다
   if (prepPin && tabId === 'prepTab') prepPin.sync();
+  if (tabId === 'prepTab') fitPrepDropdownHeight();  // (목록 카드는 숨은 탭에서 먼저 그려져 그때 윗면을 0 으로 읽고 화면 높이만큼 늘어나 있을 수 있어, 탭이 보일 때 다시 맞춘다)
 }
 // 그 탭의 검색칸에 커서를 놓아 바로 입력할 수 있게 한다: 탭을 누를 때, 처음 열 때, 뒤로/앞으로 가기로 상태가 복원될 때.
 // 생약규격집·시험항목 탭의 칸은 직접 치는 칸이 아니라(읽기 전용, 목록에서 고름) 제외한다. preventScroll: 포커스가 화면을 움직여서
@@ -1785,37 +1786,40 @@ function fitPrepResultsHeight() {
 window.addEventListener('resize', fitPrepResultsHeight);
 
 // 생약제제 탭 목록(전체 목록·검색 결과)에서 이름이 줄바꿈된 줄도 줄바꿈되지 않은 줄과 세로폭(높이)이 같도록, 줄바꿈된 줄은 글이 늘어난 만큼 위아래 여백을 줄인다.
-// (줄바꿈 여부는 칸 너비에 따라 달라지므로 목록이 바뀌거나 너비가 바뀔 때마다 다시 잰다. 세 줄 이상이면 여백이 0 이 될 때까지만 줄인다.)
+// (줄바꿈 여부는 칸 너비에 따라 달라지므로 목록이 바뀌거나 너비가 바뀔 때마다 다시 잰다. 한 줄짜리 줄의 여백은 전체 목록 카드에서는 생약 탭 목록 줄과 같다.)
 (function fitPrepWrappedRows() {
   const boxes = [prepDropdown, prepResultsBox];
-  const probe = document.createElement('span');
-  probe.textContent = '가';
-  probe.setAttribute('aria-hidden', 'true');
-  probe.style.cssText = 'position:absolute;left:-9999px;top:0;visibility:hidden;white-space:nowrap';
-  document.body.appendChild(probe);
   let raf = 0;
   function fit() {
     raf = 0;
     boxes.forEach((box) => {
       const rows = [...box.querySelectorAll('.result-item')].filter(r => r.offsetParent !== null);
       if (!rows.length) return;
-      // 한 줄 높이: 목록 바깥(body)에 둔 잴 요소로 잰다. 목록 안에 넣었다 빼면 그 변화를 지켜보는 아래 관찰자가 다시 이 계산을 불러 끝없이 반복되고 스크롤이 흔들린다.
-      const refName = rows[0].querySelector('.rname') || rows[0];
-      probe.style.font = getComputedStyle(refName).font;
-      const lineH = probe.getBoundingClientRect().height;
-      if (!lineH) return;
       // 이름 글자(.rname)의 높이는 위아래 여백과 상관없으므로, 여백을 되돌리지 않고 읽기만 먼저 모두 한 다음(레이아웃을 한 번만 계산) 바뀌는 줄만 고친다.
-      const plan = rows.map((r) => {
-        const name = r.querySelector('.rname');
-        const h = name ? name.getBoundingClientRect().height : 0;
+      // 한 줄 높이: 이 목록에서 가장 낮은 이름 높이(한 줄짜리 줄). 그보다 높은 줄이 줄바꿈된 줄이다.
+      const hs = rows.map(r => { const n = r.querySelector('.rname'); return n ? n.getBoundingClientRect().height : 0; });
+      const lineH = Math.min(...hs.filter(h => h > 0));
+      if (!isFinite(lineH)) return;
+      // 전체 목록 카드(prepDropdown)의 줄은 생약 탭 목록 줄과 세로폭이 같게: 생약 목록 줄의 위아래 여백(맨 아래 줄이 잘리지 않게 줄마다 조금 줄인 값, snapListRows)을 그대로 쓴다
+      let shared = NaN;
+      if (box === prepDropdown) {
+        const ref = comboDropdown.querySelector('.result-item');
+        if (ref) shared = parseFloat(getComputedStyle(ref).paddingTop);
+      }
+      const plan = rows.map((r, i) => {
         if (r.dataset.pad0 === undefined) r.dataset.pad0 = String(parseFloat(getComputedStyle(r).paddingTop) || 0);  // 원래 위아래 여백(처음 한 번만 적어 둔다)
-        const pad0 = parseFloat(r.dataset.pad0);
-        const np = h <= lineH * 1.5 ? null : Math.max(0, pad0 - (h - lineH) / 2);  // 한 줄이면 원래대로, 줄바꿈이면 여백을 줄여 전체 높이를 한 줄일 때와 같게
+        const pad0 = isFinite(shared) ? shared : parseFloat(r.dataset.pad0);
+        // 한 줄이면 원래(생약 목록 줄) 여백, 줄이 넘치면(이름 줄바꿈·"각조 제n부" 표시가 다음 줄로) 여백을 줄여 전체 높이를 한 줄일 때와 같게.
+        // 여백이 모자라 0 아래로 내려가는 줄은 글자 줄 위아래 바깥 여백을 음수로 둬서(최대 5px) 줄인다.
+        const np = hs[i] <= lineH + 0.5 ? (isFinite(shared) ? pad0 : null) : Math.max(-5, pad0 - (hs[i] - lineH) / 2);
         return [r, np];
       });
       plan.forEach(([r, np]) => {
-        const want = np === null ? '' : np + 'px';
+        const want = np === null ? '' : Math.max(0, np) + 'px';
+        const mg = np !== null && np < 0 ? np + 'px' : '';
         if (r.style.paddingTop !== want) { r.style.paddingTop = want; r.style.paddingBottom = want; }
+        const name = r.querySelector('.rname');
+        if (name && name.style.marginTop !== mg) { name.style.marginTop = mg; name.style.marginBottom = mg; }
       });
     });
   }
@@ -1823,7 +1827,7 @@ window.addEventListener('resize', fitPrepResultsHeight);
   const tab = document.getElementById('prepTab');
   new MutationObserver((muts) => {
     if (muts.some(m => !(m.target instanceof Element && m.target.classList.contains('result-item')))) schedule();  // 줄 자신의 style 바뀜은 무시(되먹임 방지)
-  }).observe(tab, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'hidden'] });
+  }).observe(tab, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'hidden', 'class'] });
   window.addEventListener('resize', schedule);
   if (window.ResizeObserver) new ResizeObserver(schedule).observe(tab);
   schedule();

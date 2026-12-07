@@ -153,7 +153,7 @@
   #comboDropdown .group-label { z-index: 3; }
   #comboDropdown .fam-herb.fam-flat { padding-left: 30px; }  /* 생약명으로 찾아 보여 주는 목록(과명 범위): 생약 줄이 과명 줄 아래 들여쓰기 없이 바로 나온다 */
   #comboDropdown .fam-head { padding: 6px 16px; font-size: 0.85rem; font-weight: 700; color: var(--main-dark); background: #f6f7f4; border-bottom: 1px solid var(--border); }
-  #comboDropdown .fam-grp > .fam-row { position: sticky; top: calc(var(--tl-h, 26px) - 1px); z-index: 2; background: #f6f7f4; border-bottom: 1px solid var(--border); }
+  #comboDropdown .fam-grp > .fam-row { position: sticky; top: calc(var(--tl-h, 27px) - 1px); z-index: 2; background: #f6f7f4; border-bottom: 1px solid var(--border); }
   #comboDropdown .fam-grp:last-child > .fam-row:last-child { border-bottom: none; }
   /* 색 테마와 동작은 생약규격집·시험항목 탭의 시험항목 목록과 같다: 과명 줄은 테마색(옅은 초록)에 굵게, 마우스·방향키는 한 단계 진하게, 고른 줄은 맨 앞 세로띠, 그 아래 생약 줄은 흰색(설명창에 연 줄은 세로띠) */
   #comboDropdown .fam-grp > .fam-row .rname { font-weight: 700; }
@@ -315,7 +315,7 @@
   #testItemDropdown .group-label { z-index: 3; }
   #testItemDropdown .test-it-grp > .result-item:not(.test-herb) { border-bottom: 1px solid var(--border); }  /* 시험항목 줄은 묶음 안의 마지막 자식이라 .result-item:last-child 규칙에 구분선이 없어지므로 다시 그린다 */
   #testItemDropdown .test-it-grp:last-child > .result-item:not(.test-herb):last-child { border-bottom: none; }  /* (목록 맨 끝 줄만 카드 테두리와 겹치지 않게 없앤다) */
-  #testItemDropdown[data-mode="item"] .test-it-grp > .result-item:not(.test-herb) { position: sticky; top: calc(var(--tl-h, 26px) - 1px); z-index: 2; }
+  #testItemDropdown[data-mode="item"] .test-it-grp > .result-item:not(.test-herb) { position: sticky; top: calc(var(--tl-h, 27px) - 1px); z-index: 2; }
   #testItemDropdown.test-acc { overflow-y: auto; overflow-x: hidden; }  /* (창이 아주 낮아 고정 줄만으로 넘칠 때만 목록 칸이 스크롤된다) */
   #testItemDropdown .test-leaf { overflow-y: auto; overflow-x: hidden; }
   #testItemDropdown[data-mode="doc"] .result-item:not(.test-herb) .rname, #testItemDropdown[data-mode="item"] .result-item:not(.test-herb) .rname { font-weight: 700; }  /* 생약 줄을 뺀 줄(1. 총칙, 2. 포제법, 3. 생약시험법, 확인시험법·함량시험법, 4. 표준품·시약·시액, 시험항목)은 굵게 */
@@ -595,7 +595,7 @@
     position: sticky;
     top: 0;
     z-index: 1;
-    padding: 3px 16px;
+    padding: 3.5px 16px;  /* 제목줄 세로폭 27px(위아래 3.5px + 글자 줄 19px + 아래 선 1px): 세 사이트가 같다 */
     font-size: 0.9rem;
     font-weight: 700;
     color: var(--main-dark);
