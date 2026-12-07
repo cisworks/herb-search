@@ -1069,7 +1069,13 @@ async function loadTestItemHerbs(idx) {
   const row = testItemDropdown.querySelector(`.result-item[data-idx="${idx}"]:not([data-par])`);
   if (!row || testItemDropdown.querySelector(`.result-item[data-par="it${idx}"]`)) return;  // 이미 그려져 있다
   if (!testItemHerbs[idx]) {
-    try { testItemHerbs[idx] = await (await fetch('/api/test_item_search?item=' + encodeURIComponent(TEST_ITEMS[idx].keywords.join(',')))).json(); } catch (e) { return; }
+    // (빈 응답·오류는 저장해 두지 않는다: 저장하면 이 항목은 다시 열어도 생약 줄이 비어 보인다)
+    try {
+      const res = await fetch('/api/test_item_search?item=' + encodeURIComponent(TEST_ITEMS[idx].keywords.join(',')));
+      const list = res.ok ? await res.json() : null;
+      if (!Array.isArray(list) || !list.length) return;
+      testItemHerbs[idx] = list;
+    } catch (e) { return; }
   }
   const row2 = testItemDropdown.querySelector(`.result-item[data-idx="${idx}"]:not([data-par])`);  // (기다리는 사이 목록을 다시 그렸을 수 있다)
   if (!row2 || testItemDropdown.querySelector(`.result-item[data-par="it${idx}"]`)) return;
@@ -1398,7 +1404,7 @@ async function selectKhpTab(idx, sub = '') {
   closeTestItemDropdown(true);
   const tab = KHP_TABS[idx];
   if (tab.key !== 'method' || !TEST_METHOD_SUBS.includes(sub)) sub = '';
-  testItemInput.value = sub ? `${tab.label} · ${sub}` : tab.label;
+  testItemInput.value = sub ? `${tab.label} > ${sub}` : tab.label;
   khpSearchSeq++;  // (입력해서 찾는 중이던 검색은 버린다)
   khpSearchDone = true;  // (목록에서 고른 뒤에도 칸을 누르면 이름 전체를 블록 선택한다)
   testTypedSearch = false;
@@ -1483,43 +1489,63 @@ async function doKhpSearch(q) {
   khpSearchDone = true;
   return data;
 }
-// 시험항목 범위의 이름 찾기(검색칸에 입력): 항목 이름과 검색에 쓰는 낱말에서 찾아, 맞는 시험항목을 카드로 보여 준다. 줄을 누르면 그 항목을 고른 것과 같다(selectTestItem).
+// 시험항목 범위의 이름 찾기(검색칸에 입력): 시험항목 이름의 '처음부터' 같은 글자로 시작할 때만 맞는다('변패, 산패'는 '변패'·'산패' 각각이 이름). 시험·함량처럼 이름 중간·끝 글자는 맞지 않는다.
+// 맞는 항목이 하나로 정해질 때만 연다: 정 → 정량법·정유함량 둘 다 시작되므로 열지 않고, 정량 / 정유 처럼 하나로 구분되면 연다(doItemSearch).
 const normItemQ = (s) => String(s || '').replace(/\s+/g, '').toLowerCase();
 function matchTestItems(q) {
   const k = normItemQ(q);
   if (!k) return [];
-  return TEST_ITEMS.map((t, i) => (normItemQ(t.label).includes(k) || t.keywords.some(w => normItemQ(w).includes(k)) ? i : -1)).filter(i => i >= 0);
+  const hits = TEST_ITEMS.map((t, i) => (t.label.split(',').some(n => normItemQ(n).startsWith(k)) ? i : -1)).filter(i => i >= 0);
+  return hits.length === 1 ? hits : [];
 }
+const testSearchOpened = new Set();  // 검색어를 입력해서 펼친 시험항목 번호(검색어를 지우면 다시 접는다)
 async function doItemSearch(q) {
   const seq = ++khpSearchSeq;
   const hits = matchTestItems(q);
   if (hits.length) {
-    // 찾은 시험항목은 검색 결과 카드 대신 목록 카드에서 펼쳐 보인다: 찾은 항목만 하위 생약명 목록까지 펼치고(나머지는 접는다), 목록 순서는 그대로 두고 첫 찾은 항목이 목록 맨 위에 오게 스크롤한다
+    // 찾은 시험항목은 목록 카드에서 '그 자리에서' 펼친다(목록에서 줄을 누를 때와 같다. 맨 위로 옮기지 않는다). 가려져서 안 보일 때만 보이는 곳까지 최소한 스크롤한다.
+    // 이전 검색으로 펼친 다른 항목은 접고, 이미 열려 있는 목록은 다시 그리지 않는다(다시 그리면 스크롤 위치가 흐트러진다)
+    const idx = hits[0];
     testTypedSearch = false;
     testResultsBox.style.display = 'none';
     testResultsBox.innerHTML = '';
-    Object.keys(testFold).filter(k => /^it\d+$/.test(k)).forEach(k => { testFold[k] = false; });
-    hits.forEach(i => { testFold['it' + i] = true; });
-    await openTestItemDropdown();
-    await Promise.all(hits.map(i => loadTestItemHerbs(i)));  // (생약 줄까지 그려져야 맨 위까지 스크롤할 수 있다)
-    if (seq === khpSearchSeq) scrollTestItemToTop(hits[0]);
+    const had = testSearchOpened.has(idx), wasOpen = !!testFold['it' + idx];
+    testSearchOpened.forEach(k => { if (k !== idx) testFold['it' + k] = false; });
+    testSearchOpened.clear();
+    testFold['it' + idx] = true;
+    if (had || !wasOpen) testSearchOpened.add(idx);
+    if (testItemDropdown.style.display === 'block' && testItemDropdown.dataset.mode === 'item' && testItemDropdown.querySelector('.result-item[data-idx]')) applyTestFold();
+    else await openTestItemDropdown();
+    await loadTestItemHerbs(idx);  // (생약 줄까지 그려져야 보이는지 알 수 있다)
+    if (seq === khpSearchSeq) ensureTestItemVisible(idx);
   } else {
-    testTypedSearch = true;
-    closeTestItemDropdown();
-    testResultsBox.style.display = 'flex';
-    testResultsBox.innerHTML = `<div class="empty-msg">"${escapeHtml(q)}"에 해당하는 시험항목이 없습니다.</div>`;
+    // 시험항목 이름이 아니면 아무 반응도 하지 않는다(결과 문구도 없이 목록 카드는 그대로)
+    testTypedSearch = false;
+    testResultsBox.style.display = 'none';
+    testResultsBox.innerHTML = '';
+    if (testItemDropdown.style.display !== 'block') showDefaultTestList();  // (이미 보이는 목록은 다시 그리지 않는다)
   }
   navSet({ testMode: 'item', testIdx: -1, testSub: '', testQ: q }, 'replace');
   khpSearchDone = true;
   return hits;
 }
-// 시험항목 목록 카드를 스크롤해 그 시험항목 줄이 제목 줄 바로 아래(맨 위)에 오게 한다
-function scrollTestItemToTop(idx) {
+// 펼친 시험항목 줄(과 그 아래 생약 줄 두어 개)이 목록 칸 안에 보이는지 보고, 가려졌을 때만 보이는 곳까지 최소한 스크롤한다
+function ensureTestItemVisible(idx) {
   const dd = testItemDropdown;
+  if (dd.style.display !== 'block') return;
   const row = dd.querySelector(`.result-item[data-idx="${idx}"]:not([data-par])`);
-  if (!row || dd.style.display !== 'block') return;
+  if (!row) return;
   const label = dd.querySelector('.group-label');
-  dd.scrollTop += row.getBoundingClientRect().top - dd.getBoundingClientRect().top - (label ? label.offsetHeight : 0) + 1;  // (목록 끝에 가까워 맨 위까지 못 올라가면 브라우저가 올라갈 수 있는 데까지만 올린다)
+  const box = dd.getBoundingClientRect();
+  const top = box.top + (label ? label.offsetHeight : 0);
+  const g = (row.closest('.test-it-grp') || row).getBoundingClientRect();  // (줄은 위에 고정(sticky)되므로 줄 묶음의 자리로 잰다)
+  let d = 0;
+  if (g.top < top) d = g.top - top;  // 위쪽에 가려졌다
+  else {
+    const need = row.offsetHeight + 72;  // 줄 + 생약 줄 두어 개
+    if (g.top + need > box.bottom) d = Math.min(g.top + need - box.bottom, g.top - top);  // 아래쪽에 가려졌다(줄이 제목 줄 아래를 넘어 올라가지 않게)
+  }
+  if (d) dd.scrollTop += d;
 }// 생약규격집 범위: 검색을 마친 뒤(또는 칸에 커서가 없을 때) 검색칸을 누르면 검색어 전체를 블록 선택한다(약전 검색 화면의 검색칸과 같다)
 // 이미 전체 선택된 상태에서 다시 누르면 목록(▾)을 펼치고, 또 누르면 닫는다(아래 click 처리). 이때도 전체 선택은 그대로 둔다.
 let khpWasAllSelected = false;  // 이번 누름 직전에 검색어 전체가 선택되어 있었는가
@@ -1544,7 +1570,7 @@ testItemInput.addEventListener('input', () => {
   const item = testMode() === 'item';
   const run = item ? doItemSearch : testMode() === 'notice' ? doNoticeSearch : doKhpSearch;
   clearTimeout(khpSearchTimer);
-  closeTestItemDropdown();
+  if (!item) closeTestItemDropdown();  // (시험항목 목록은 글자마다 닫았다 열지 않는다: 그러면 펼친 목록의 스크롤 위치가 글자마다 흐트러진다)
   const q = testItemInput.value.trim();
   testTypedSearch = !!q;  // 검색어를 입력하는 동안은 고정 목록 카드가 숨고 검색 결과가 보인다
   if (!q) {
@@ -1553,7 +1579,13 @@ testItemInput.addEventListener('input', () => {
     testResultsBox.innerHTML = '';
     navSet({ testIdx: -1, testSub: '', testQ: '' }, 'replace');
     markTestPicked();
-    showDefaultTestList();  // 칸을 비우면 목록 카드가 다시 보인다
+    if (item) {  // 시험항목: 검색어를 지우면 검색으로 펼친 항목은 접고, 팝업 목록은 닫는다(고정 카드 목록은 그대로 보인다)
+      testSearchOpened.forEach(k => { testFold['it' + k] = false; });
+      testSearchOpened.clear();
+      if (testItemDropdown.style.display === 'block') applyTestFold();
+      closeTestItemDropdown(true);
+    }
+    showDefaultTestList();  // 칸을 비우면 (고정한) 목록 카드가 다시 보인다
     return;
   }
   if (item) { run(q); return; }  // 시험항목 이름 찾기는 한 글자(납·비소 …)도 바로 찾는다
@@ -1902,7 +1934,7 @@ testItemInput.addEventListener('click', () => {
   // 검색어를 고치는 중(일부만 선택·커서만 있을 때)에는 목록이 결과를 가리지 않게 열지 않는다. 칸이 비어 있거나 목록에서 고른 이름이 들어 있을 때는 누르면 목록이 열린다.
   if (khpJustSelected) { khpJustSelected = false; return; }
   const v = testItemInput.value.trim();
-  const isPickedName = testMode() === 'notice' ? noticeList.some(n => n.name === v) : testMode() === 'item' ? TEST_ITEMS.some(t => t.label === v) : KHP_TABS.some(t => t.label === v || v.startsWith(t.label + ' · '));
+  const isPickedName = testMode() === 'notice' ? noticeList.some(n => n.name === v) : testMode() === 'item' ? TEST_ITEMS.some(t => t.label === v) : KHP_TABS.some(t => t.label === v || v.startsWith(t.label + ' > '));
   if (v && !khpWasAllSelected && !isPickedName) return;
   if (testItemDropdown.style.display === 'block') closeTestItemDropdown(); else openTestItemDropdown();
 });

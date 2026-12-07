@@ -345,7 +345,18 @@
     const a = ev.target.closest('.vet-drug-link');
     if (a) { ev.preventDefault(); showDrug(Number(a.dataset.id)); return; }
     const f = ev.target.closest('.vet-food-link, .vet-cell');
-    if (f) { ev.preventDefault(); showVFood(f.dataset.food); }
+    if (f) {  // 식품 이름: 검색칸에 넣어 검색하고, 그 식품(이름이 같은 결과, 없으면 첫 식품 결과)의 설명창을 연다
+      ev.preventDefault();
+      const name = f.dataset.food;
+      V.closeDropdown(true);
+      V.setMode('allow');
+      V.input.value = name;
+      V.setDone(true);
+      V.doSearch(name).then((data) => {
+        const hit = data && (data.food.find(x => x.name === name) || data.food[0]);
+        showVFood(hit ? hit.name : name);
+      });
+    }
   });
 
   window.vetRestore = async (st) => {

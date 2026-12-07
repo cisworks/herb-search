@@ -1632,7 +1632,7 @@ def api_khp_search():
             for kind, kind_label in (("confirm", "확인시험법"), ("quant", "함량시험법")):
                 items = [it for it in (entry_item(e, e.get("name_primary") or e["korean_name"]) for e in PREP_METHOD_ENTRIES if e["method_kind"] == kind) if it]
                 if items:
-                    groups.append({"label": f"{no}. {label} · {kind_label}", "items": items})
+                    groups.append({"label": f"{no}. {label} > {kind_label}", "items": items})
         elif key in KHP_DOC_ENTRIES:
             it = entry_item(KHP_DOC_ENTRIES[key], label)
             if it:
