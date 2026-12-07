@@ -1219,7 +1219,7 @@ async function openTestItemDropdown() {
   ` + (fold && mdoc ? TEST_METHOD_SUBS.map(s => {
         const g = (mdoc.groups || []).find(x => x.label === s);
         // 하위 항목 줄과 그 아래 생약 줄을 한 묶음(.test-sub-grp)으로 싸 둔다: 펼친 하위 항목 줄이 그 묶음 안에서만 위에 고정(sticky)되려고
-        return `<div class="test-sub-grp" data-grp="${s}"><div class="result-item test-sub has-fold-lead" data-idx="${i}" data-sub="${s}"${testFold.tm ? '' : ' hidden'}>${testFoldSignHtml(s)}<span class="rname">${s}</span></div>`
+        return `<div class="test-sub-grp" data-grp="${s}"><div class="result-item test-sub has-fold-lead" data-idx="${i}" data-sub="${s}"${testFold.tm ? '' : ' hidden'}>${testFoldSignHtml(s)}<span class="rname">${s}</span>${g ? `<span class="test-cnt">(${g.items.length})</span>` : ''}</div>`
           + '<div class="test-leaf">' + (g ? g.items.map(it => `<div class="result-item test-herb" data-id="${it.id}" data-par="${s}"${testFold.tm && testFold[s] ? '' : ' hidden'}><span class="rname">${escapeHtml(it.name_primary || it.korean_name)}</span></div>`).join('') : '') + '</div></div>';
       }).join('') + '</div>' : itemFold ? '</div>' : '');  // (시험항목 줄은 그 줄과 아래 생약 줄을 한 묶음(.test-it-grp)으로 싼다: 펼친 시험항목 줄이 그 묶음 안에서만 위에 고정되려고)
     }).join('');
@@ -2529,10 +2529,25 @@ const isFamilyOnly = () => { const f = scopeFlags(); return f.f && !f.t && !f.o 
 function syncScopePlaceholder() {
   const f = scopeFlags();
   const famOnly = isFamilyOnly();
-  searchInput.placeholder = famOnly ? '과명 또는 생약명을 입력하거나 목록에서 선택하세요.'
-    : (f.b && !f.t && !f.o && !f.f) ? '본문(성상, 시험 등)에서 찾을 말을 입력하세요.'
+  searchInput.placeholder = famOnly ? '과명 또는 생약명을 입력하거나 선택하세요.'
+    : (f.b && !f.t && !f.o && !f.f) ? '본문에서 찾을 말을 입력하세요.'
     : (f.o && !f.t && !f.f && !f.b) ? '기원에서 찾을 말을 입력하세요.' : searchInputPlaceholder;
 }
+// 검색칸 안내문(placeholder)이 칸보다 길면 잘리지 않게 안내문 글자만 칸 폭에 맞춰 줄인다(칸이 넉넉하면 원래 크기)
+function fitPlaceholder(input) {
+  if (!input.offsetWidth) return;  // (안 보이는 탭의 칸은 폭을 잴 수 없다)
+  const st = getComputedStyle(input);
+  const fs = parseFloat(st.fontSize);
+  const base = fs - 1.33;  // 안내문은 1pt 작게
+  const avail = input.clientWidth - parseFloat(st.paddingLeft) - parseFloat(st.paddingRight) - 2;
+  const w = measureTextWidth(input.placeholder, `${st.fontWeight} ${st.fontSize} ${st.fontFamily}`) * base / fs;
+  input.style.setProperty('--ph-fs', (w > avail && avail > 0 ? Math.max(base * 0.7, base * avail / w) : base).toFixed(2) + 'px');
+}
+[searchInput, testItemInput, prepInput].forEach(input => {
+  fitPlaceholder(input);
+  new MutationObserver(() => fitPlaceholder(input)).observe(input, { attributes: true, attributeFilter: ['placeholder'] });
+  new ResizeObserver(() => fitPlaceholder(input)).observe(input);  // (왼쪽 패널 폭을 끌어 바꾸거나 탭을 바꿔 칸이 보일 때도)
+});
 let searchToken = 0;  // 검색마다 올려서, 늦게 도착한 옛 검색의 과명 카드가 새 결과에 끼어들지 않게 한다
 
 // 생약명(제목)으로 찾아 공정서/관능검사해설서/관능검사 사례집 카드로 보여 준다

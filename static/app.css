@@ -233,7 +233,7 @@
     background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23444' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='10.5' cy='10.5' r='6.8'/%3E%3Cpath d='M15.6 15.6 21 21'/%3E%3C/svg%3E") no-repeat 7px center / 20px 20px;
   }
   /* 검색칸에 커서가 있어도 테두리는 원래 색(--border) 그대로 둔다(탭을 열면 자동으로 커서가 놓이므로 늘 초록 테두리가 되지 않게) */
-  .search-box input::placeholder { font-size: calc(1.05rem - 1pt); }  /* 세 검색칸의 안내문은 1pt 작게(같은 크기), 입력한 검색어는 원래 크기 */
+  .search-box input::placeholder { font-size: var(--ph-fs, calc(1.05rem - 1pt)); }  /* (--ph-fs: 안내문이 칸보다 길면 app.js fitPlaceholder 가 줄인 크기) */  /* 세 검색칸의 안내문은 1pt 작게(같은 크기), 입력한 검색어는 원래 크기 */
   /* 폭이 아주 좁은 화면(아이폰 등 400px 이하)에서는 돋보기를 조금 작게·왼쪽으로 붙여, 긴 안내문("의약품명을 입력하거나 …")이 잘리지 않게 한다 */
   @media (max-width: 400px) {
     .search-box input { padding-left: 24px; padding-right: 36px; background-position: 5px center; background-size: 16px 16px; }
@@ -289,7 +289,7 @@
      마우스를 올린 줄·방향키로 옮긴 줄은 한 단계 더 진하고, 지금 고른(선택된) 줄이 가장 진하다 */
   #testItemDropdown[data-mode="doc"] .result-item { background: #eef5ef; }
   #testItemDropdown[data-mode="item"] .result-item { background: #f6f7f4; }  /* 시험항목 목록의 시험항목 줄 배경색(과명 목록과 같다) */
-  #testItemDropdown[data-mode="item"] .result-item:has(.test-cnt) { justify-content: flex-start; gap: 5px; }
+  #testItemDropdown[data-mode="item"] .result-item:has(.test-cnt), #testItemDropdown[data-mode="doc"] .result-item:has(.test-cnt) { justify-content: flex-start; gap: 5px; }  /* (doc: 3. 생약시험법의 확인시험법·함량시험법 줄 "(생약 수)") */
   #testItemDropdown .result-item .test-lim, #testResults .result-item .test-lim { flex: 0 1 auto; min-width: 0; max-width: 72%; margin-left: auto; text-align: right; line-height: 1.25; white-space: normal; overflow-wrap: anywhere; font-size: 0.8rem; color: var(--sub); font-variant-numeric: tabular-nums; }  /* 이산화황·납·비소·수은·카드뮴·벤조피렌·곰팡이독소·정량법 시험항목의 생약 줄 오른쪽 끝의 기준 수치("0.3ppm 이하", "푸에라린 2.0% 이상, 다이드진 0.3% 이상"; 긴 것은 줄바꿈) */
   #testItemDropdown .result-item .test-lim sub, #testResults .result-item .test-lim sub { line-height: 0; font-size: 0.75em; }
   #testItemDropdown .result-item .test-dist { flex: 0 1 auto; min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; font-size: 0.8rem; color: var(--sub); font-variant-numeric: tabular-nums; }  /* 이산화황·납·비소·수은·카드뮴 항목 줄 오른쪽 끝: 기준 값별 생약 수 "0.3(418), 0.7(15)" (좁으면 끝을 …) */
@@ -320,8 +320,8 @@
   #testItemDropdown .test-leaf { overflow-y: auto; overflow-x: hidden; }
   #testItemDropdown[data-mode="doc"] .result-item:not(.test-herb) .rname, #testItemDropdown[data-mode="item"] .result-item:not(.test-herb) .rname { font-weight: 700; }  /* 생약 줄을 뺀 줄(1. 총칙, 2. 포제법, 3. 생약시험법, 확인시험법·함량시험법, 4. 표준품·시약·시액, 시험항목)은 굵게 */
   #testItemDropdown .test-sub .fold-sign { left: 44px; }  /* 하위 항목(확인시험법, 함량시험법) 줄의 버튼: 이름 바로 왼쪽 */
-  #testItemDropdown[data-mode="doc"] .result-item.test-herb { padding-left: 86px; font-size: 0.92em; }  /* 그 아래 생약 줄 */
-  #testItemDropdown[data-mode="item"] .result-item.test-herb { padding-left: 54px; font-size: 0.92em; }  /* 시험항목 줄 아래, 그 시험항목이 있는 생약 줄 */
+  #testItemDropdown[data-mode="doc"] .result-item.test-herb { padding-left: 76px; font-size: 0.92em; }  /* 그 아래 생약 줄 */
+  #testItemDropdown[data-mode="item"] .result-item.test-herb { padding-left: 44px; font-size: 0.92em; }  /* 시험항목 줄 아래, 그 시험항목이 있는 생약 줄 */
   #testItemDropdown .fold-sign, #comboDropdown .fold-sign { position: absolute; left: 8px; top: 50%; transform: translateY(-50%); display: inline-flex; align-items: center; justify-content: center; width: 14.58px; height: 14.58px; border: 1.5px solid var(--main); border-radius: 4px; font-size: 0.648rem; line-height: 1; color: var(--main); background: #fff; cursor: pointer; user-select: none; }
   @media (pointer: coarse) { #testItemDropdown .fold-sign, #comboDropdown .fold-sign { width: 16.04px; height: 16.04px; font-size: 0.7128rem; } }
   .group-label.has-pin, .group-label.has-close { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
