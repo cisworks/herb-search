@@ -28,21 +28,22 @@
 @media (max-width: 739px) {  /* 폰: 탭 세로폭을 생약·약전 검색 페이지와 같게(두 줄 기준 47.2px). 위아래 여백을 글자 크기에서 계산 */
   .fp-site .tab-bar .tab-btn { padding-top: calc((43.2px - 2.6 * var(--tab-fs)) / 2); padding-bottom: calc((43.2px - 2.6 * var(--tab-fs)) / 2); }
 }
-@media (max-width: 739px) {  /* 폰: 농약 설명창의 식품별 표(농약명 | 영문명 | 기준) - 농약명은 줄바꿈 없이, 영문명은 공백·하이픈에서만(17자 넘는 한 단어는 필요할 때 글자 사이에서) 줄바꿈하고, 기준 열은 오른쪽 끝에 두어 폭을 최소로 한다 */
-  .pest-table.pest-food { font-size: 0.85em; }
-  .pest-table.pest-food td, .pest-table.pest-food th { padding-left: 4px; padding-right: 4px; }
-  .pest-table.pest-food td:first-child, .pest-table.pest-food td:first-child a { white-space: nowrap; }
+@media (max-width: 739px) {  /* 폰: 식품별 표(농약: 농약명 | 영문명 | 기준, 동물용의약품: 약품명 | 영문명 | 용도 | 기준) - 글자 크기는 그대로 두고, 표를 설명창 좌우 여백(약 10px씩)까지 넓혀 기준 열을 오른쪽 끝으로 밀고, 이름은 줄바꿈이 최소가 되게 한다 */
+  .pest-table.pest-food { width: calc(100% + 20px); margin: 0 -10px; }
+  .pest-table.pest-food td, .pest-table.pest-food th { padding-left: 3px; padding-right: 3px; }
+  .pest-table.pest-food th.num { white-space: normal; padding-right: 0; }
+  .pest-table.pest-food td.num { padding-right: 2px; }
+  .pest-table.pest-food .thbr { display: block; }  /* "기준" 다음에서 줄바꿈: 기준 / (mg/kg) */
   .pest-table.pest-food td.en { overflow-wrap: normal; }
   .pest-table.pest-food td.en.enbrk { overflow-wrap: anywhere; }
-  .pest-table.pest-food th.num { white-space: normal; padding-right: 20px; }
-  /* 동물용의약품 설명창의 식품별 표(약품명 | 영문명 | 용도 | 기준): 약품명 "A/B/C" 묶음만 "/" 뒤에서 줄바꿈(vet.js 가 <wbr> 를 넣는다) */
+  /* 농약 표: 농약명은 줄바꿈 없이 */
+  .pest-table.pest-food:not(.vet-food) td:first-child, .pest-table.pest-food:not(.vet-food) td:first-child a { white-space: nowrap; }
+  /* 동물용의약품 표: 약품명 "A/B/C" 묶음만 "/" 뒤에서 줄바꿈(vet.js 가 <wbr> 를 넣는다). 용도는 최대 두세 줄로 접는다 */
   .pest-table.vet-food td:first-child, .pest-table.vet-food td:first-child a { white-space: normal; word-break: keep-all; }
-  .pest-table.vet-food td.kobrk, .pest-table.vet-food td.kobrk a { overflow-wrap: anywhere; }  /* 한 덩이가 10자 이상인 약품명만 필요할 때 글자 사이에서 */
-  /* 네 열이 한 화면에 들어오도록 글자·여백을 조금 더 줄이고, 표를 설명창 좌우 여백(약 10px씩)까지 넓힌다. 용도는 최대 두세 줄로 접는다 */
-  .pest-table.vet-food { font-size: 0.8em; width: calc(100% + 20px); margin: 0 -10px; }
-  .pest-table.vet-food td, .pest-table.vet-food th { padding-left: 3px; padding-right: 3px; }
-  .pest-table.vet-food td:nth-child(3) { min-width: 4.2em; word-break: break-all; }
-  .pest-table.vet-food th.num { padding-right: 18px; }
+  .pest-table.vet-food td.kobrk, .pest-table.vet-food td.kobrk a { overflow-wrap: anywhere; }
+  .pest-table.vet-food td:nth-child(3) { min-width: 3.4em; word-break: break-all; }
+  /* 설명창 제목줄: 별표 1~5 배지는 제목 아래줄에 */
+  .fp-site .detail-name-line h2 .source-badge.bp-under { display: block; width: fit-content; margin: 4px 0 0; }
 }
 /* 아이패드 세로(폭 740~860px): 탭 칸이 넉넉해서 '농약 잔류허용기준'·'동물용의약품 잔류허용기준'을 줄 바꾸지 않고 한 줄로 보인다(탭 높이는 그대로) */
 @media (min-width: 740px) and (max-width: 860px) {

@@ -180,7 +180,7 @@
       <div class="detail-header">
         <div class="detail-title-row">
           <div class="detail-name-line">
-            <h2>${titleHtml}<span class="source-badge">별표 4. 식품 중 농약 잔류허용기준</span></h2>
+            <h2>${titleHtml}<span class="source-badge bp-under">별표 4. 식품 중 농약 잔류허용기준</span></h2>
             <span class="detail-name-gap" aria-hidden="true"></span>
             <div class="detail-zoom" role="group" aria-label="글자 크기">
               <button type="button" class="detail-zoom-btn" data-dir="-1" aria-label="글자 작게">가−</button>
@@ -281,7 +281,7 @@
       <div class="pest-tools">
         <input type="search" class="pest-filter" placeholder="농약명 검색" aria-label="농약명 검색" autocomplete="off">
       </div>
-      <table class="pest-table pest-food"><thead><tr>${th('ko', '농약명')}${th('en', '영문명')}${th('num', '기준(mg/kg)', 'num')}</tr></thead><tbody></tbody></table>
+      <table class="pest-table pest-food"><thead><tr>${th('ko', '농약명')}${th('en', '영문명')}${th('num', '기준<span class="thbr"></span>(mg/kg)', 'num')}</tr></thead><tbody></tbody></table>
       ${legendHtml(d.marks)}`;
     showDetailHtml(esc(d.name), body, 'f:' + name);
     const tb = detailBox.querySelector('.pest-table tbody');
@@ -296,7 +296,7 @@
         btn.hidden = !on;
         btn.textContent = on && sort.dir < 0 ? '▼' : '▲';  // (보이지 않는 열에도 글자를 넣어 두어 같은 자리를 차지하게 한다)
       });
-      tb.innerHTML = rows.map(it => `<tr data-ko="${esc(it.ko)}" data-en="${esc(it.en)}"><td><a href="#" class="pest-link" data-id="${it.id}">${esc(it.ko)}</a></td><td class="en${/[^\s-]{17,}/.test(it.en) ? ' enbrk' : ''}">${esc(it.en)}</td><td class="num">${valueHtml(it.val, it.mark, d.marks)}</td></tr>`).join('');
+      tb.innerHTML = rows.map(it => `<tr data-ko="${esc(it.ko)}" data-en="${esc(it.en)}"><td><a href="#" class="pest-link" data-id="${it.id}">${esc(it.ko)}</a></td><td class="en${/[^\s-]{13,}/.test(it.en) ? ' enbrk' : ''}">${esc(it.en)}</td><td class="num">${valueHtml(it.val, it.mark, d.marks)}</td></tr>`).join('');
       applyFilter();
       positionDetailResizer();  // 표를 채운 뒤 설명창 너비가 달라지므로 너비 조절선(양쪽 모서리) 위치를 다시 맞춘다
     };

@@ -41,7 +41,7 @@
       <div class="detail-header">
         <div class="detail-title-row">
           <div class="detail-name-line">
-            <h2>${titleHtml}<span class="source-badge">${badge}</span></h2>
+            <h2>${titleHtml}<span class="source-badge${/^별표 [1-5]\./.test(badge) ? ' bp-under' : ''}">${badge}</span></h2>
             <span class="detail-name-gap" aria-hidden="true"></span>
             <div class="detail-zoom" role="group" aria-label="글자 크기">
               <button type="button" class="detail-zoom-btn" data-dir="-1" aria-label="글자 작게">가−</button>
@@ -303,7 +303,7 @@
     const th = (key, label, cls) => `<th${cls ? ` class="${cls}"` : ''}><span class="pest-th" data-sort="${key}"><span class="pest-thname" role="button" tabindex="0" title="누르면 정렬합니다">${label}</span><span class="pest-sortbtn" aria-hidden="true" hidden></span></span></th>`;
     const body = `<p class="pest-lead">이 식품에 잔류허용기준이 있는 동물용의약품 <b>${d.items.length}</b>종</p>
       <div class="pest-tools"><input type="search" class="pest-filter" placeholder="약품명 검색" aria-label="약품명 검색" autocomplete="off"></div>
-      <table class="pest-table pest-food vet-food"><thead><tr>${th('ko', '약품명')}${th('en', '영문명')}${th('cat', '용도')}${th('num', '기준(mg/kg)', 'num')}</tr></thead><tbody></tbody></table>
+      <table class="pest-table pest-food vet-food"><thead><tr>${th('ko', '약품명')}${th('en', '영문명')}${th('cat', '용도')}${th('num', '기준<span class="thbr"></span>(mg/kg)', 'num')}</tr></thead><tbody></tbody></table>
       ${legendHtml(d.marks)}`;
     showDetailHtml(esc(d.name), '별표 5. 식품 중 동물용의약품의 잔류허용기준', body, { vv: 'f:' + name, vq: V.input.value.trim(), view: null });
     V.shownKey = 'f:' + name;
@@ -326,7 +326,7 @@
         btn.hidden = !on;
         btn.textContent = on && sort.dir < 0 ? '▼' : '▲';
       });
-      tb.innerHTML = rows.map(it => `<tr data-ko="${esc(it.ko)}" data-en="${esc(it.en)}"><td${/[^\s/]{10,}/.test(it.ko) ? ' class="kobrk"' : ''}><a href="#" class="fp-lnk vet-drug-link" data-id="${it.id}">${esc(it.ko).replace(/\//g, '/<wbr>')}</a></td><td class="en${/[^\s/-]{15,}/.test(it.en) ? ' enbrk' : ''}">${esc(it.en).replace(/\//g, '/<wbr>')}</td><td>${esc(it.cat)}</td><td class="num">${valueHtml(it.val, it.mark, d.marks)}</td></tr>`).join('');
+      tb.innerHTML = rows.map(it => `<tr data-ko="${esc(it.ko)}" data-en="${esc(it.en)}"><td${/[^\s/]{8,}/.test(it.ko) ? ' class="kobrk"' : ''}><a href="#" class="fp-lnk vet-drug-link" data-id="${it.id}">${esc(it.ko).replace(/\//g, '/<wbr>')}</a></td><td class="en${/[^\s/-]{12,}/.test(it.en) ? ' enbrk' : ''}">${esc(it.en).replace(/\//g, '/<wbr>')}</td><td>${esc(it.cat)}</td><td class="num">${valueHtml(it.val, it.mark, d.marks)}</td></tr>`).join('');
       applyFilter();
     };
     filterEl.addEventListener('input', applyFilter);

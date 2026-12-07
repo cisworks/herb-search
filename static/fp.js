@@ -861,7 +861,7 @@ async function showItem(i, opts = {}) {
     <div class="detail-header">
       <div class="detail-title-row">
         <div class="detail-name-line">
-          <h2>${esc(r.name)}${r.mk ? '<sup class="pm">※</sup>' : ''}<span class="source-badge">${esc(bpTitle(r.bp))}</span></h2>
+          <h2>${esc(r.name)}${r.mk ? '<sup class="pm">※</sup>' : ''}<span class="source-badge bp-under">${esc(bpTitle(r.bp))}</span></h2>
           <span class="detail-name-gap" aria-hidden="true"></span>
           <div class="detail-zoom" role="group" aria-label="글자 크기">
             <button type="button" class="detail-zoom-btn" data-dir="-1" aria-label="글자 작게">가−</button>
