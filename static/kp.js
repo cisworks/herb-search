@@ -376,7 +376,7 @@ function fitLeftPanelHeight() {
     return;
   }
   const top = Math.max(leftPanelEl.getBoundingClientRect().top, 24);
-  leftPanelEl.style.maxHeight = Math.max(200, window.innerHeight - top - 24) + 'px';
+  leftPanelEl.style.maxHeight = Math.max(200, window.innerHeight - top - 15) + 'px';
   updateLeftPanelScrollGap();
 }
 function updateLeftPanelScrollGap() {
@@ -399,7 +399,7 @@ if (leftPanelEl && window.ResizeObserver) {
 function fitDetailPlaceholderHeight() {
   if (detailPlaceholder.classList.contains('hide')) return;
   const top = detailPlaceholder.getBoundingClientRect().top;
-  detailPlaceholder.style.height = Math.max(200, window.innerHeight - top - 24) + 'px';
+  detailPlaceholder.style.height = Math.max(200, window.innerHeight - top - 15) + 'px';
 }
 window.addEventListener('resize', fitDetailPlaceholderHeight);
 
@@ -432,7 +432,7 @@ function fitDrugResultsHeight() {
     }
     const top = g.getBoundingClientRect().top;
     if (top <= 0) return;  // 숨겨진 탭 등 위치를 잴 수 없을 때
-    g.style.maxHeight = Math.max(160, window.innerHeight - top - 24) + 'px';
+    g.style.maxHeight = Math.max(160, window.innerHeight - top - 15) + 'px';
   });
 }
 window.addEventListener('resize', fitDrugResultsHeight);
@@ -753,7 +753,7 @@ function fitDropdownHeights() {
   Object.values(combos).forEach(c => {
     if (c.dropdown.style.display !== 'block') return;
     const top = c.dropdown.getBoundingClientRect().top;
-    c.dropdown.style.maxHeight = (mobileListMaxHeight() || Math.max(160, window.innerHeight - top - 24)) + 'px';  // 좁은 화면은 화면 세로의 절반
+    c.dropdown.style.maxHeight = (mobileListMaxHeight() || Math.max(160, window.innerHeight - top - 15)) + 'px';  // 좁은 화면은 화면 세로의 절반
   });
   fitClsAccordion();
 }
@@ -946,7 +946,7 @@ function fitRefResultsHeight() {
     return;
   }
   const top = g.getBoundingClientRect().top;
-  g.style.maxHeight = Math.max(160, window.innerHeight - top - 24) + 'px';
+  g.style.maxHeight = Math.max(160, window.innerHeight - top - 15) + 'px';
 }
 window.addEventListener('resize', fitRefResultsHeight);
 function showRefCard(titleHtml, itemsHtml, items) {

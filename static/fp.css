@@ -25,6 +25,25 @@
 @media (max-width: 860px) {
   .fp-site .tab-bar .tab-btn { --tab-fs: min(0.95rem, calc(((100vw - 28px) / 3.75 - 8px) / 6.4)); }
 }
+@media (max-width: 739px) {  /* 폰: 탭 세로폭을 생약·약전 검색 페이지와 같게(두 줄 기준 47.2px). 위아래 여백을 글자 크기에서 계산 */
+  .fp-site .tab-bar .tab-btn { padding-top: calc((43.2px - 2.6 * var(--tab-fs)) / 2); padding-bottom: calc((43.2px - 2.6 * var(--tab-fs)) / 2); }
+}
+@media (max-width: 739px) {  /* 폰: 농약 설명창의 식품별 표(농약명 | 영문명 | 기준) - 농약명은 줄바꿈 없이, 영문명은 공백·하이픈에서만(17자 넘는 한 단어는 필요할 때 글자 사이에서) 줄바꿈하고, 기준 열은 오른쪽 끝에 두어 폭을 최소로 한다 */
+  .pest-table.pest-food { font-size: 0.85em; }
+  .pest-table.pest-food td, .pest-table.pest-food th { padding-left: 4px; padding-right: 4px; }
+  .pest-table.pest-food td:first-child, .pest-table.pest-food td:first-child a { white-space: nowrap; }
+  .pest-table.pest-food td.en { overflow-wrap: normal; }
+  .pest-table.pest-food td.en.enbrk { overflow-wrap: anywhere; }
+  .pest-table.pest-food th.num { white-space: normal; padding-right: 20px; }
+  /* 동물용의약품 설명창의 식품별 표(약품명 | 영문명 | 용도 | 기준): 약품명 "A/B/C" 묶음만 "/" 뒤에서 줄바꿈(vet.js 가 <wbr> 를 넣는다) */
+  .pest-table.vet-food td:first-child, .pest-table.vet-food td:first-child a { white-space: normal; word-break: keep-all; }
+  .pest-table.vet-food td.kobrk, .pest-table.vet-food td.kobrk a { overflow-wrap: anywhere; }  /* 한 덩이가 10자 이상인 약품명만 필요할 때 글자 사이에서 */
+  /* 네 열이 한 화면에 들어오도록 글자·여백을 조금 더 줄이고, 표를 설명창 좌우 여백(약 10px씩)까지 넓힌다. 용도는 최대 두세 줄로 접는다 */
+  .pest-table.vet-food { font-size: 0.8em; width: calc(100% + 20px); margin: 0 -10px; }
+  .pest-table.vet-food td, .pest-table.vet-food th { padding-left: 3px; padding-right: 3px; }
+  .pest-table.vet-food td:nth-child(3) { min-width: 4.2em; word-break: break-all; }
+  .pest-table.vet-food th.num { padding-right: 18px; }
+}
 /* 아이패드 세로(폭 740~860px): 탭 칸이 넉넉해서 '농약 잔류허용기준'·'동물용의약품 잔류허용기준'을 줄 바꾸지 않고 한 줄로 보인다(탭 높이는 그대로) */
 @media (min-width: 740px) and (max-width: 860px) {
   .fp-site .tab-bar .tab-btn { flex-direction: row; flex-wrap: nowrap; column-gap: 0.3em; min-height: 47.2px; box-sizing: border-box; }
@@ -109,6 +128,10 @@
 .fp-site .ex6-tbl tr > :last-child { border-right-color: transparent; }
 .fp-site .ex6-tbl th { font-weight: 600; text-align: center; color: var(--main-dark); background: var(--fp-tint); }
 .fp-site .ex6-tbl td.ex6-no { width: 5.2em; text-align: center; color: var(--sub); white-space: nowrap; }
+@media (max-width: 739px) {  /* 폰: 번호 칸은 두 자리 숫자 폭(제목 "번호"의 폭) 정도만. "106~177" 같은 긴 번호는 "~" 뒤에서 줄바꿈 */
+  .fp-site .ex6-tbl th:first-child, .fp-site .ex6-tbl td.ex6-no { width: 1%; padding-left: 4px; padding-right: 4px; white-space: normal; }
+  .fp-site .ex6-tbl th:first-child { white-space: nowrap; }
+}
 .fp-site .ex6-tbl tr.ex-cur td { font-weight: 700; background: #f9e3bf; }
 .fp-site .ex6-hd { display: block; font-weight: 700; }  /* 동물용의약품 표 물질명: "-" 앞 머리글 */
 .fp-site .ex6-ds { display: block; margin-top: 2px; font-size: 0.92em; font-weight: 400; color: var(--sub); }  /* "-" 뒤 설명문 */

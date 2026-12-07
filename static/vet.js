@@ -83,7 +83,7 @@
       if (!groups.length || resultsBox.style.display === 'none') return;
       const top = groups[0].getBoundingClientRect().top;
       if (top <= 0) return;
-      const avail = window.innerHeight - top - 24 - 48 * (groups.length - 1);
+      const avail = window.innerHeight - top - 15 - 48 * (groups.length - 1);
       groups.forEach(g => { g.style.maxHeight = Math.max(160, avail / groups.length) + 'px'; });
     };
     window.addEventListener('resize', T.fitResultsHeight);
@@ -303,7 +303,7 @@
     const th = (key, label, cls) => `<th${cls ? ` class="${cls}"` : ''}><span class="pest-th" data-sort="${key}"><span class="pest-thname" role="button" tabindex="0" title="누르면 정렬합니다">${label}</span><span class="pest-sortbtn" aria-hidden="true" hidden></span></span></th>`;
     const body = `<p class="pest-lead">이 식품에 잔류허용기준이 있는 동물용의약품 <b>${d.items.length}</b>종</p>
       <div class="pest-tools"><input type="search" class="pest-filter" placeholder="약품명 검색" aria-label="약품명 검색" autocomplete="off"></div>
-      <table class="pest-table"><thead><tr>${th('ko', '약품명')}${th('en', '영문명')}${th('cat', '용도')}${th('num', '기준(mg/kg)', 'num')}</tr></thead><tbody></tbody></table>
+      <table class="pest-table pest-food vet-food"><thead><tr>${th('ko', '약품명')}${th('en', '영문명')}${th('cat', '용도')}${th('num', '기준(mg/kg)', 'num')}</tr></thead><tbody></tbody></table>
       ${legendHtml(d.marks)}`;
     showDetailHtml(esc(d.name), '별표 5. 식품 중 동물용의약품의 잔류허용기준', body, { vv: 'f:' + name, vq: V.input.value.trim(), view: null });
     V.shownKey = 'f:' + name;
@@ -326,7 +326,7 @@
         btn.hidden = !on;
         btn.textContent = on && sort.dir < 0 ? '▼' : '▲';
       });
-      tb.innerHTML = rows.map(it => `<tr data-ko="${esc(it.ko)}" data-en="${esc(it.en)}"><td><a href="#" class="fp-lnk vet-drug-link" data-id="${it.id}">${esc(it.ko)}</a></td><td class="en">${esc(it.en)}</td><td>${esc(it.cat)}</td><td class="num">${valueHtml(it.val, it.mark, d.marks)}</td></tr>`).join('');
+      tb.innerHTML = rows.map(it => `<tr data-ko="${esc(it.ko)}" data-en="${esc(it.en)}"><td${/[^\s/]{10,}/.test(it.ko) ? ' class="kobrk"' : ''}><a href="#" class="fp-lnk vet-drug-link" data-id="${it.id}">${esc(it.ko).replace(/\//g, '/<wbr>')}</a></td><td class="en${/[^\s/-]{15,}/.test(it.en) ? ' enbrk' : ''}">${esc(it.en).replace(/\//g, '/<wbr>')}</td><td>${esc(it.cat)}</td><td class="num">${valueHtml(it.val, it.mark, d.marks)}</td></tr>`).join('');
       applyFilter();
     };
     filterEl.addEventListener('input', applyFilter);
@@ -461,7 +461,7 @@
     const isHerbRow = (it) => /^생약재/.test(it.ko);
     const rowsHtml = (g) => g.items.map((it) => {
       const cur = (key === g.key && it.i === d.i) || (key === 'herb' && g.key === 'vet' && isHerbRow(it));  // 생약재 하나를 골랐으면 표의 "생약재*" 줄도 같이 강조
-      const no = g.key === 'vet' && isHerbRow(it) ? `${it.i + 1}~${it.i + herbG.items.length}` : String(it.i + 1);
+      const no = g.key === 'vet' && isHerbRow(it) ? `${it.i + 1}~<wbr>${it.i + herbG.items.length}` : String(it.i + 1);
       // 동물용의약품 표의 물질명은 처음 나오는 "-"(괄호 밖) 앞을 머리글, 뒤를 설명문으로 나눈다(예: "아미노산(Amino acid) - DL-메티오닌(…), …")
       const [head, desc] = g.key === 'vet' ? splitExDash(it.full || it.ko) : [it.full || it.ko, ''];
       const nameCell = desc ? `<span class="ex6-hd">${esc(head)}</span><span class="ex6-ds">${esc(desc)}</span>` : esc(head);

@@ -202,7 +202,10 @@
   /* PC 배치: 오른쪽 화면(처음 배경 그림 칸)은 창 아래 24px 위까지 채우고 왼쪽 패널도 같은 간격을 두므로, 페이지 아래 여백도 24px 로 맞춘다
      (60px 이면 홈 화면에서도 페이지가 그만큼 아래로 스크롤된다) */
   @media (min-width: 861px) {
-    .wrap { padding-bottom: 24px; }
+    .wrap { padding-bottom: 15px; }  /* 창 아래끝과 오른쪽 화면·왼쪽 목록 아래끝 사이 15px (JS 의 아래 간격도 15px) */
+    /* PC: 화면 왼쪽 끝과 검색칸 왼쪽 끝 사이(16px -> 11px), 검색칸 오른쪽 끝과 분할선 사이(21px -> 15px)를 각각 약 30% 줄이고, 분할선과 오른쪽 화면(하얀 사각형) 사이도 15px 로 한다 */
+    .wrap { padding-left: 11px; }
+    .panel-resizer { margin: 0 -6px 0 -8px; }
     /* 생약 검색: 검색 카드 윗면을 280px 로(약전·식품 검색과 같게). 검색 범위 줄 바닥(248px) 아래 32px. 약전·식품 검색은 각자의 CSS(kp.css, fp.css)에서 정한다 */
     body:not(.kp-site) .left-panel .tab-panel .results { margin-top: 32px; }
     body:not(.kp-site) .left-panel .tab-panel .pinned-list { margin-top: 32px; }

@@ -324,7 +324,7 @@ function fitLeftPanelHeight() {
     return;
   }
   const top = Math.max(leftPanelEl.getBoundingClientRect().top, 24);
-  leftPanelEl.style.maxHeight = Math.max(200, window.innerHeight - top - 24) + 'px';
+  leftPanelEl.style.maxHeight = Math.max(200, window.innerHeight - top - 15) + 'px';
   updateLeftPanelScrollGap();
 }
 function updateLeftPanelScrollGap() {
@@ -347,7 +347,7 @@ if (leftPanelEl && window.ResizeObserver) {
 function fitDetailPlaceholderHeight() {
   if (detailPlaceholder.classList.contains('hide')) return;
   const top = detailPlaceholder.getBoundingClientRect().top;
-  detailPlaceholder.style.height = Math.max(200, window.innerHeight - top - 24) + 'px';
+  detailPlaceholder.style.height = Math.max(200, window.innerHeight - top - 15) + 'px';
 }
 window.addEventListener('resize', fitDetailPlaceholderHeight);
 
@@ -378,7 +378,7 @@ function fitResultsHeight() {
   }
   const top = groups[0].getBoundingClientRect().top;
   if (top <= 0) return;
-  const avail = window.innerHeight - top - 24 - 48 * (groups.length - 1);
+  const avail = window.innerHeight - top - 15 - 48 * (groups.length - 1);
   groups.forEach(g => { g.style.maxHeight = Math.max(160, avail / groups.length) + 'px'; });
 }
 window.addEventListener('resize', fitResultsHeight);
@@ -387,7 +387,7 @@ function fitDropdownHeight() {
   document.querySelectorAll('.combo-dropdown').forEach(dd => {
     if (dd.style.display !== 'block') return;
     const top = dd.getBoundingClientRect().top;
-    dd.style.maxHeight = (mobileListMaxHeight() || Math.max(160, window.innerHeight - top - 24)) + 'px';  // 좁은 화면은 화면 세로의 절반
+    dd.style.maxHeight = (mobileListMaxHeight() || Math.max(160, window.innerHeight - top - 15)) + 'px';  // 좁은 화면은 화면 세로의 절반
   });
 }
 window.addEventListener('resize', fitDropdownHeight);
