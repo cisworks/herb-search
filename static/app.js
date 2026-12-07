@@ -595,8 +595,42 @@ function comboRowHtml(it) {
 // 완전히 분리된 레이어다. 그래서 팝업을 열고 닫아도 이미 표시된 검색
 // 결과 카드는 절대 사라지지 않는다.
 // 전체 목록이 펼쳐진 상태에서 검색칸에 검색어를 치면 목록이 닫히고, 검색 결과 카드가 보인다(생약제제 검색칸도 같다).
-function dropdownListHtml(title, items) {
-  return `<div class="group-label">${title} 전체 목록 (${items.length})</div>${items.map(comboRowHtml).join('')}`;
+function dropdownListHtml(title, items, rowHtml) {
+  return `<div class="group-label">${title} 전체 목록 (${items.length})</div>${items.map(rowHtml || comboRowHtml).join('')}`;
+}
+
+// 생약제제 이름: "%" 뒤의 나머지 부분과 괄호로 둘러싼 부분(괄호 포함)은 글자를 10% 줄여 보인다(.nm-sm).
+// 예: "골든로드50%에탄올건조엑스(5.5→1)" → 골든로드50% + (에탄올건조엑스(5.5→1) 전체 작게). 생약 탭 이름에는 쓰지 않는다
+function prepNameHtml(name) {
+  // '연.건조엑스' 등 구분 기호(마침표·․·‧)는 가운뎃점(·)으로 통일
+  const s = String(name || '').replace(/연\s*[.․‧·∙]\s*건조/g, '연·건조');
+  const pct = s.indexOf('%');
+  // '과립', '건조엑스'(연·건조엑스 포함), '주사액', '캡슐', '공백+산/정/액'은 글자 크기를 줄인다
+  const dosage = new Array(s.length).fill(false);
+  for (const m of s.matchAll(/과립|(?:연·)?건조\s*엑스|\s?주사액|\s?캡슐|\s[산정액](?![가-힣])/g)) {
+    for (let k = m.index; k < m.index + m[0].length; k++) dosage[k] = true;
+  }
+  let depth = 0, small = false, out = '', run = '';
+  const flush = () => { if (run) out += small ? `<span class="nm-sm">${escapeHtml(run)}</span>` : escapeHtml(run); run = ''; };
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    let sm = dosage[i] || (pct >= 0 && i > pct);
+    if (c === '(') { depth++; sm = true; }
+    else if (c === ')') { sm = true; if (depth > 0) depth--; }
+    else if (depth > 0) sm = true;
+    if (sm !== small) { flush(); small = sm; }
+    run += c;
+  }
+  flush();
+  return out;
+}
+function prepRowHtml(it) {
+  const primary = it.name_primary || it.korean_name;
+  return `
+    <div class="result-item" data-id="${it.id}">
+      <span class="rname">${prepNameHtml(primary)}${sourceBadge(it.source_tag, it.part)}${flagBadge(it.flag)}</span>
+    </div>
+  `;
 }
 
 let comboItemsAll = null;  // 전체 목록
@@ -1838,7 +1872,7 @@ async function openPrepDropdown() {
   const items = await getPrepList();
   if (token !== prepOpenToken) return;  // 기다리는 사이에 닫았거나 검색어를 쳤다
   prepItemsAll = items;
-  prepDropdown.innerHTML = dropdownListHtml('생약제제', items);
+  prepDropdown.innerHTML = dropdownListHtml('생약제제', items, prepRowHtml);
   prepDropdown.scrollTop = 0;
   prepDropdown.style.display = 'block';
   syncDropdownOpenClass();
@@ -1879,12 +1913,12 @@ function renderPrepResults(data, q, scope) {
   const nameCard = scope === 'recipe' ? '' : `
     <div class="result-group">
       <div class="group-label">생약제제 (${items.length})</div>
-      ${items.length ? items.map(resultRowHtml).join('') : `<div class="empty-msg">"${escapeHtml(q)}"에 대한 검색 결과가 없습니다.</div>`}
+      ${items.length ? items.map(prepRowHtml).join('') : `<div class="empty-msg">"${escapeHtml(q)}"에 대한 검색 결과가 없습니다.</div>`}
     </div>`;
   const recipeCard = scope === 'name' ? '' : `
     <div class="result-group recipe-group">
       <div class="group-label">제법에 "${escapeHtml(q)}" 포함 (${recipe.length})</div>
-      ${recipe.length ? recipe.map(resultRowHtml).join('') : `<div class="empty-msg">${q.replace(/\s+/g, '').length < 2 ? '제법 생약명 검색은 2글자 이상 입력하세요.' : `제법에 "${escapeHtml(q)}"이(가) 들어 있는 생약제제가 없습니다.`}</div>`}
+      ${recipe.length ? recipe.map(prepRowHtml).join('') : `<div class="empty-msg">${q.replace(/\s+/g, '').length < 2 ? '제법 생약명 검색은 2글자 이상 입력하세요.' : `제법에 "${escapeHtml(q)}"이(가) 들어 있는 생약제제가 없습니다.`}</div>`}
     </div>`;
   prepResultsBox.innerHTML = nameCard + recipeCard;
   prepResultsBox.querySelectorAll('.result-item').forEach(el => {

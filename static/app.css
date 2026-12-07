@@ -574,6 +574,7 @@
   }
   .flag-common { border: 1.5px solid #3a8a5c; color: #25663f; }
   .flag-toxic { border: 1.5px solid #c0392b; color: #a0281c; }
+  .nm-sm { font-size: 0.9em; }  /* 생약제제 이름에서 "%" 뒤의 나머지와 괄호로 둘러싼 부분(괄호 포함): 글자 10% 작게(prepNameHtml) */
   .source-part {  /* 생약제제: KP/KHP 배지 오른쪽의 "각조 제2부" 같은 파일 구분 */
     margin-left: 4px;
     font-size: 0.72rem;
