@@ -21,7 +21,7 @@ import re
 import unicodedata
 import sys
 import threading
-from html import escape as _html_escape
+from html import escape as _html_escape, unescape as _html_unescape
 from pathlib import Path
 from urllib.parse import quote, urlencode
 
@@ -1412,6 +1412,20 @@ def _search_case_entries(q):
 
 _ORIGIN_NORM = {}  # 항목 id -> 공백을 뺀 소문자 기원 문장(처음 쓸 때 만든다. 과명은 뺀 것)
 ORIGIN_SUGGEST_MAX = 30
+SNIP_TOTAL = 66  # 일치한 글 앞뒤를 합쳐 두 줄을 채울 만큼의 글자 수(뒤에 남은 글이 짧으면 앞쪽을 그만큼 더 준다)
+SNIP_BEFORE_MAX = 50
+SNIP_FIT = 70  # 일치한 글의 끝이 이 글자 수 안이면 문장 처음부터 보여 준다(두 줄에 들어간다)
+
+
+def _snip_before(text, s, t):
+    """일치한 글(text[s:t]) 앞쪽에 붙일 글자 수: 보통 14자, 뒤에 남은 글이 짧아 한 줄 남짓밖에 안 되면 두 줄이 차도록 더 준다"""
+    if t <= SNIP_FIT:  # 일치한 글이 앞쪽(두 줄 안)에 있으면 문장 처음부터 보여 준다(앞을 ... 로 줄이지 않는다)
+        return s
+    after = len(text[t:t + SNIP_AFTER].rstrip())
+    return min(s, max(14, min(SNIP_BEFORE_MAX, SNIP_TOTAL - (t - s) - after)))
+
+
+SNIP_AFTER = 130  # 기원·본문 검색 결과 줄에 붙이는 일치한 글 뒤쪽 글자 수(두 줄을 넘으면 CSS 가 둘째 줄 끝에서 ... 로 줄인다)
 # 기원 문장 속 과명("(뽕나무과 Moraceae)")은 기원 검색에서 찾지 않는다(과명은 '과명' 검색으로 찾는다). 과명 글자를 같은 길이의 \x00 으로 바꿔 두면
 # 글자 위치는 그대로이고, 검색어가 과명 글자와 겹치거나 과명을 건너 이어 붙어 일치하는 일이 없다.
 FAMILY_BLANK_RE = re.compile(r"[가-힣]+과\s*[A-Z][a-z]+(?:aceae|idae|ae)")
@@ -1419,6 +1433,59 @@ FAMILY_BLANK_RE = re.compile(r"[가-힣]+과\s*[A-Z][a-z]+(?:aceae|idae|ae)")
 
 def _origin_text(e):
     return FAMILY_BLANK_RE.sub(lambda m: "\x00" * len(m.group(0)), e.get("definition", ""))
+
+
+_ITALIC_MASK = {}  # 항목 id -> 기원 문장(definition) 글자마다 기울임체(학명)인지 [bool] (없으면 None)
+
+
+def _italic_mask(e):
+    """기원 문장 속 학명은 definition_parts 의 html 에 <i>…</i> 로 들어 있다. 그 기울임 자리를 definition 글자 위치에 맞춰 돌려준다."""
+    if e["id"] in _ITALIC_MASK:
+        return _ITALIC_MASK[e["id"]]
+    plain, flags = [], []
+    for p in e.get("definition_parts") or []:
+        ital = False
+        for tok in re.split(r"(<[^>]+>)", p.get("html", "")):
+            if tok.startswith("<"):
+                tag = tok.lower().replace(" ", "")
+                if tag in ("<i>", "<em>"):
+                    ital = True
+                elif tag in ("</i>", "</em>"):
+                    ital = False
+            else:
+                txt = _html_unescape(tok)
+                plain.append(txt)
+                flags.extend([ital] * len(txt))
+    plain_s = "".join(plain)
+    d = e.get("definition", "")
+    pos = plain_s.find(d) if d else -1
+    mask = flags[pos:pos + len(d)] if pos >= 0 else None
+    _ITALIC_MASK[e["id"]] = mask
+    return mask
+
+
+def _origin_snippet_html(e, text, s, t):
+    """text[s:t](일치한 부분) 둘레의 조각을 [앞, 일치, 뒤] HTML 로(글은 이스케이프, 학명은 <i>)."""
+    mask = _italic_mask(e)
+
+    def seg(a, b):
+        if not mask:
+            return _html_escape(text[a:b])
+        out, i = [], a
+        while i < b:
+            j = i
+            while j < b and mask[j] == mask[i]:
+                j += 1
+            chunk = _html_escape(text[i:j])
+            out.append(f"<i>{chunk}</i>" if mask[i] else chunk)
+            i = j
+        return "".join(out)
+    nb = _snip_before(text, s, t)
+    a = s - nb
+    a += len(text[a:s]) - len(text[a:s].lstrip())
+    b = t + SNIP_AFTER
+    b = t + len(text[t:b].rstrip())
+    return [("…" if s > nb else "") + seg(a, s), seg(s, t), seg(t, b) + ("…" if t + SNIP_AFTER < len(text) else "")]
 
 
 @app.route("/api/origin_search")
@@ -1449,10 +1516,11 @@ def api_origin_search():
         if m:
             s, t = m.start(), m.end()
             item["snippet"] = [
-                ("…" if s > 14 else "") + text[max(0, s - 14):s].lstrip(),
+                ("…" if s > _snip_before(text, s, t) else "") + text[s - _snip_before(text, s, t):s].lstrip(),
                 text[s:t],
-                text[t:t + 14].rstrip() + ("…" if t + 14 < len(text) else ""),
+                text[t:t + SNIP_AFTER].rstrip() + ("…" if t + SNIP_AFTER < len(text) else ""),  # (뒤쪽은 넉넉히 주고, 줄 끝에서 잘리는 것은 화면(CSS)이 말줄임표로 처리한다)
             ]
+            item["snippet_html"] = _origin_snippet_html(e, text, s, t)  # 학명을 기울임체(<i>)로 보이게 한 같은 조각
         items.append(item)
     return jsonify({"q": raw, "total": len(found), "items": items})
 
@@ -1494,9 +1562,9 @@ def api_body_search():
                 flat = text.replace("\n", " ")  # (글자 위치는 그대로)
                 s, t = m.start(), m.end()
                 item["snippet"] = [
-                    ("…" if s > 14 else "") + flat[max(0, s - 14):s].lstrip(),
+                    ("…" if s > _snip_before(flat, s, t) else "") + flat[s - _snip_before(flat, s, t):s].lstrip(),
                     flat[s:t],
-                    flat[t:t + 14].rstrip() + ("…" if t + 14 < len(flat) else ""),
+                    flat[t:t + SNIP_AFTER].rstrip() + ("…" if t + SNIP_AFTER < len(flat) else ""),
                 ]
             items.append(item)
             break

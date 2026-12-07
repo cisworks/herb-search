@@ -2296,8 +2296,8 @@ function closeOriginSuggest() {
 }
 function originRowHtml(it, idx) {
   const primary = it.name_primary || it.korean_name;
-  const sn = it.snippet;
-  const snip = sn ? `<span class="origin-snip">${escapeHtml(sn[0])}<mark>${escapeHtml(sn[1])}</mark>${escapeHtml(sn[2])}</span>` : '';
+  const sn = it.snippet, sh = it.snippet_html;  // snippet_html: 서버가 이스케이프하고 학명을 <i> 로 감싼 같은 조각
+  const snip = sh ? `<span class="origin-snip">${sh[0]}<mark>${sh[1]}</mark>${sh[2]}</span>` : sn ? `<span class="origin-snip">${escapeHtml(sn[0])}<mark>${escapeHtml(sn[1])}</mark>${escapeHtml(sn[2])}</span>` : '';
   return `
     <div class="result-item origin-item" data-idx="${idx}" data-id="${it.id}">
       <span class="rname">${escapeHtml(primary)}${sourceBadge(it.source_tag, it.part)}${flagBadge(it.flag)}</span>
