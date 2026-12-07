@@ -53,6 +53,12 @@
   .fp-site .detail-name-line h2 .source-badge.bp-hide { display: none; }
   .fp-site .detail-name-line h2 .source-badge.bp-under { display: block; width: fit-content; margin: 4px 0 0; }
 }
+/* PC·아이패드: 식품별 표(농약·동물용의약품)의 "기준(mg/kg)" 제목은 가장 긴 수치(폭 --pvmax, pest.js fitFoodMarks)의 가운데에. 정렬 화살표(▲▼)는 폭 없이 제목 오른쪽에 붙여 제목 글자가 가운데에 오게 한다 */
+@media (min-width: 740px) {
+  .pest-table.pest-food th.num .pest-th { display: flex; justify-content: center; gap: 0; width: var(--pvmax, auto); margin-left: auto; }
+  .pest-table.pest-food th.num .pest-thname { flex: none; white-space: nowrap; }
+  .pest-table.pest-food th.num .pest-sortbtn { flex: none; width: 0; overflow: visible; margin-right: 0; text-indent: 5px; white-space: nowrap; }
+}
 /* 아이패드 세로(폭 740~860px): 탭 칸이 넉넉해서 '농약 잔류허용기준'·'동물용의약품 잔류허용기준'을 줄 바꾸지 않고 한 줄로 보인다(탭 높이는 그대로) */
 @media (min-width: 740px) and (max-width: 860px) {
   .fp-site .tab-bar .tab-btn { flex-direction: row; flex-wrap: nowrap; column-gap: 0.3em; min-height: 47.2px; box-sizing: border-box; }

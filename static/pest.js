@@ -173,6 +173,10 @@
     let w = 0;
     table.querySelectorAll('.pms').forEach((m) => { w = Math.max(w, m.getBoundingClientRect().width); });
     table.style.setProperty('--mkw', Math.ceil(w) + 'px');
+    // PC: "기준(mg/kg)" 제목을 가장 긴 수치(.pv, '불검출' 같은 글은 제외)의 가운데에 놓는다: 제목 칸 폭(--pvmax)을 그 수치 폭으로 하고 오른쪽 끝에 맞춘다(fp.css)
+    let pw = 0;
+    table.querySelectorAll('.pvw .pv').forEach((pv) => { if (!/[가-힣]/.test(pv.textContent)) pw = Math.max(pw, pv.offsetWidth); });
+    if (pw) table.style.setProperty('--pvmax', pw + 'px'); else table.style.removeProperty('--pvmax');
   };
 
   // 거르기 칸의 검색어: 'ㄱ'·'ㅏ' 처럼 글자가 되다 만 자음·모음만 있으면(한글을 치는 도중) 거르지 않고 전체를 보여 준다
