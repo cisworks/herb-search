@@ -1007,14 +1007,12 @@ async function openNoticeSection(idx, sec, el) {
   setTimeout(go, 80);
   setTimeout(go, 700);
 }
-// 이름 줄은 줄바꿈하지 않는다: 한 줄에 다 안 들어가는 이름은 글자 크기를 줄여(최소 11px) 한 줄에 맞추고, 그래도 안 들어가면 끝을 …로 줄인다(가로 스크롤이 생기지 않게)
+// 이름이 한 줄에 다 안 들어가면 글자 크기는 그대로 두고 이름을 줄바꿈한다. 그때 뒤의 "(식약처, 2023.04.05)" 는 이름 마지막 줄 끝에 이어 붙여(notice-wrap) 줄 높이가 다른 줄과 같게(2줄) 한다
 function fitNoticeNames(root) {
-  root.querySelectorAll('.notice-main').forEach((el) => {
-    el.style.fontSize = '';
-    if (el.clientWidth && el.scrollWidth > el.clientWidth + 1) {
-      const base = parseFloat(getComputedStyle(el).fontSize) || 16;
-      el.style.fontSize = Math.max(11, Math.floor(base * el.clientWidth / el.scrollWidth * 10) / 10) + 'px';
-    }
+  root.querySelectorAll('.notice-row').forEach((row) => {
+    row.classList.remove('notice-wrap');
+    const el = row.querySelector('.notice-main');
+    if (el && el.clientWidth && el.scrollWidth > el.clientWidth + 1) row.classList.add('notice-wrap');
   });
 }
 window.addEventListener('resize', () => { fitNoticeNames(testItemDropdown); fitNoticeNames(testResultsBox); });

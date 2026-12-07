@@ -736,14 +736,15 @@ def _legal_html(path):
             if kind == "mk" and full and re.match(r"^\s*다\.(?=\s|$)", text) and re.search(r"[가-힣]$", cur["last"]["text"]):
                 kind, glue = None, True  # 줄 끝까지 찬 줄의 "…한" + "다." 가 줄바꿈으로 갈라진 것(가나다 개요가 아니다): 앞 줄에 붙인다. 앞 줄이 중간에서 끝났으면 "다." 는 개요 번호
             hanging = (cur is not None and ln["x0"] > cur["first"]["x0"] + 3 and ln["y0"] - cur["last"]["y1"] < 1.2 * ln["size"]
-                       and not cur["last"]["text"].endswith("."))  # 둘째 줄부터 들여 쓴 문단(오른쪽이 가지런하지 않은 글). 문장이 끝난 줄 다음은 새 문단
+                       and not cur["last"]["text"].endswith(".")  # 둘째 줄부터 들여 쓴 문단(오른쪽이 가지런하지 않은 글). 문장이 끝난 줄 다음은 새 문단
+                       and not (cur["kind"] == "mk" and cur["last"]["x1"] + (ln["x1"] - ln["x0"]) <= cur["last"]["margin"]))  # 개요 항목 줄이 중간에서 끝났고 다음 줄이 그 남은 자리에 들어가는데도 줄을 바꿨으면 일부러 바꾼 줄(새 문단)
             if kind is None and cur is not None and (full or hanging or glue):
                 cur["segs"] = cur["segs"] + ([] if cur["last"]["just"] or glue else [(" ", False)]) + ln["segs"]
                 cur["last"] = ln
                 continue
             flush()
             cur = {"segs": list(ln["segs"]), "kind": kind or "p", "last": ln, "first": ln}
-            if kind is None and last_item and last_item[2] == len(out) and ln["x0"] > last_item[1] + 6:
+            if kind is None and last_item and last_item[2] == len(out) and ln["x0"] > last_item[1] + 3:
                 cur["cont"] = last_item[0]  # 개요 항목 바로 뒤에 들여 쓰기로 시작하는 문단: 그 항목의 글(번호 뒤)에 맞춘다
     flush()
     html = '<div class="notice-doc nd-pdf nd-legal">' + "".join(out) + "</div>"

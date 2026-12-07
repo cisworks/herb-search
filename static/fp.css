@@ -75,11 +75,9 @@
 
 /* 검색 범위·거르기 줄 */
 .fp-site .search-scope { gap: 4px 12px; }
-@media (min-width: 861px) {  /* PC: 검색 카드 윗면을 280px 로(생약·약전 검색과 같게). 검색 범위 줄 바닥 248px(원료 구분 줄은 250px) 아래로 */
+@media (min-width: 861px) {  /* PC: 검색 카드 윗면을 280px 로(생약·약전 검색과 같게). 세 탭 모두 검색 범위 줄 바닥(248px) 아래 32px: 카드 높이·제목 세로폭이 탭마다 같다 */
   .fp-site .left-panel .tab-panel .results { margin-top: 32px; }
-  .fp-site .left-panel #fpTab .results { margin-top: 30px; }
   .fp-site .left-panel .tab-panel .pinned-list { margin-top: 32px; }  /* 고정 카드 목록도 검색 카드와 같은 윗면 */
-  .fp-site .left-panel #fpTab .pinned-list { margin-top: 30px; }
 }
 
 /* 목록 카드의 핀(fp.js ListPin): 핀을 꽂은 동안(고정 카드)은 ▼ 단추가 없고, 목록이 보이는 동안 그 탭의 검색 결과 카드는 숨는다 */
@@ -87,6 +85,7 @@
 .fp-site .tab-panel.pinned-on .search-box input { padding-right: 14px; }
 .fp-site .tab-panel.list-card-on .results { display: none !important; }
 .fp-site .results .group-label.has-close { padding-right: 8px; }
+.fp-site .results .group-label { box-sizing: border-box; min-height: 27px; display: flex; align-items: center; }  /* 검색 결과 카드 제목의 세로폭: 목록 카드 제목(27px)과 같고, 탭·글자 크기와 관계없이 모두 같다 */
 .fp-site .results .result-group.no-sb > .group-label.has-close { padding-right: calc(8px + var(--rsbw, 17px)); }  /* 스크롤바가 없는 카드도 x 버튼이 같은 자리에 있게(result-scrollbar.js) */  /* 결과 카드의 x 버튼: 목록 카드의 핀과 같은 가로 위치(스크롤바 쪽 끝) */
 /* 반으로 나눈 제목(.dd-split)의 핀: 두 반쪽 오른쪽 셋째 칸 */
 .fp-site .combo-dropdown .group-label.dd-split.has-pin { display: grid; grid-template-columns: 1fr 1fr auto; column-gap: 0; align-items: center; padding: 0; }
@@ -134,8 +133,8 @@
 .fp-lnk:hover { text-decoration: underline; text-decoration-style: dotted; }
 .fp-doc .pest-link { color: var(--main-dark); }
 /* 동물용의약품 설명창의 표 머리글행: 농약 설명창의 머리행(식품명 | mg/kg)과 같은 옅은 테마색 배경·글자색·아래 줄(정렬 화살표도 같은 글자색) */
-.fp-site .vet-doc .pest-table th { font-weight: 600; color: var(--main-dark); background: var(--fp-tint); border-bottom: 2px solid var(--main); }
-.fp-site .vet-doc .pest-sortbtn { color: var(--main-dark); }
+.fp-site .pest-doc .pest-table th { font-weight: 600; color: var(--main-dark); background: var(--fp-tint); border-bottom: 2px solid var(--main); }  /* 표 머리행: 옅은 바탕에 진한 글자(농약·동물용의약품 설명창 모두 같다) */
+.fp-site .pest-doc .pest-sortbtn { color: var(--main-dark); }
 /* 면제물질 설명창(고시 [별표 6] 원문 모양): 제목, 번호 | 유효성분(물질명) 표, 표 아래 생약재 풀이 */
 .fp-site .ex6 { line-height: 1.55; }
 .fp-site .ex6-title { margin: 0 0 14px; font-weight: 700; text-align: left; color: var(--main-dark); white-space: nowrap; }  /* 한 줄(넘치면 vet.js fitEx6Title 이 글자 크기를 줄인다) */

@@ -1063,8 +1063,10 @@ document.documentElement.classList.remove('ui-pending');
         need = pinSpan.scrollWidth + (pin ? pin.offsetWidth + 8 : 0);
       } else {
         const range = document.createRange();
+        const closeBtn = el.classList.contains('has-close') ? el.querySelector(':scope > .card-close') : null;
         range.selectNodeContents(el);
-        need = range.getBoundingClientRect().width;
+        if (closeBtn) range.setEndBefore(closeBtn);  // x 버튼이 있는 결과 카드 제목: 글자 폭만 재고(버튼은 오른쪽 끝에 떨어져 있어 같이 재면 늘 칸에 꽉 차 보여 글자가 줄어든다) 버튼 자리를 더한다
+        need = range.getBoundingClientRect().width + (closeBtn ? closeBtn.offsetWidth + 8 : 0);
       }
       if (need > avail) el.style.fontSize = Math.max(9, Math.floor(parseFloat(cs.fontSize) * avail / need * 10) / 10) + 'px';
     });

@@ -469,6 +469,11 @@
   .result-item.notice-row .rname { display: block; min-width: 0; flex: 1 1 auto; }
   .result-item.notice-row .notice-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
   .result-item.notice-row .notice-main { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }  /* 이름 줄은 줄바꿈하지 않는다(JS fitNoticeNames 가 안 들어가면 글자를 줄인다) */
+  /* 이름이 한 줄에 안 들어가면(JS fitNoticeNames 가 notice-wrap 을 붙인다) 글자 크기는 그대로 줄바꿈하고, 뒤의 "(…)" 는 마지막 줄 끝에 이어 붙인다 */
+  .result-item.notice-row.notice-wrap .rname { line-height: 1.28; }  /* 두 줄 높이가 한 줄 이름 + 작은 글 줄(다른 줄)과 같아지게 */
+  .result-item.notice-row.notice-wrap .notice-line { display: inline; }
+  .result-item.notice-row.notice-wrap .notice-main { display: inline; white-space: normal; word-break: keep-all; overflow: visible; text-overflow: clip; }
+  .result-item.notice-row.notice-wrap .notice-sub { display: inline; margin: 0 0 0 4px; }
   .result-item.notice-row .notice-line .source-badge { flex: none; }
   .result-item.notice-row > .notice-pdf-btn { flex: none; margin-left: auto; align-self: center; }  /* 줄 오른쪽 끝의 PDF 단추 */
   .result-item.notice-row .notice-sub { display: block; margin-top: 2px; font-size: 0.8em; font-weight: 400; color: var(--sub); line-height: 1.4; }  /* "(" 로 시작하는 뒷부분: 작게, 다음 줄에 */
