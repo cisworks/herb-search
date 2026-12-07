@@ -177,6 +177,10 @@
     let pw = 0;
     table.querySelectorAll('.pvw .pv').forEach((pv) => { if (!/[가-힣]/.test(pv.textContent)) pw = Math.max(pw, pv.offsetWidth); });
     if (pw) table.style.setProperty('--pvmax', pw + 'px'); else table.style.removeProperty('--pvmax');
+    // 제목이 수치 폭보다 넓으면 양쪽으로 삐져나오고 정렬 화살표(▲▼, 흰색)는 제목 오른쪽 바깥에 붙는다. 화살표가 갈색 머리글 칸 밖(흰 바탕)으로 나가 가려지지 않게, 삐져나온 만큼과 화살표 폭(18px)이 칸 오른쪽 여백(24px)을 넘는 만큼 머리글·수치 칸의 오른쪽 여백을 똑같이 늘린다(--thx, fp.css)
+    const nm = table.querySelector('th.num .pest-thname');
+    const over = pw && nm ? Math.max(0, Math.ceil((nm.offsetWidth - pw) / 2 + 18 - 24)) : 0;
+    table.style.setProperty('--thx', over + 'px');
   };
 
   // 거르기 칸의 검색어: 'ㄱ'·'ㅏ' 처럼 글자가 되다 만 자음·모음만 있으면(한글을 치는 도중) 거르지 않고 전체를 보여 준다

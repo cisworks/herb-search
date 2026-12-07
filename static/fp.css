@@ -58,6 +58,8 @@
   .pest-table.pest-food th.num .pest-th { display: flex; justify-content: center; gap: 0; width: var(--pvmax, auto); margin-left: auto; }
   .pest-table.pest-food th.num .pest-thname { flex: none; white-space: nowrap; }
   .pest-table.pest-food th.num .pest-sortbtn { flex: none; width: 0; overflow: visible; margin-right: 0; text-indent: 5px; white-space: nowrap; }
+  .pest-table.pest-food th.num { padding-right: calc(24px + var(--thx, 0px)); }  /* 정렬 화살표가 머리글 칸 안에 들어오게 오른쪽 여백을 늘린다(수치 칸도 같은 만큼 늘려 제목과 수치의 가운데 맞춤은 그대로) */
+  .pest-table.pest-food td.num { padding-right: calc(8px + var(--thx, 0px)); }
 }
 /* 아이패드 세로(폭 740~860px): 탭 칸이 넉넉해서 '농약 잔류허용기준'·'동물용의약품 잔류허용기준'을 줄 바꾸지 않고 한 줄로 보인다(탭 높이는 그대로) */
 @media (min-width: 740px) and (max-width: 860px) {
