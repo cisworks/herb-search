@@ -41,7 +41,7 @@
       <div class="detail-header">
         <div class="detail-title-row">
           <div class="detail-name-line">
-            <h2>${titleHtml}<span class="source-badge${/^별표 [1-5]\./.test(badge) ? ' bp-under' : ''}">${badge}</span></h2>
+            <h2>${titleHtml}<span class="source-badge${/^별표 [1-5]\./.test(badge) ? ' bp-under' : ' bp-hide'}">${badge}</span></h2>
             <span class="detail-name-gap" aria-hidden="true"></span>
             <div class="detail-zoom" role="group" aria-label="글자 크기">
               <button type="button" class="detail-zoom-btn" data-dir="-1" aria-label="글자 작게">가−</button>

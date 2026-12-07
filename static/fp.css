@@ -42,7 +42,12 @@
   .pest-table.vet-food td:first-child, .pest-table.vet-food td:first-child a { white-space: normal; word-break: keep-all; }
   .pest-table.vet-food td.kobrk, .pest-table.vet-food td.kobrk a { overflow-wrap: anywhere; }
   .pest-table.vet-food td:nth-child(3) { min-width: 3.4em; word-break: break-all; }
-  /* 설명창 제목줄: 별표 1~5 배지는 제목 아래줄에 */
+  /* 기준(mg/kg) 열: 수치는 소수점 자리 맞춤 없이 오른쪽 정렬, 머리글 "기준"은 "(mg/kg)" 가운데에 */
+  .pest-table.pest-food .pvi, .pest-table.pest-food .pvd { min-width: 0; }
+  .pest-table.pest-food td.num { text-align: right; }
+  .pest-table.pest-food th.num .pest-thname { text-align: center; }
+  /* 설명창 제목줄: 별표 6(면제물질) 배지는 보이지 않게, 별표 1~5 배지는 제목 아래줄에 */
+  .fp-site .detail-name-line h2 .source-badge.bp-hide { display: none; }
   .fp-site .detail-name-line h2 .source-badge.bp-under { display: block; width: fit-content; margin: 4px 0 0; }
 }
 /* 아이패드 세로(폭 740~860px): 탭 칸이 넉넉해서 '농약 잔류허용기준'·'동물용의약품 잔류허용기준'을 줄 바꾸지 않고 한 줄로 보인다(탭 높이는 그대로) */
