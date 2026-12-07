@@ -290,6 +290,15 @@
   #testItemDropdown[data-mode="doc"] .result-item { background: #eef5ef; }
   #testItemDropdown[data-mode="item"] .result-item { background: #f6f7f4; }  /* 시험항목 목록의 시험항목 줄 배경색(과명 목록과 같다) */
   #testItemDropdown[data-mode="item"] .result-item:has(.test-cnt) { justify-content: flex-start; gap: 5px; }
+  #testItemDropdown .result-item .test-lim, #testResults .result-item .test-lim { flex: 0 1 auto; min-width: 0; max-width: 72%; margin-left: auto; text-align: right; line-height: 1.25; white-space: normal; overflow-wrap: anywhere; font-size: 0.8rem; color: var(--sub); font-variant-numeric: tabular-nums; }  /* 이산화황·납·비소·수은·카드뮴·벤조피렌·곰팡이독소·정량법 시험항목의 생약 줄 오른쪽 끝의 기준 수치("0.3ppm 이하", "푸에라린 2.0% 이상, 다이드진 0.3% 이상"; 긴 것은 줄바꿈) */
+  #testItemDropdown .result-item .test-lim sub, #testResults .result-item .test-lim sub { line-height: 0; font-size: 0.75em; }
+  #testItemDropdown .result-item .test-dist { flex: 0 1 auto; min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; font-size: 0.8rem; color: var(--sub); font-variant-numeric: tabular-nums; }  /* 이산화황·납·비소·수은·카드뮴 항목 줄 오른쪽 끝: 기준 값별 생약 수 "0.3(418), 0.7(15)" (좁으면 끝을 …) */
+  #testItemDropdown .test-dist-ln { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }
+  #testItemDropdown .test-dist.two { font-size: 0.75rem; line-height: 1.1; align-self: center; margin-top: -3px; margin-bottom: -3px; }  /* 기준 값이 많은 항목(비소)은 두 줄이되, 줄 높이는 다른 시험항목 줄과 같게 */
+  #testItemDropdown .result-item.lim-off { display: none !important; }  /* 기준 값으로 거를 때 다른 값의 생약 줄 */
+  #testItemDropdown .test-dist-v { color: inherit; text-decoration: none; white-space: nowrap; }
+  #testItemDropdown .test-dist-v:hover { color: var(--main-dark); text-decoration: underline; text-decoration-style: dotted; }
+  #testItemDropdown .test-dist-v.on { color: var(--main-dark); font-weight: 700; text-decoration: underline; }
   #testItemDropdown .result-item .test-cnt { flex: none; font-size: 0.8rem; color: var(--sub); font-variant-numeric: tabular-nums; }  /* 시험항목 이름 바로 오른쪽 "(생약명 개수)" */
   #testItemDropdown[data-mode="doc"] .result-item.test-sub { background: #f6faf7; }
   #testItemDropdown[data-mode="doc"] .result-item.test-herb, #testItemDropdown[data-mode="item"] .result-item.test-herb { background: #fff; }

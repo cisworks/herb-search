@@ -872,18 +872,18 @@ const KHP_TABS = [
 ];
 const TEST_ITEMS = [
   { label: '확인시험', keywords: ['확인시험'] },
-  { label: '정량법', keywords: ['정량법'] },
   { label: '이물시험', keywords: ['이물', '줄기', '꽃대', '꽃받침', '가지', '열매꼭지', '포엽', '엽초', '아코니툼속 식물', '유삼', '유사동물'] },
   { label: '변패, 산패', keywords: ['변패', '산패'] },
-  { label: '잔류농약', keywords: ['잔류농약'] },
   { label: '납', keywords: ['납'] },
   { label: '비소', keywords: ['비소'] },
   { label: '수은', keywords: ['수은'] },
   { label: '카드뮴', keywords: ['카드뮴'] },
+  { label: '잔류농약', keywords: ['잔류농약'] },
   { label: '이산화황', keywords: ['이산화황'] },
-  { label: '벤조피렌', keywords: ['벤조피렌'] },
   { label: '곰팡이독소', keywords: ['곰팡이독소'] },
+  { label: '벤조피렌', keywords: ['벤조피렌'] },
   { label: '유전자검사', keywords: ['유전자'] },
+  { label: '정량법', keywords: ['정량법'] },
   { label: '정유함량', keywords: ['정유함량'] },
   { label: '엑스함량', keywords: ['엑스함량'] },
 ];
@@ -1081,24 +1081,72 @@ function applyTestFold() {
   });
   fitTestLeaves();
 }
+// 시험항목 목록은 하나만 펼쳐진다: idx 번 시험항목을 펼칠 때 나머지 시험항목은 접고 기준 값 거르기도 푼다
+function closeOtherTestItems(idx) {
+  Object.keys(testFold).filter(k => /^it\d+$/.test(k) && k !== 'it' + idx && testFold[k]).forEach(k => {
+    testFold[k] = false;
+    const i = Number(k.slice(2));
+    if (testLimitFilter[i] != null) { delete testLimitFilter[i]; applyLimitFilter(i); }
+  });
+}
 function toggleTestFold(key) {
   testFold[key] = !testFold[key];
+  if (testFold[key] && /^it\d+$/.test(key)) closeOtherTestItems(Number(key.slice(2)));
   if (testFold[key] && TEST_METHOD_SUBS.includes(key)) TEST_METHOD_SUBS.forEach(s => { if (s !== key) testFold[s] = false; });  // 확인시험법·함량시험법은 둘 중 하나만 펼쳐진다
   if (testFold[key] && key.startsWith('it')) loadTestItemHerbs(Number(key.slice(2)));
+  if (!testFold[key] && key.startsWith('it') && testLimitFilter[Number(key.slice(2))] != null) { delete testLimitFilter[Number(key.slice(2))]; applyLimitFilter(Number(key.slice(2))); }  // 항목을 접으면 기준 값 거르기도 푼다
   applyTestFold();
 }
 // 시험항목 목록의 +/− 버튼: 시험항목 줄 아래에 그 시험항목이 있는 생약(공정서 품목) 줄들을 접고 편다. 처음 펼칠 때 한 번 받아 둔다(/api/test_item_search)
 const testItemHerbs = {};  // 시험항목 번호 -> 생약 목록
 // 시험항목 목록 줄 오른쪽에 보이는 "(생약명 개수)": 항목마다 /api/test_item_search 가 돌려줄 생약 수를 한 번에 받아 둔다(실패하면 개수는 표시하지 않는다)
 let testItemCounts = null;
+let testItemLimitDist = {};  // 이산화황·납·비소·수은·카드뮴: 기준 값이 여러 개일 때 [["0.3", 418], ["0.7", 15], …] (줄 오른쪽 끝에 "0.3(418), 0.7(15)" 로 보인다)
 async function getTestItemCounts() {
   if (testItemCounts) return testItemCounts;
   try {
-    const res = await fetch('/api/test_item_counts?' + TEST_ITEMS.map(t => 'item=' + encodeURIComponent(t.keywords.join(','))).join('&'));
+    const [res, res2] = await Promise.all([
+      fetch('/api/test_item_counts?' + TEST_ITEMS.map(t => 'item=' + encodeURIComponent(t.keywords.join(','))).join('&')),
+      fetch('/api/test_item_limit_dist'),
+    ]);
     const list = res.ok ? await res.json() : null;
     if (Array.isArray(list) && list.length === TEST_ITEMS.length) testItemCounts = list;
+    if (res2.ok) testItemLimitDist = await res2.json();
   } catch (e) { /* 개수 없이 목록만 보인다 */ }
   return testItemCounts;
+}
+// 값마다 링크: 누르면 그 시험항목 줄 아래에 그 기준 값의 생약만 펼친다(testLimitFilter, 같은 값을 다시 누르면 모두 보인다)
+const testLimitFilter = {};  // 시험항목 번호 -> 거르는 기준 값(문자열)
+const limNum = (v) => parseFloat(String(v).replace(/,/g, ''));
+const limHtml = (v) => escapeHtml(v).replace(/\bB1\b/g, 'B<sub>1</sub>');  // 곰팡이독소 "15.0 (B1 10.0) ppb 이하" 의 B1 은 1 을 아래첨자로
+const testLimitDistHtml = (label, idx) => {
+  const d = testItemLimitDist[label];
+  if (!d || d.length < 2) return '';
+  const txt = d.map(([v, n]) => `${v}(${n})`).join(', ');
+  const link = ([v, n]) => `<a href="#" class="test-dist-v${testLimitFilter[idx] === v ? ' on' : ''}" data-idx="${idx}" data-val="${escapeHtml(v)}">${escapeHtml(v)}(${n})</a>`;
+  // 값이 많으면(비소 등 5개 이상) 두 줄로 나눈다: 앞쪽 절반(올림)이 윗줄
+  const cut = d.length > 4 ? Math.ceil(d.length / 2) : d.length;
+  const lines = d.length > 4 ? [d.slice(0, cut), d.slice(cut)] : [d];
+  const body = lines.map((ln, i) => `<span class="test-dist-ln">${ln.map(link).join(', ')}${i < lines.length - 1 ? ',' : ''}</span>`).join('');
+  return `<span class="test-dist${lines.length > 1 ? ' two' : ''}" title="기준 값별 생약 수 - 값을 누르면 그 값의 생약만 보입니다: ${escapeHtml(txt)}">${body}</span>`;
+};
+// 거른 값이 아닌 생약 줄은 숨기고(.lim-off), 값 링크의 선택 표시를 맞춘다
+function applyLimitFilter(idx) {
+  const v = testLimitFilter[idx];
+  testItemDropdown.querySelectorAll(`.result-item.test-herb[data-par="it${idx}"]`).forEach(r => {
+    r.classList.toggle('lim-off', v != null && !(r.dataset.lim !== '' && limNum(r.dataset.lim) === limNum(v)));
+  });
+  testItemDropdown.querySelectorAll(`.test-dist-v[data-idx="${idx}"]`).forEach(a => a.classList.toggle('on', v != null && limNum(a.dataset.val) === limNum(v)));
+  fitTestLeaves();
+}
+async function toggleLimitFilter(idx, val) {
+  if (testLimitFilter[idx] != null && limNum(testLimitFilter[idx]) === limNum(val)) delete testLimitFilter[idx];  // 같은 값을 다시 누르면 모두 보인다
+  else testLimitFilter[idx] = val;
+  testFold['it' + idx] = true;
+  closeOtherTestItems(idx);
+  applyTestFold();
+  await loadTestItemHerbs(idx);
+  applyLimitFilter(idx);
 }
 async function loadTestItemHerbs(idx) {
   const row = testItemDropdown.querySelector(`.result-item[data-idx="${idx}"]:not([data-par])`);
@@ -1114,9 +1162,9 @@ async function loadTestItemHerbs(idx) {
   }
   const row2 = testItemDropdown.querySelector(`.result-item[data-idx="${idx}"]:not([data-par])`);  // (기다리는 사이 목록을 다시 그렸을 수 있다)
   if (!row2 || testItemDropdown.querySelector(`.result-item[data-par="it${idx}"]`)) return;
-  row2.insertAdjacentHTML('afterend', '<div class="test-leaf">' + testItemHerbs[idx].map(it => `<div class="result-item test-herb" data-id="${it.id}" data-par="it${idx}"${testFold['it' + idx] ? '' : ' hidden'}><span class="rname">${escapeHtml(it.name_primary || it.korean_name)}</span></div>`).join('') + '</div>');
+  row2.insertAdjacentHTML('afterend', '<div class="test-leaf">' + testItemHerbs[idx].map(it => `<div class="result-item test-herb" data-id="${it.id}" data-par="it${idx}" data-lim="${it.limit ? (limNum(it.limit) || '') : ''}"${testFold['it' + idx] ? '' : ' hidden'}><span class="rname">${escapeHtml(it.name_primary || it.korean_name)}</span>${it.limit ? `<span class="test-lim" title="${escapeHtml(it.limit)}">${limHtml(it.limit)}</span>` : ''}</div>`).join('') + '</div>');
   applyShownHighlight();
-  fitTestLeaves();
+  if (testLimitFilter[idx] != null) applyLimitFilter(idx); else fitTestLeaves();
 }// 고정 카드 목록은 검색어를 입력해 찾는 중이 아닐 때 늘 보인다
 function showDefaultTestList() {
   if (testPinned && !testTypedSearch) openTestItemDropdown();
@@ -1166,7 +1214,7 @@ async function openTestItemDropdown() {
       const itemFold = !isDoc;  // 시험항목 목록은 모든 줄에 +/− 버튼(그 시험항목이 있는 생약 줄을 접고 편다)
       return (fold && mdoc ? '<div class="test-tm-grp">' : itemFold ? '<div class="test-it-grp">' : '') + `
     <div class="result-item${fold || itemFold ? ' has-fold-lead' : ''}" data-idx="${i}">${fold ? testFoldSignHtml('tm') : itemFold ? testFoldSignHtml('it' + i) : ''}
-      <span class="rname">${escapeHtml(t.label)}</span>${counts && counts[i] != null ? `<span class="test-cnt">(${counts[i]})</span>` : ''}
+      <span class="rname">${escapeHtml(t.label)}</span>${counts && counts[i] != null ? `<span class="test-cnt">(${counts[i]})</span>${testLimitDistHtml(t.label, i)}` : ''}
     </div>
   ` + (fold && mdoc ? TEST_METHOD_SUBS.map(s => {
         const g = (mdoc.groups || []).find(x => x.label === s);
@@ -1177,6 +1225,8 @@ async function openTestItemDropdown() {
     }).join('');
   testItemDropdown.querySelectorAll('.result-item').forEach(el => {
     el.addEventListener('click', (ev) => {
+      const dv = ev.target.closest('.test-dist-v');
+      if (dv) { ev.preventDefault(); ev.stopPropagation(); toggleLimitFilter(Number(dv.dataset.idx), dv.dataset.val); return; }  // 기준 값 링크: 그 값의 생약만 펼친다
       const sign = ev.target.closest('.fold-sign');
       if (sign) { toggleTestFold(sign.dataset.fold); return; }  // +/− 버튼: 하위 항목만 접고 편다(고르는 것은 아니다)
       if (el.dataset.par) {  // 시험법에 적용되는 생약 줄: 그 생약을 오른쪽 설명창에 연다(목록은 그대로)
@@ -1555,15 +1605,46 @@ async function doItemSearch(q) {
     await loadTestItemHerbs(idx);  // (생약 줄까지 그려져야 보이는지 알 수 있다)
     if (seq === khpSearchSeq) ensureTestItemVisible(idx);
   } else {
-    // 시험항목 이름이 아니면 아무 반응도 하지 않는다(결과 문구도 없이 목록 카드는 그대로)
-    testTypedSearch = false;
-    testResultsBox.style.display = 'none';
-    testResultsBox.innerHTML = '';
-    if (testItemDropdown.style.display !== 'block') showDefaultTestList();  // (이미 보이는 목록은 다시 그리지 않는다)
+    // 시험항목 이름이 아니면 생약명으로 찾는다: 이름이 맞는 생약마다 그 생약이 들어 있는 시험항목만 검색 결과 카드에 보인다
+    await doHerbTestSearch(q, seq);
   }
   navSet({ testMode: 'item', testIdx: -1, testSub: '', testQ: q }, 'replace');
   khpSearchDone = true;
   return hits;
+}
+// 시험항목 범위에서 생약명 검색(/api/herb_test_items; 생약명 전체가 일치할 때만): 생약마다 카드 하나(제목 = 생약명), 줄 = 그 생약이 들어 있는 시험항목(납·비소 등은 오른쪽 끝에 기준 수치).
+// 줄을 누르면 그 생약이 오른쪽 설명창에 열리고 그 시험항목 부분이 표시된다(목록에서 시험항목 아래 생약 줄을 누를 때와 같다)
+let testHitPicked = null;  // 생약명 검색 결과 카드에서 누른 시험항목 줄 {id, idx}
+async function doHerbTestSearch(q, seq) {
+  let data = null;
+  try {
+    const res = await fetch('/api/herb_test_items?q=' + encodeURIComponent(q) + '&' + TEST_ITEMS.map(t => 'item=' + encodeURIComponent(t.keywords.join(','))).join('&'));
+    data = res.ok ? await res.json() : null;
+  } catch (e) { data = null; }
+  if (seq !== khpSearchSeq) return;
+  if (!data || !data.length) {  // 생약명 전체가 일치하지 않으면(입력하는 도중 포함) 아무 반응도 하지 않는다: 결과 문구 없이 목록 카드는 그대로
+    testTypedSearch = false;
+    testResultsBox.style.display = 'none';
+    testResultsBox.innerHTML = '';
+    testResultsBox.onclick = null;
+    if (testItemDropdown.style.display !== 'block') showDefaultTestList();
+    return;
+  }
+  testTypedSearch = true;  // 검색 결과를 보이는 동안 고정 목록 카드는 숨는다
+  closeTestItemDropdown();
+  testResultsBox.style.display = 'flex';
+  testResultsBox.innerHTML = `<div class="khp-hit-summary">"${escapeHtml(q)}" 검색 결과 ${data.length}생약</div>` + data.map(h => `
+    <div class="result-group">
+      <div class="group-label">${escapeHtml(h.herb.name_primary || h.herb.korean_name)} (${h.items.length})</div>
+      ${h.items.map(it => `<div class="result-item test-hit" data-id="${h.herb.id}" data-idx="${it.idx}"><span class="rname">${escapeHtml(TEST_ITEMS[it.idx].label)}</span>${it.limit ? `<span class="test-lim">${limHtml(it.limit)}</span>` : ''}</div>`).join('')}
+    </div>`).join('');
+  testResultsBox.onclick = (ev) => {
+    const row = ev.target.closest('.test-hit');
+    if (row) { testHitPicked = { id: row.dataset.id, idx: row.dataset.idx }; showDetail(row.dataset.id, TEST_ITEMS[Number(row.dataset.idx)]); }
+  };
+  testHitPicked = null;
+  applyShownHighlight();
+  fitTestResultsHeight();
 }
 // 펼친 시험항목 줄(과 그 아래 생약 줄 두어 개)이 목록 칸 안에 보이는지 보고, 가려졌을 때만 보이는 곳까지 최소한 스크롤한다
 function ensureTestItemVisible(idx) {
@@ -2419,6 +2500,8 @@ function applyShownHighlight() {
       const key = el.classList.contains('case-item')
         ? `case:${el.dataset.file}:${el.dataset.start}`
         : (el.dataset.id !== undefined ? `id:${el.dataset.id}` : '');
+      // 시험항목 범위의 생약명 검색 결과 카드(.test-hit): 한 생약의 줄이 모두 같은 생약이므로, 눌러서 연 시험항목 줄 하나만 선택띠로 표시한다
+      if (el.classList.contains('test-hit')) { el.classList.toggle('selected', !!shownKey && key === shownKey && !!testHitPicked && testHitPicked.id === el.dataset.id && testHitPicked.idx === el.dataset.idx); return; }
       el.classList.toggle('selected', !!shownKey && key === shownKey);
     });
   });
@@ -3000,10 +3083,9 @@ async function showDetail(id, filterItem, opts = {}) {
   );
 
   tmAvailable = new Set(item.test_methods || []);
-  // "확인시험 (생약제제에 적용)", "정량법 (생규집 생약시험법)" 항목은 시험항목 검색에서 확인시험/정량법으로 열었을 때만 보여 준다
-  // (생약 검색 결과나 다른 시험항목으로 열었을 때는 숨긴다).
-  const showMethodSections = filterItem && filterItem.keywords.length === 1 && ['확인시험', '정량법'].includes(filterItem.keywords[0]);
-  if (item.kind === 'official' && !showMethodSections) item.sections = item.sections.filter(sec => !sec.note);
+  // "확인시험 (생약제제에 적용)", "정량법 (생규집 생약시험법)" 항목(6. [별표 6] 생규집_Ⅵ. 생약시험법.hwpx 에서 온 것)은 생약 상세에 보이지 않는다
+  // (그 시험법은 3. 생약시험법의 확인시험법·함량시험법 목록에서만 본다).
+  if (item.kind === 'official') item.sections = item.sections.filter(sec => !sec.note);
   // 기원 문장이나 제법 항목에 포제법 용어가 있으면 링크를 걸 용어 색인(없으면 null)
   const poje = ((item.definition || '').includes('포제법') || item.sections.some(s => s.label === '제법' && POJE_TERM_RE.test(s.text || ''))) ? await getPoje() : null;
   currentPoje = poje;

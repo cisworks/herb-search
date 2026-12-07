@@ -1591,7 +1591,6 @@ def api_search():
 
 # 이름이 같은 항목(section) 자체가 있는지로 찾는 시험항목
 SECTION_TEST_ITEMS = ("확인시험", "순도시험", "정량법", "엑스함량", "정유함량")
-PREP_METHOD_KIND_BY_ITEM = {"확인시험": "confirm", "정량법": "quant"}  # 생약제제 적용 시험법 종류(6. [별표 6] 생규집_Ⅵ. 생약시험법)
 
 
 @app.route("/api/test_item_search")
@@ -1609,7 +1608,208 @@ def api_test_item_search():
     needles_raw = [w.strip() for w in raw.split(",") if w.strip()]
     if not needles_raw:
         return jsonify([])
-    return jsonify([summary(e) for e in _test_item_matches(needles_raw)])
+    out = []
+    for e in _test_item_matches(needles_raw):
+        d = summary(e)
+        if len(needles_raw) == 1:
+            lim = _item_limit(e, needles_raw[0])
+            if lim:
+                d["limit"] = lim
+        out.append(d)
+    return jsonify(out)
+
+
+# 순도시험에 "가) 납  5 ppm 이하." 처럼 기준 수치가 적힌 시험항목: 목록의 생약 줄 옆에 그 수치("0.3ppm 이하")를 보인다
+LIMIT_TEST_ITEMS = ("이산화황", "납", "비소", "수은", "카드뮴", "벤조피렌", "곰팡이독소")
+_LIMIT_HEAD_RE = r"(?:[가-힣]|\d+)\)[ \t]*"  # ("2) 중금속  가) 납 …" 처럼 같은 줄에 이어지기도 한다)
+_LIMIT_NEXT_RE = re.compile(r"\n[ \t]*(?:[가-힣]|\d+)\)[ \t]")
+_LIMIT_VAL_RE = re.compile(r"([0-9][0-9,]*(?:\.[0-9]+)?)[ \t]*(ppm|ppb|mg/kg)[ \t]*이하")
+
+
+def _purity_limit(e, item):
+    """순도시험에서 그 시험항목(이산화황·납·비소·수은·카드뮴) 줄의 기준 수치를 "0.3ppm 이하" 꼴로. 없으면 ''.
+    "「주사」의 순도시험에 따른다" 처럼 다른 생약의 순도시험을 따르는 품목은 그 생약의 순도시험에서 찾는다."""
+    head = re.compile(_LIMIT_HEAD_RE + re.escape(item) + r"(?![가-힣])")
+    text = _effective_purity_text(e)
+    m = head.search(text)
+    if not m:  # (번호 없이 줄 처음에 "곰팡이독소  총 아플라톡신 …" 으로 시작하는 품목도 있다)
+        m = re.search(r"(?m)^[ \t]*(?:\d+\)[ \t]*중금속[ \t]+)?" + re.escape(item) + r"(?![가-힣])", text)
+    if not m:
+        return ""
+    rest = text[m.end():]
+    nxt = _LIMIT_NEXT_RE.search(rest)
+    seg = rest[: nxt.start()] if nxt else rest
+    vals = _LIMIT_VAL_RE.findall(seg)
+    if vals and item in ("벤조피렌", "곰팡이독소"):
+        # (곰팡이독소: "총 아플라톡신 … 15.0 ppb 이하 (단, 아플라톡신 B1 10.0 ppb 이하)" → 첫 값이 총량, 둘째 값이 B1)
+        num, unit = vals[0]
+        if item == "곰팡이독소" and len(vals) > 1 and vals[1][1] == unit:
+            return f"{num} (B1 {vals[1][0]}) {unit} 이하"  # "15.0 (B1 10.0) ppb 이하" (B1 의 1 은 화면에서 아래첨자)
+        return f"{num}{unit} 이하"
+    if vals:
+        num, unit = vals[-1]
+        return f"{num}{unit} 이하"
+    return ""
+
+
+# 정량법 시험항목: 목록의 생약 줄 오른쪽 끝에 그 생약의 함량 기준("푸에라린 2.0% 이상, 다이드진 0.3% 이상")을 보인다. 기준은 각조 첫머리 정의문("이 약은 정량할 때 환산한 건조물에 대하여 ~ 이상을 함유한다.")에 있다.
+_QUANT_OVERRIDES = {"정제부자": "총 알칼로이드 0.33% 이상", "빌베리열매건조가루": "안토시아닌 2.2% 이상"}  # 정의문 모양이 달라 규칙으로 못 뽑는 품목
+_QUANT_FORMULA_RE = re.compile(r"\s*[(（][^()（）]*[:：][^()（）]*[)）]")  # "(C21H20O9 : 416.38)" 같은 화학식·분자량
+_QUANT_BRACKET_RE = re.compile(r"\s*[\[〔][^\]〕]*[\]〕](?:으?로서|[을를])?")  # "[베르베린염화물으로서]" 같은 풀이
+
+
+def _quant_limit(e):
+    """정량법 함량 기준을 "푸에라린 2.0% 이상, 다이드진 0.3% 이상" 꼴로. 정의문에 없으면 ''."""
+    if e.get("name_only") in _QUANT_OVERRIDES:
+        return _QUANT_OVERRIDES[e["name_only"]]
+    for para in re.split(r"\n+", e.get("definition") or ""):
+        if "함유" not in para or not re.search(r"이상|%|단위", para):
+            continue
+        t = para
+        for marker in ("정량할 때", "환산한 건조물에 대하여"):
+            t = re.sub(r"^.*?" + marker + r"\s*", "", t, count=1)
+        t = _QUANT_FORMULA_RE.sub("", t)
+        t = _QUANT_BRACKET_RE.sub(" ", t)
+        t = re.sub(r"\(N\)|함유량이", "", t)
+        t = re.sub(r"(?<=[가-힣])[을를] (?=\d)", " ", t)  # ("황화수은을 96.0 %" → "황화수은 96.0%")
+        t = re.sub(r"이상이고,", "이상,", t)
+        t = re.sub(r"[을를]?\s*함유하고,?\s*", ", ", t)
+        t = re.sub(r"이상이어야 한다\.?\s*$", "이상", t)
+        t = re.sub(r"[을를]?\s*함유한다\.?\s*$", "", t)
+        t = re.sub(r"(\d)\s*[∼～〜~]\s*(\d)", r"\1~\2", t)
+        t = re.sub(r"(\d)\s*%", r"\1%", t)
+        t = re.sub(r"이상 및 ", "이상, ", t)
+        t = re.sub(r"\s+", " ", t).strip(" .,")
+        t = re.sub(r"(이상|이하)[을를]$", r"\1", t)
+        if re.search(r"\d", t) and len(t) <= 160:
+            return t
+    return ""
+
+
+def _item_limit(e, item):
+    """시험항목 목록의 생약 줄 오른쪽 끝에 보이는 기준 값: 순도시험 기준(LIMIT_TEST_ITEMS) 또는 정량법 함량 기준. 없으면 ''."""
+    if item in LIMIT_TEST_ITEMS:
+        return _purity_limit(e, item)
+    if item == "정량법":
+        return _quant_limit(e)
+    return ""
+
+
+# "대한민국약전 ｢감초｣의 순도시험 1), 2)에 따른다." / "｢주사｣의 순도시험에 따른다." 처럼 다른 생약의 순도시험(의 번호 붙은 항목)을 그대로 따르는 품목
+_PURITY_REF_RE = re.compile(r"[「｢]([^」｣]+)[」｣]\s*의\s*순도시험((?:\s*\d+\)\s*,?)*)")
+_PURITY_TOP_RE = re.compile(r"(?m)^[ \t]*(\d+)\)[ \t]")
+_EFFECTIVE_PURITY_CACHE = {}
+_NAME_FIRST_ENTRY = {}
+
+
+def _purity_top_items(text):
+    """순도시험 본문을 맨 위 번호("1) 이물 … 2) 중금속 …")별 조각으로: {1: "…", 2: "…"} (1부터 차례로 이어지는 번호만). 번호가 없으면 {}."""
+    marks = []
+    for m in _PURITY_TOP_RE.finditer(text):
+        if int(m.group(1)) == len(marks) + 1:
+            marks.append(m.start())
+    items = {}
+    for i, start in enumerate(marks):
+        end = marks[i + 1] if i + 1 < len(marks) else len(text)
+        items[i + 1] = text[start:end]
+    return items
+
+
+def _effective_purity_text(e, _depth=0):
+    """그 품목의 순도시험 본문. 다른 생약의 순도시험(의 지정한 번호 항목)을 따른다고 되어 있으면 그 내용을 뒤에 붙여 돌려준다."""
+    if _depth == 0 and e["id"] in _EFFECTIVE_PURITY_CACHE:
+        return _EFFECTIVE_PURITY_CACHE[e["id"]]
+    if not _NAME_FIRST_ENTRY:
+        for x in ENTRIES:
+            if x.get("name_only"):
+                _NAME_FIRST_ENTRY.setdefault(x["name_only"], x)
+    own = "\n".join(s.get("text", "") for s in e.get("sections", []) if s["label"] == "순도시험")
+    parts = [own]
+    if _depth < 3:
+        for m in _PURITY_REF_RE.finditer(own):
+            ref = _NAME_FIRST_ENTRY.get(m.group(1).strip())
+            if not ref or ref is e:
+                continue
+            ref_text = _effective_purity_text(ref, _depth + 1)
+            nums = [int(n) for n in re.findall(r"(\d+)\)", m.group(2))]
+            if nums:
+                top = _purity_top_items(ref_text)
+                if top:
+                    ref_text = "\n".join(top[n] for n in nums if n in top)
+            parts.append(ref_text)
+    text = "\n".join(p for p in parts if p)
+    if _depth == 0:
+        _EFFECTIVE_PURITY_CACHE[e["id"]] = text
+    return text
+
+
+_TEST_ITEM_IDS_CACHE = {}
+
+
+@app.route("/api/herb_test_items")
+def api_herb_test_items():
+    """시험항목 범위에서 생약명을 검색: 이름 전체가 q 와 일치하는 생약(공정서)마다 그 생약이 들어 있는 시험항목만 돌려준다.
+    item 은 시험항목마다 한 번씩(쉼표로 구분된 낱말들, 순서 = 화면의 시험항목 번호). 결과: [{herb: summary, items: [{idx, limit}]}]"""
+    q = _normalize(request.args.get("q", ""))
+    if not q:
+        return jsonify([])
+    needle_sets = [tuple(w.strip() for w in raw.split(",") if w.strip()) for raw in request.args.getlist("item")]
+    id_sets = []
+    for needles in needle_sets:
+        if needles and needles not in _TEST_ITEM_IDS_CACHE:
+            _TEST_ITEM_IDS_CACHE[needles] = {m["id"] for m in _test_item_matches(list(needles))}
+        id_sets.append(_TEST_ITEM_IDS_CACHE.get(needles, set()))
+    exact = []
+    for e in ENTRIES:  # (생약명 전체가 일치해야 맞는다: 일부만 입력하거나 본문에 우연히 나온 낱말은 맞지 않는다)
+        names = {_normalize(e["name_only"]), _normalize(e["korean_name"]), _normalize(e.get("name_primary", ""))}
+        if q in names:
+            exact.append(e)
+    out = []
+    for e in exact:
+        items = []
+        for idx, ids in enumerate(id_sets):
+            if e["id"] in ids:
+                it = {"idx": idx}
+                if len(needle_sets[idx]) == 1:
+                    lim = _item_limit(e, needle_sets[idx][0])
+                    if lim:
+                        it["limit"] = lim
+                items.append(it)
+        if items:
+            out.append({"herb": summary(e), "items": items})
+        if len(out) >= 40:
+            break
+    return jsonify(out)
+
+
+_LIMIT_DIST_CACHE = {}
+
+
+@app.route("/api/test_item_limit_dist")
+def api_test_item_limit_dist():
+    """이산화황·납·비소·수은·카드뮴 시험항목 줄 오른쪽 끝에 보이는 기준 값 분포: {항목: [["0.3", 418], ["0.7", 15], ...]} (기준 수치가 낮은 값부터).
+    값이 둘 이상일 때만 의미가 있어 하나뿐인 항목은 빈 목록이다. 1.0 과 1 처럼 수치가 같은 값은 합쳐 가장 많이 쓴 표기로 보인다."""
+    if not _LIMIT_DIST_CACHE:
+        for item in LIMIT_TEST_ITEMS:
+            by_val = {}
+            for e in _test_item_matches([item]):
+                lim = _purity_limit(e, item)
+                m = _LIMIT_VAL_RE.search(lim) if lim else None
+                if not m:
+                    continue
+                num = m.group(1)
+                try:
+                    key = float(num.replace(",", ""))
+                except ValueError:
+                    key = num
+                by_val.setdefault(key, {}).setdefault(num, 0)
+                by_val[key][num] += 1
+            rows = []
+            for forms in by_val.values():
+                rows.append([max(forms, key=forms.get), sum(forms.values())])
+            rows.sort(key=lambda r: float(r[0].replace(",", "")) if r[0].replace(",", "").replace(".", "", 1).isdigit() else 0)
+            _LIMIT_DIST_CACHE[item] = rows if len(rows) > 1 else []
+    return jsonify(_LIMIT_DIST_CACHE)
 
 
 _TEST_ITEM_COUNT_CACHE = {}
@@ -1640,26 +1840,13 @@ def _test_item_matches(needles_raw):
                 matches.append(e)
     else:
         for e in ENTRIES:
-            for s in e["sections"]:
-                if s["label"] == "순도시험":
-                    norm_text = _normalize(s.get("text", ""))
-                    if any(_text_has_keyword(norm_text, w) for w in needles_raw):
-                        matches.append(e)
-                        break
-    # 확인시험/정량법은 생약제제에 적용하는 시험법(6. [별표 6] 생규집_Ⅵ. 생약시험법)의 이름도 한 목록에 합친다.
-    # 공정서 생약과 이름이 같은 것은 공정서 항목으로 통일하고, 공정서에 없는 이름만 따로 보탠다.
-    if len(needles_raw) == 1 and needles_raw[0] in PREP_METHOD_KIND_BY_ITEM:
-        kind = PREP_METHOD_KIND_BY_ITEM[needles_raw[0]]
-        listed = {(e["name_only"], e["hanja"]) for e in matches}
-        listed_names = {n for n, _ in listed}
-        for pe in PREP_METHOD_ENTRIES:
-            if pe["method_kind"] != kind:
-                continue
-            covered = bool(pe["names"]) and all(
-                _split_method_name(p) in listed if _split_method_name(p)[1] else p in listed_names for p in pe["names"]
-            )
-            if not covered:
-                matches.append(pe)
+            if any(s["label"] == "순도시험" for s in e["sections"]):
+                # (다른 생약의 순도시험을 따르는 품목은 그 생약의 해당 항목 내용까지 포함해서 찾는다)
+                norm_text = _normalize(_effective_purity_text(e))
+                if any(_text_has_keyword(norm_text, w) for w in needles_raw):
+                    matches.append(e)
+    # (확인시험·정량법도 공정서 생약 — 1. [별표 4] 약전(각조 제2부 생약).hwpx, 2. [별표 3] 생규집_Ⅲ. 각조 제1부.hwpx — 의 생약만 보인다.
+    #  생약제제 시험법(6. [별표 6] 생규집_Ⅵ. 생약시험법)의 이름은 이 목록에 합치지 않는다)
     matches.sort(key=lambda e: e["korean_name"])
     return matches
 
