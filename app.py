@@ -84,6 +84,7 @@ _PARSER_FILES_BY_LABEL = {
     "testmethods": ("parse_test_methods.py", "parse_hwpx.py"),
     "sensory": ("parse_sensory_pdf.py",),
     "case": ("parse_case_pdf.py",),
+    "noticepdf": ("notice_pdf.py",),  # 고시예규 PDF -> 설명창 HTML(notice_pdf.py): 처음 열 때 몇 초 걸려서 결과를 저장해 둔다
 }
 _parser_sig_cache = {}
 
@@ -1920,6 +1921,7 @@ def api_khp_search():
 @app.route("/api/notices")
 def api_notices():
     """'생약규격집·시험항목' 탭의 □ 고시예규 목록: 고시검색 폴더의 파일 이름(확장자 뺀 이름 + 확장자). 폴더를 읽는 것이라 파일을 넣거나 빼면 바로 반영된다."""
+    _notice_prewarm()  # 목록을 여는 때(문서를 누르기 전)에 웹 페이지로 보이는 PDF 를 미리 바꿔 둔다
     items = []
     for e in _notice_entries():
         p = e["path"]
@@ -1936,6 +1938,44 @@ def api_notices():
     resp = jsonify(items)
     resp.headers["Cache-Control"] = "no-cache"
     return resp
+
+
+_notice_conv_lock = threading.Lock()  # PDF 읽기(pymupdf)는 여러 스레드가 동시에 하면 안전하지 않아, 변환은 한 번에 하나씩 한다
+_notice_prewarm_started = False
+
+
+def _notice_pdf_html(path):
+    """웹 페이지로 보이는 고시예규 PDF 의 설명창 HTML. 변환(몇 초)은 처음 한 번만 하고 .parse_cache/ 에 저장해 둔다:
+    서버를 다시 켜거나 일꾼(worker)이 바뀌어도 저장된 것을 읽어 바로 보인다. PDF 나 notice_pdf.py 가 바뀌면 자동으로 다시 바꾼다."""
+    import notice_pdf
+
+    def convert(p):
+        with _notice_conv_lock:
+            return notice_pdf.pdf_to_html(p)
+
+    return _cached_parse("noticepdf", path, convert)
+
+
+def _notice_prewarm():
+    """아직 저장하지 않은 고시예규 PDF 를 백그라운드에서 하나씩 바꿔 저장해 둔다(프로세스마다 한 번). 문서를 누르는 사이에 준비되도록 목록을 열 때 시작한다."""
+    global _notice_prewarm_started
+    if _notice_prewarm_started:
+        return
+    _notice_prewarm_started = True
+
+    def run():
+        for e in _notice_entries():
+            p = e["path"]
+            try:
+                if p.suffix.lower() == ".pdf" and _notice_as_html(p):
+                    _notice_pdf_html(p)
+            except Exception as exc:  # noqa: BLE001
+                print(f"[알림] {p.name} 미리 바꾸기 실패: {exc}")
+
+    try:
+        threading.Thread(target=run, daemon=True, name="notice-prewarm").start()
+    except Exception as exc:  # noqa: BLE001  스레드를 못 만들면 누를 때 바꾼다
+        print(f"[알림] 고시예규 미리 바꾸기를 시작하지 못했습니다: {exc}")
 
 
 def _notice_entries():
@@ -2062,9 +2102,7 @@ def api_notice_doc():
         abort(400)
     try:
         if path.suffix.lower() == ".pdf":
-            import notice_pdf
-
-            html = notice_pdf.pdf_to_html(path)
+            html = _notice_pdf_html(path)
         else:
             html = _notice_html(path)
     except Exception as exc:  # noqa: BLE001
