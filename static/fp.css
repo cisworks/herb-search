@@ -31,7 +31,9 @@
 @media (max-width: 739px) {  /* 폰: 식품별 표(농약: 농약명 | 영문명 | 기준, 동물용의약품: 약품명 | 영문명 | 용도 | 기준) - 글자 크기는 그대로 두고, 표를 설명창 좌우 여백(약 10px씩)까지 넓혀 기준 열을 오른쪽 끝으로 밀고, 이름은 줄바꿈이 최소가 되게 한다 */
   .pest-table.pest-food { width: calc(100% + 20px); margin: 0 -10px; }
   .pest-table.pest-food td, .pest-table.pest-food th { padding-left: 3px; padding-right: 3px; }
-  .pest-table.pest-food th.num { white-space: normal; padding-right: 0; }
+  .pest-table.pest-food th.num { white-space: normal; padding-right: 4px; }  /* 오른쪽 여백 4px: ▲▼ 오른쪽이 칸 끝에서 잘리지 않게 */
+  .pest-table.pest-food th.num .pest-th { gap: 1px; }  /* 제목 "기준(mg/kg)"과 ▲▼ 사이 간격 최소 */
+  .pest-table.pest-food th.num .pest-sortbtn { margin-right: 0; }
   .pest-table.pest-food .pvw { padding-right: 0; }  /* 기호 자리는 --mkw(표에서 가장 넓은 기호 폭, pest.js fitFoodMarks)만큼만 */
   .pest-table.pest-food th.num .pest-thname { line-height: 1.05; }  /* 기준 / (mg/kg) 두 줄 사이 간격 최소 */
   .pest-table.pest-food td.num { padding-right: calc(var(--mkw, 0px) + 2px); }
