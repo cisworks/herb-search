@@ -230,7 +230,7 @@
 /* 통칙·제제총칙·일반정보 탭, 일반시험법 탭의 전체 목록: 팝업이 아니라 검색칸 아래에 늘 펼쳐져 있는 고정 카드(▾ 단추 없음).
    목록이 보이는 동안(탭 .list-card-on)에는 같은 탭의 검색 결과 카드(.results)는 숨는다. 검색어를 입력하면 목록이 숨고 검색 결과가 나온다 */
 .kp-site .combo-dropdown.pinned-list { position: static; margin-top: 48px; margin-bottom: 24px; box-shadow: none; z-index: auto; }
-@media (max-width: 860px) { .kp-site .combo-dropdown.pinned-list { margin-top: 24px; margin-bottom: 12px; } }
+@media (max-width: 860px) { .kp-site .combo-dropdown.pinned-list { margin-top: 24px; margin-bottom: 23px; } }  /* 카드 아래 23px + 왼쪽/오른쪽 화면 사이 10px = 설명창까지 33px */
 /* 카드(목록·검색 결과)의 세로 위치: 검색칸 아래에 선택상자 줄(제목/본문)이 있는 탭(의약품 등, 일반시험법)과 없는 탭(통칙·제제총칙·일반정보)이 같다.
    선택상자 줄이 차지하는 높이(줄 17px + 위 여백 8px = 25px)만큼 카드 위 여백을 줄여, 선택상자 줄이 그 여백 안에 들어가게 한다 */
 @media (min-width: 861px) {  /* PC 화면에서만(모바일은 위 여백이 24px 라 선택상자 줄이 들어가지 않으므로 그대로 둔다) */

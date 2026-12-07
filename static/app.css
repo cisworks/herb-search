@@ -1451,9 +1451,10 @@
        - 카드 사이: 48px -> 33.6px(-30%) -> 23.5px(-30%)
        - 생약명 한 줄 세로폭: 약 46px -> 41.4px(-10%) -> 35.2px(-15%), 위아래 여백 12px -> 9.7px -> 6.6px
        - 검색칸과 첫 카드 사이: 48px -> 24px(-50%)
-       - 마지막 카드와 생약 상세 화면 사이: 44px -> 22px(-50%) (카드 아래 여백 24px -> 12px, 왼쪽/오른쪽 화면 사이 간격 20px -> 10px) */
-    .results { gap: 23.5px; margin-top: 24px; margin-bottom: 12px; }
-    .combo-dropdown.pinned-list { margin-top: 24px; }
+       - 마지막 카드와 생약 상세 화면 사이: 44px -> 22px(-50%) (카드 아래 여백 24px -> 12px, 왼쪽/오른쪽 화면 사이 간격 20px -> 10px)
+         -> 33px(+50%): 목록 카드·검색 결과 카드 모두 카드 아래 여백 23px + 왼쪽/오른쪽 화면 사이 간격 10px (세 사이트 같다) */
+    .results { gap: 23.5px; margin-top: 24px; margin-bottom: 23px; }
+    .combo-dropdown.pinned-list { margin-top: 24px; margin-bottom: 23px; }
     .result-item { padding-top: 6.6px; padding-bottom: 6.6px; }
     .wrap { gap: 10px; }
     /* 카드 안의 '검색 결과가 없습니다.' 칸도 15% 줄인다(위아래 여백: 왼쪽 정렬 12px -> 8.8px, 가운데 정렬 20px -> 15.6px) */
