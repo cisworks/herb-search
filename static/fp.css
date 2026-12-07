@@ -32,12 +32,15 @@
   .pest-table.pest-food { width: calc(100% + 20px); margin: 0 -10px; }
   .pest-table.pest-food td, .pest-table.pest-food th { padding-left: 3px; padding-right: 3px; }
   .pest-table.pest-food th.num { white-space: normal; padding-right: 0; }
-  .pest-table.pest-food td.num { padding-right: 2px; }
+  .pest-table.pest-food .pvw { padding-right: 0; }  /* 기호 자리는 --mkw(표에서 가장 넓은 기호 폭, pest.js fitFoodMarks)만큼만 */
+  .pest-table.pest-food th.num .pest-thname { line-height: 1.05; }  /* 기준 / (mg/kg) 두 줄 사이 간격 최소 */
+  .pest-table.pest-food td.num { padding-right: calc(var(--mkw, 0px) + 2px); }
   .pest-table.pest-food .thbr { display: block; }  /* "기준" 다음에서 줄바꿈: 기준 / (mg/kg) */
   .pest-table.pest-food td.en { overflow-wrap: normal; }
   .pest-table.pest-food td.en.enbrk { overflow-wrap: anywhere; }
   /* 농약 표: 농약명은 줄바꿈 없이 */
   .pest-table.pest-food:not(.vet-food) td:first-child, .pest-table.pest-food:not(.vet-food) td:first-child a { white-space: nowrap; }
+  .pest-table.pest-food:not(.vet-food) td.kobrk, .pest-table.pest-food:not(.vet-food) td.kobrk a { white-space: normal; overflow-wrap: anywhere; }  /* 11자 이상 농약명(벤티아발리카브아이소프로필 등)만 필요할 때 글자 사이에서 */
   /* 동물용의약품 표: 약품명 "A/B/C" 묶음만 "/" 뒤에서 줄바꿈(vet.js 가 <wbr> 를 넣는다). 용도는 최대 두세 줄로 접는다 */
   .pest-table.vet-food td:first-child, .pest-table.vet-food td:first-child a { white-space: normal; word-break: keep-all; }
   .pest-table.vet-food td.kobrk, .pest-table.vet-food td.kobrk a { overflow-wrap: anywhere; }

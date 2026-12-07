@@ -168,6 +168,13 @@
     return `<div class="pest-legend"><b>표시 기호</b>${keys.map(k => `<p><span class="pm-key">${esc(k)}</span><span class="pm-txt">${esc(clean(marks[k]))}</span></p>`).join('')}</div>`;
   }
 
+  // 식품별 표(.pest-food)의 기준 열: 표시 기호(†·T·(E)·(F)·(f)·(R))가 있는 표는 가장 넓은 기호만큼(--mkw)만 오른쪽 안쪽 여백으로 비워 두어 기호가 잘리지 않게 하고, 기호가 없는 표는 수치가 오른쪽 끝에 붙게 한다(폰 CSS: fp.css)
+  window.fitFoodMarks = (table) => {
+    let w = 0;
+    table.querySelectorAll('.pms').forEach((m) => { w = Math.max(w, m.getBoundingClientRect().width); });
+    table.style.setProperty('--mkw', Math.ceil(w) + 'px');
+  };
+
   // 거르기 칸의 검색어: 'ㄱ'·'ㅏ' 처럼 글자가 되다 만 자음·모음만 있으면(한글을 치는 도중) 거르지 않고 전체를 보여 준다
   const JAMO_ONLY = /^[ㄱ-ㆎ\s]+$/;
   const filterQuery = (value, norm) => (JAMO_ONLY.test(value) ? '' : norm(value));
@@ -296,7 +303,8 @@
         btn.hidden = !on;
         btn.textContent = on && sort.dir < 0 ? '▼' : '▲';  // (보이지 않는 열에도 글자를 넣어 두어 같은 자리를 차지하게 한다)
       });
-      tb.innerHTML = rows.map(it => `<tr data-ko="${esc(it.ko)}" data-en="${esc(it.en)}"><td><a href="#" class="pest-link" data-id="${it.id}">${esc(it.ko)}</a></td><td class="en${/[^\s-]{13,}/.test(it.en) ? ' enbrk' : ''}">${esc(it.en)}</td><td class="num">${valueHtml(it.val, it.mark, d.marks)}</td></tr>`).join('');
+      tb.innerHTML = rows.map(it => `<tr data-ko="${esc(it.ko)}" data-en="${esc(it.en)}"><td${it.ko.length >= 11 ? ' class="kobrk"' : ''}><a href="#" class="pest-link" data-id="${it.id}">${esc(it.ko)}</a></td><td class="en${/[^\s-]{13,}/.test(it.en) ? ' enbrk' : ''}">${esc(it.en)}</td><td class="num">${valueHtml(it.val, it.mark, d.marks)}</td></tr>`).join('');
+      window.fitFoodMarks(tb.closest('table'));
       applyFilter();
       positionDetailResizer();  // 표를 채운 뒤 설명창 너비가 달라지므로 너비 조절선(양쪽 모서리) 위치를 다시 맞춘다
     };

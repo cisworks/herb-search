@@ -327,6 +327,7 @@
         btn.textContent = on && sort.dir < 0 ? '▼' : '▲';
       });
       tb.innerHTML = rows.map(it => `<tr data-ko="${esc(it.ko)}" data-en="${esc(it.en)}"><td${/[^\s/]{8,}/.test(it.ko) ? ' class="kobrk"' : ''}><a href="#" class="fp-lnk vet-drug-link" data-id="${it.id}">${esc(it.ko).replace(/\//g, '/<wbr>')}</a></td><td class="en${/[^\s/-]{12,}/.test(it.en) ? ' enbrk' : ''}">${esc(it.en).replace(/\//g, '/<wbr>')}</td><td>${esc(it.cat)}</td><td class="num">${valueHtml(it.val, it.mark, d.marks)}</td></tr>`).join('');
+      window.fitFoodMarks(tb.closest('table'));
       applyFilter();
     };
     filterEl.addEventListener('input', applyFilter);
