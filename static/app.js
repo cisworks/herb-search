@@ -1438,10 +1438,12 @@ detailBox.addEventListener('input', (ev) => {
   const empty = wrap.nextElementSibling;
   if (empty && empty.classList.contains('nd-filter-empty')) empty.hidden = !!shown;
 });
-// 긴 표(.nd-filter 아래의 표)를 위로 스크롤해 머리행이 화면 위로 지나가면 머리행을 화면 맨 위에 고정해 보인다.
+// 긴 표(.nd-filter 아래의 표, 한약처방 목록 표 .nd-list)를 위로 스크롤해 머리행이 화면 위로 지나가면 머리행을 화면 맨 위에 고정해 보인다.
 // (표 상자가 가로 스크롤 칸이라 CSS sticky 는 쓸 수 없어 복사한 머리행을 position:fixed 로 띄운다. 가로로 밀어 보면 같이 밀린다)
 function ndStickyHead() {
-  detailBox.querySelectorAll('.nd-filter + .nd-tblwrap').forEach(wrap => {
+  const wraps = new Set(detailBox.querySelectorAll('.nd-filter + .nd-tblwrap'));
+  detailBox.querySelectorAll('.nd-tblwrap > .nd-list').forEach(t => wraps.add(t.parentElement));
+  wraps.forEach(wrap => {
     const table = wrap.querySelector('table');
     const head = table && table.rows[0];
     let fh = wrap._ndFh;
