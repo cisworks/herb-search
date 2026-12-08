@@ -256,7 +256,10 @@ def _para_html(text):
     for rx, level in _LEVEL_RES:
         lm = rx.match(text)
         if lm:  # 번호(머리글)와 설명글을 칸으로 나눠, 설명글이 여러 줄이어도 다음 줄이 첫 줄 설명글과 같은 세로선에서 시작하게 한다
-            return f'<p class="nd-p nd-i{level}"><span class="nd-mk">{escape(lm.group(1))}</span><span class="nd-tx">{escape(text[lm.end():])}</span></p>'
+            mk = lm.group(1)
+            # 번호와 본문 사이 간격을 9px 로 같게 하려고(css) 번호 모양별로 칸 폭을 달리한다: ① 같은 동그라미 숫자(nd-mk-c), "10." 처럼 긴 번호(nd-mk-w: 칸보다 넓어 본문에 붙으므로 왼쪽으로 내민다)
+            wide = " nd-mk-c" if re.fullmatch(r"[①-⑳]", mk) else " nd-mk-w" if len(mk) >= 3 else ""
+            return f'<p class="nd-p nd-i{level}"><span class="nd-mk{wide}">{escape(mk)}</span><span class="nd-tx">{escape(text[lm.end():])}</span></p>'
     return f'<p class="nd-p">{t}</p>'
 
 

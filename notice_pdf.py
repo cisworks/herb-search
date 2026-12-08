@@ -583,6 +583,67 @@ def _legal_lines(pg):
     return out
 
 
+def _dotted_boxes(pg):
+    """쪽에 점선(아주 짧은 선 조각을 이어 그린 것)으로 그려진 사각형 테두리 자리 [(x0, y0, x1, y1)]. 가로·세로 점선이 네 변을 이룰 때만 상자로 본다."""
+    vs, hs = {}, {}
+    for dr in pg.get_drawings():
+        if dr["type"] != "s" or len(dr["items"]) != 1 or dr["items"][0][0] != "l":
+            continue
+        r = dr["rect"]
+        if r.width <= 0.3 and 0.2 <= r.height <= 2.5:
+            vs.setdefault(round(r.x0), []).append((r.y0, r.y1))
+        elif r.height <= 0.3 and 0.2 <= r.width <= 2.5:
+            hs.setdefault(round(r.y0), []).append((r.x0, r.x1))
+    vcl = {x: (min(a for a, _ in s), max(b for _, b in s)) for x, s in vs.items() if len(s) >= 12}  # 세로 점선: x -> (위, 아래)
+    hcl = {y: (min(a for a, _ in s), max(b for _, b in s)) for y, s in hs.items() if len(s) >= 12}
+    out = []
+    for xl in sorted(vcl):
+        for xr in sorted(vcl):
+            if xr - xl < 80:
+                continue
+            for yt in sorted(hcl):
+                for yb in sorted(hcl):
+                    if yb - yt < 20:
+                        continue
+                    if (all(vcl[x][0] <= yt + 3 and vcl[x][1] >= yb - 3 for x in (xl, xr))
+                            and all(hcl[y][0] <= xl + 3 and hcl[y][1] >= xr - 3 for y in (yt, yb))):
+                        out.append((xl, yt, xr, yb))
+    return out
+
+
+_ART_OPEN = re.compile(r"^제\s*\d+\s*조(?:의\s*\d+)?\s*\([^)]*$")  # "제2조(한약재 … 적용" (제목의 괄호가 줄 끝에서 안 닫힌 조 줄)
+
+
+def _join_art_titles(lines):
+    """괄호 제목이 줄바꿈으로 갈라진 조 제목("제2조(… 적용" / "례) 본문…")은 닫는 괄호까지를 제목 줄에 붙여, 제목(굵게)과 본문이 나뉘게 한다."""
+    for i in range(len(lines) - 1):
+        a, b = lines[i], lines[i + 1]
+        if not _ART_OPEN.match(a["text"]):
+            continue
+        k = b["text"].find(")")
+        if not 0 <= k <= 12:
+            continue
+        n = k + 1 + (len(b["segs"][0][0]) - len(b["segs"][0][0].lstrip()) if b["segs"] else 0)  # (앞 공백은 머리말에 들어가지 않는다)
+        head, rest, left = [], [], n
+        for t, st in b["segs"]:
+            if left >= len(t):
+                head.append((t, st))
+                left -= len(t)
+            elif left > 0:
+                head.append((t[:left], st))
+                rest.append((t[left:], st))
+                left = 0
+            else:
+                rest.append((t, st))
+        a["segs"] = a["segs"] + head
+        a["text"] = _WS.sub(" ", "".join(t for t, _ in a["segs"])).strip()
+        b["segs"] = rest
+        b["text"] = _WS.sub(" ", "".join(t for t, _ in rest)).strip()
+        if not b["text"]:
+            b["text"] = ""
+    return [l for l in lines if l["text"]]
+
+
 def _picture_rects(pg):
     """쪽에 들어 있는 그림(래스터 이미지) 자리. 글자를 그림으로 넣은 작은 조각은 빼고, 세로로 겹치는 그림은 하나로 묶는다. [(x0, y0, x1, y1)]"""
     boxes = []
@@ -655,6 +716,7 @@ def _legal_html(path):
         return _cache[key]
     pages = []  # [(쪽 번호, 서식 쪽이면 그림 html, 글줄들)]
     figs_by_page = {}  # 쪽 번호 -> [(그림 위 y, 그림 html)]
+    boxes_by_page = {}  # 쪽 번호 -> [점선 사각형 (x0, y0, x1, y1)]
     with pymupdf.open(path) as doc:
         form_run = False
         for pno, pg in enumerate(doc, 1):
@@ -671,6 +733,8 @@ def _legal_html(path):
                 if rects:
                     lines = [l for l in lines if not any(_in(r, (l["x0"] + l["x1"]) / 2, (l["y0"] + l["y1"]) / 2, 1) for r in rects)]
                     figs_by_page[pno] = [(r[1], _figure_html(pg, r, dpi=170).replace('<img class="nd-fig"', '<img class="nd-fig" data-w="%.1f"' % (r[2] - r[0]), 1)) for r in rects]  # (그림 너비 pt 는 나중에 본문 글자 크기에 맞춰 em 으로 바꾼다)
+                lines = _join_art_titles(lines)
+                boxes_by_page[pno] = _dotted_boxes(pg)  # 점선 사각형 테두리 안의 글(예: 개정 전 부칙)은 상자로 묶는다
                 pages.append((pno, None, lines))
     stats = []
     for _, img, ls in pages:  # 쪽마다 글줄이 가득 찼을 때의 오른쪽 끝(쪽마다 글 폭이 다른 문서가 있다)
@@ -733,21 +797,41 @@ def _legal_html(path):
     body_started = False  # 첫 쪽의 제목·제정개정 이력 다음부터 본문
     title_done = False
     annex_sub = -1  # [별표] 제목줄 바로 아래의 가운데 맞춤 제목줄 수(-1: 해당 없음)
+    open_box = None  # 점선 상자 안의 글을 모으는 중이면 그 상자의 번호
+
+    def close_box():
+        nonlocal open_box
+        if open_box is not None:
+            flush()
+            out.append("</div>")
+            open_box = None
+
     for pno, img, lines in pages:
         if img is not None:
             flush()
+            close_box()
             out.append(img)
             body_started = True
             continue
+        close_box()  # 상자는 쪽을 넘지 않는다
+        boxes = boxes_by_page.get(pno, [])
         flow = [(l["y0"], 0, l) for l in lines] + [(y, 1, h) for y, h in figs_by_page.get(pno, [])]
         flow.sort(key=lambda it: (it[0], it[1]))
         for _y, is_fig, ln in flow:
             if is_fig:
                 flush()
+                close_box()
                 out.append(ln)
                 body_started = True
                 annex_sub = 0
                 continue
+            bi = next((i for i, b in enumerate(boxes) if _in(b, (ln["x0"] + ln["x1"]) / 2, (ln["y0"] + ln["y1"]) / 2, 2)), None)
+            if bi != open_box:
+                flush()
+                close_box()
+                if bi is not None:
+                    out.append('<div class="nd-box nd-box-d">')
+                    open_box = bi
             text = ln["text"]
             if annex_sub >= 0 and annex_sub < 3 and ln["x0"] > 100 and len(text) <= 60 and abs((ln["x0"] + ln["x1"]) / 2 - ln["pw"] / 2) < 25 and not _LMARK.match(text):
                 flush()  # 별표 제목줄 바로 아래의 가운데 맞춤 줄: 가운데 정렬(첫 줄은 굵게)
@@ -792,6 +876,7 @@ def _legal_html(path):
             if kind is None and last_item and last_item[2] == len(out) and ln["x0"] > last_item[1] + 3:
                 cur["cont"] = last_item[0]  # 개요 항목 바로 뒤에 들여 쓰기로 시작하는 문단: 그 항목의 글(번호 뒤)에 맞춘다
     flush()
+    close_box()
     html = '<div class="notice-doc nd-pdf nd-legal">' + "".join(out) + "</div>"
     sizes = Counter(round(l["size"]) for _, img, ls in pages if img is None for l in ls if len(l["text"]) >= 10)
     body_pt = sizes.most_common(1)[0][0] if sizes else 12

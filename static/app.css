@@ -376,6 +376,23 @@
   .notice-doc .nd-c3 { margin-left: 6.25em; }
   .notice-doc .nd-c4 { margin-left: 8.05em; }
   .notice-doc .nd-c5 { margin-left: 9.85em; }
+  /* 법조문(PDF 를 바꾼 고시·예규) 개요: 1. 은 ① 항보다 조금 더 들여 쓰고, 번호와 본문 사이 간격은 절반으로 줄인다(번호 칸 1.7em+간격 0.35em -> 1.1em+0.3em) */
+  .notice-doc.nd-legal .nd-i1, .notice-doc.nd-legal .nd-i2, .notice-doc.nd-legal .nd-i3, .notice-doc.nd-legal .nd-i4, .notice-doc.nd-legal .nd-i5 { gap: 0.3em; }
+  .notice-doc.nd-legal .nd-mk { min-width: 1.1em; }
+  .notice-doc.nd-legal .nd-i1 { margin-left: 1.2em; }
+  .notice-doc.nd-legal .nd-c1 { margin-left: 2.6em; }
+  .notice-doc.nd-legal .nd-c2 { margin-left: 3.8em; }
+  .notice-doc.nd-legal .nd-c3 { margin-left: 5.6em; }
+  .notice-doc.nd-legal .nd-c4 { margin-left: 7.4em; }
+  .notice-doc.nd-legal .nd-c5 { margin-left: 9.2em; }
+  /* hwpx 로 만든 고시(한약처방 규정): ②·1.·가. 어느 번호든 번호 글자 끝과 본문 사이 간격을 9px(0.5625em)로 같게 한다. 번호 칸 폭 = 번호 글자 폭 + 9px: 1. 12.3px -> 1.33em, ② 16px -> 1.56em, 가. 19.5px -> 1.78em (글자 크기 16px 기준) */
+  .notice-doc:not(.nd-pdf) .nd-i1, .notice-doc:not(.nd-pdf) .nd-i2 { gap: 0; }
+  .notice-doc:not(.nd-pdf) .nd-i1 .nd-mk { min-width: 1.33em; }
+  .notice-doc:not(.nd-pdf) .nd-i1 .nd-mk-c { min-width: 1.56em; }
+  .notice-doc:not(.nd-pdf) .nd-i2 .nd-mk { min-width: 1.78em; }
+  .notice-doc:not(.nd-pdf) .nd-i1 .nd-mk-w { margin: 0 0.55em 0 -0.55em; }  /* 10. 11. 처럼 긴 번호(칸보다 넓다): 왼쪽으로 내밀어 본문 시작 자리는 그대로, 간격 9px */
+  .notice-doc:not(.nd-pdf) .nd-c1 { margin-left: 1.93em; }  /* 번호 아래 이어지는 문단: 본문 시작 자리(항목 왼쪽 0.6em + 번호 칸) */
+  .notice-doc:not(.nd-pdf) .nd-c2 { margin-left: 4.18em; }
   /* [별표 N] 제목 블록: [별표 1] 총 칙 (제4조 제1항 관련) */
   .notice-doc .nd-annex { margin: 30px 0 10px; }
   .notice-doc .nd-annex-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin: 0 0 14px; padding: 9px 14px; font-size: 1em; background: #eef3ee; border-left: 4px solid var(--main); border-radius: 0 6px 6px 0; }
@@ -427,6 +444,7 @@
   .notice-doc.nd-pdf .nd-ind { margin-left: 2.4em; }
   .notice-doc.nd-pdf .nd-box { margin: 12px 0; padding: 10px 14px 6px; background: #ffffd5; border: 1.5px dashed #8a948a; border-radius: 6px; }  /* 원문의 노란 상자(#ffffd5) */
   .notice-doc.nd-pdf .nd-box-y { border: 1px solid #b9b27a; }
+  .notice-doc.nd-pdf .nd-box-d { margin: 14px 0; padding: 10px 14px 6px; background: none; border: 1px dotted #555; border-radius: 0; }  /* 원문의 점선 사각형 테두리(개정 전 부칙 등): 바탕색 없이 점선 */
   .notice-doc.nd-pdf .nd-figwrap { max-width: 100%; margin: 10px 0; text-align: center; overflow-x: auto; }
   .notice-doc.nd-pdf .nd-fig { max-width: 100%; height: auto; }
   .notice-doc.nd-pdf .nd-formpage { margin: 14px 0; border: 1px solid var(--border); border-radius: 4px; }  /* 서식 쪽: 쪽 모양 그대로 그림으로 */
