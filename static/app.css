@@ -472,12 +472,19 @@
   .notice-doc.nd-pdf .nd-di { display: inline-block; text-align: right; }
   .notice-doc.nd-pdf .nd-df { display: inline-block; text-align: left; }
   .notice-doc.nd-pdf .nd-num { text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .notice-doc.nd-pdf .nd-tbl th { line-height: 1.2; }  /* 머리행이 두 줄일 때(ADI / mg/kg b.w./day) 줄 간격을 좁게 */
+  .notice-doc .nd-floathead { position: fixed; top: 0; z-index: 20; overflow: hidden; box-shadow: 0 2px 4px rgba(0,0,0,.12); }  /* 긴 표의 머리행 고정(app.js ndStickyHead) */
+  .notice-doc .nd-floathead[hidden] { display: none; }
+  .notice-doc .nd-floathead .nd-tbl { margin: 0; table-layout: fixed; }
   .notice-doc.nd-pdf .nd-tbl td { vertical-align: middle; }  /* 줄바꿈한 칸이 있으면 같은 줄의 다른 칸 값은 세로 가운데 */
   .notice-doc.nd-pdf .nd-eg { display: flex; align-items: flex-start; gap: 0.6em; margin: 8px 0 8px 2.4em; }  /* "예)" 는 표 왼쪽에 붙는다 */
   .notice-doc.nd-pdf .nd-eg-l { flex: none; padding-top: 4px; }
   .notice-doc.nd-pdf .nd-eg .nd-tblwrap { margin: 0; }
   /* 직접 쓴 수식: 분수 */
   .notice-doc.nd-pdf .nd-formula { margin: 10px 0; text-align: center; font-family: "Times New Roman", "Batang", serif; font-size: 1.2em; }
+  .notice-doc.nd-pdf .nd-i2 .nd-mk-c { min-width: 1.394em; }  /* 해설서: ① 와 본문 사이 간격을 가) 와 본문 사이 간격(11.9px)과 같게: 번호 칸 1.7em -> 1.394em (① 글자 폭 16px 기준) */
+  .notice-doc.nd-pdf .nd-legend { width: fit-content; max-width: 100%; margin: 0 auto 1.94em; font-size: 0.9em; }  /* 아래 공백줄 1개(본문 한 줄 높이 약 28px) */  /* 계산식 범례(ADI·M·MDD): 글자 10% 작게, 묶음을 가운데에 두고 줄은 같은 시작점(왼쪽 맞춤) */
+  .notice-doc.nd-pdf .nd-legend .nd-p { margin-left: 0; }
   .notice-doc.nd-pdf .nd-fx { display: inline-flex; flex-direction: column; align-items: center; line-height: 1.35; }
   .notice-doc.nd-pdf .nd-fn { padding: 0 0.5em; border-bottom: 1.5px solid currentColor; }
   .notice-doc.nd-pdf .nd-fd { padding: 0 0.5em; }

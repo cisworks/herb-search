@@ -1438,6 +1438,39 @@ detailBox.addEventListener('input', (ev) => {
   const empty = wrap.nextElementSibling;
   if (empty && empty.classList.contains('nd-filter-empty')) empty.hidden = !!shown;
 });
+// 긴 표(.nd-filter 아래의 표)를 위로 스크롤해 머리행이 화면 위로 지나가면 머리행을 화면 맨 위에 고정해 보인다.
+// (표 상자가 가로 스크롤 칸이라 CSS sticky 는 쓸 수 없어 복사한 머리행을 position:fixed 로 띄운다. 가로로 밀어 보면 같이 밀린다)
+function ndStickyHead() {
+  detailBox.querySelectorAll('.nd-filter + .nd-tblwrap').forEach(wrap => {
+    const table = wrap.querySelector('table');
+    const head = table && table.rows[0];
+    let fh = wrap._ndFh;
+    const r = table && !table.hidden ? table.getBoundingClientRect() : null;
+    const hh = head ? head.getBoundingClientRect().height : 0;
+    const show = !!(r && head && r.top < 0 && r.bottom > hh + 4);
+    if (!show) { if (fh) fh.hidden = true; return; }
+    if (!fh) {
+      fh = document.createElement('div');
+      fh.className = 'nd-floathead';
+      fh.setAttribute('aria-hidden', 'true');
+      fh.innerHTML = '<table class="' + table.className + '"></table>';
+      fh.firstChild.appendChild(head.cloneNode(true));
+      wrap.closest('.notice-doc').appendChild(fh);
+      wrap._ndFh = fh;
+    }
+    const wr = wrap.getBoundingClientRect();
+    const ft = fh.firstChild;
+    ft.style.width = table.offsetWidth + 'px';
+    [...head.cells].forEach((c, i) => { if (ft.rows[0].cells[i]) ft.rows[0].cells[i].style.width = c.getBoundingClientRect().width + 'px'; });
+    ft.style.transform = 'translateX(' + (-wrap.scrollLeft) + 'px)';
+    fh.style.left = wr.left + 'px';
+    fh.style.width = wrap.clientWidth + 'px';
+    fh.hidden = false;
+  });
+}
+window.addEventListener('scroll', ndStickyHead, { passive: true });
+window.addEventListener('resize', ndStickyHead);
+detailBox.addEventListener('scroll', ndStickyHead, true);
 
 // 고시·예규 내용 보기: PDF 는 PDF 보기(관능검사해설서와 같은 방식), hwpx 는 글과 표를 읽어 설명창에 보인다(서버 /api/notice_doc)
 async function showNotice(n, opts = {}) {

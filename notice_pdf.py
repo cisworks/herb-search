@@ -170,7 +170,7 @@ def _numlike(s):
     return bool(re.fullmatch(r"[\d.,\s]*", s or ""))
 
 
-def _table_html(rows, header, cls):
+def _table_html(rows, header, cls, hfill=None):
     rows = [r for r in rows if any(c for c in r)]
     if not rows:
         return ""
@@ -193,7 +193,7 @@ def _table_html(rows, header, cls):
     if head:
         def th(i, c):
             h = re.sub(r"^ADI ", "ADI<br>", escape(c))  # 'ADI mg/kg b.w./day' 는 ADI 에서 줄을 바꾼다
-            return "<th>" + h + "</th>"
+            return ('<th style="background:%s">' % hfill if hfill else "<th>") + h + "</th>"  # (머리행 바탕색: 원문 표의 머리행 색)
         out.append("<tr>" + "".join(th(i, c) for i, c in enumerate(head)) + "</tr>")
 
     def td(i, c):
@@ -245,7 +245,7 @@ def _paragraphs(lines, page, cfg):
             mk = m.group(1)
             body = _segs_html(_strip_marker(segs, m.end()))
             lvl = 2 if re.fullmatch(r"[①-⑳]|-", mk) else 1
-            out.append((cur["y0"], '<p class="nd-p nd-i%d"><span class="nd-mk">%s</span><span class="nd-tx">%s</span></p>' % (lvl, escape(mk), body)))
+            out.append((cur["y0"], '<p class="nd-p nd-i%d"><span class="nd-mk%s">%s</span><span class="nd-tx">%s</span></p>' % (lvl, " nd-mk-c" if re.fullmatch(r"[①-⑳]", mk) else "", escape(mk), body)))  # (nd-mk-c: ① 같은 동그라미 숫자 - 번호-본문 간격을 가) 와 같게 하려고 css 에서 칸 폭을 줄인다)
         else:
             cls = "nd-p nd-ind" if first["lead"] >= 6 and not m else "nd-p"
             out.append((cur["y0"], '<p class="%s">%s</p>' % (cls, _segs_html(segs))))
@@ -354,6 +354,25 @@ def toc(path):
         _cache[key] = _toc_entries(lines)
     return _cache[key]
 
+def _header_fill(pg, bbox):
+    """표 맨 위 행(머리행) 뒤에 깔린 바탕색(원문의 머리행 색) "#rrggbb". 없거나 흰색·노란 상자색이면 None."""
+    cnt = {}
+    for dr in pg.get_drawings():
+        fl = dr.get("fill")
+        r = dr["rect"]
+        if not fl or r.width < 20 or not (6 < r.height < 45):
+            continue
+        if abs(r.y0 - bbox[1]) > 4 or r.x0 < bbox[0] - 3 or r.x1 > bbox[2] + 3:
+            continue
+        col = tuple(round(c * 255) for c in fl)
+        if min(col) >= 250 or col == (255, 255, 213):
+            continue
+        cnt[col] = cnt.get(col, 0) + 1
+    if not cnt:
+        return None
+    return "#%02x%02x%02x" % max(cnt, key=cnt.get)
+
+
 def _page_items(doc, cfg, pno):
     """한 쪽의 내용을 [(y0, 종류, 값)] 으로 (위에서 아래 순서)."""
     pg = doc[pno - 1]
@@ -371,7 +390,7 @@ def _page_items(doc, cfg, pno):
                 continue  # 다른 표를 감싸는 큰 틀(상자)은 표로 보지 않는다
             if any(_in(f, (b[0] + b[2]) / 2, (b[1] + b[3]) / 2) for f in figs):
                 continue
-            tables.append({"bbox": b, "rows": [[_clean_cell(c) for c in r] for r in t.extract()]})
+            tables.append({"bbox": b, "rows": [[_clean_cell(c) for c in r] for r in t.extract()], "hfill": _header_fill(pg, b)})
     lines = []
     for blk in pg.get_text("dict")["blocks"]:
         if blk.get("type") != 0:
@@ -435,7 +454,7 @@ def _merge_tables(seq, cfg):
                     continue
             result.extend(held)
             held = []
-            result.append((page, y, "table", {"rows": list(part), "header": has_head, "ncol": ncol, "y0": val["bbox"][1], "bottom": val["bbox"][3], "page": page}))
+            result.append((page, y, "table", {"rows": list(part), "header": has_head, "ncol": ncol, "y0": val["bbox"][1], "bottom": val["bbox"][3], "page": page, "hfill": val.get("hfill")}))
     result.extend(held)
     return result
 
@@ -465,7 +484,12 @@ def pdf_to_html(path):
     for page, y, kind, val in _merge_tables(seq, cfg):
         if kind == "table":
             cls = "nd-tbl" if page in cfg["plain_tables"] or val["ncol"] <= 2 else "nd-tbl nd-list"
-            h = _table_html(val["rows"], val["header"], cls)
+            m_unit = re.fullmatch(r'<p class="nd-rev">\(단위: (\w+)\)</p>', entries[-1][2]) if entries else None
+            if m_unit and val["header"] and val["rows"][0][-1] == "일일 복용량":
+                # 표 위의 "(단위: g)" 줄은 없애고 머리글을 "일일 복용량(g)" 으로 한다
+                entries.pop()
+                val["rows"][0][-1] = "일일 복용량(%s)" % m_unit.group(1)
+            h = _table_html(val["rows"], val["header"], cls, val.get("hfill"))
             if entries and entries[-1][2] == '<p class="nd-p">예)</p>':  # "예)" 는 바로 뒤의 표 왼쪽에 붙인다
                 page, y = entries.pop()[:2]
                 h = '<div class="nd-eg"><span class="nd-eg-l">예)</span>' + h + "</div>"
@@ -474,6 +498,7 @@ def pdf_to_html(path):
         entries.append((page, y, h))
     out = []
     open_box = None
+    after_circle = False
     for page, y, h in entries:
         want = None
         for box in cfg["boxes"]:
@@ -486,10 +511,22 @@ def pdf_to_html(path):
             if want:
                 out.append('<div class="%s">' % want[4])
             open_box = want
+        if h.startswith('<p class="nd-p nd-i1"><span class="nd-mk">○</span>'):
+            after_circle = True  # ○ 항목 바로 아래에 이어지는 1) 2) 3) 항목은 한 단계 들여 쓴다
+        elif after_circle and re.match(r'<p class="nd-p nd-i1"><span class="nd-mk">\d+\)</span>', h):
+            h = h.replace("nd-i1", "nd-i2", 1)
+        elif after_circle and re.match(r'<p class="nd-p nd-(?:i[2-9]|c\d)', h):
+            if h.startswith('<p class="nd-p nd-i2"><span class="nd-mk">-</span>'):
+                h = h.replace("nd-i2", "nd-i3", 1)  # 1) 4) 아래의 "-" 항목은 한 단계 더 들여 쓴다
+            pass  # 1) 4) 사이의 "-" 항목·이어지는 문단은 ○ 묶음이 계속되는 것: 뒤의 5) 도 들여 쓴다
+        else:
+            after_circle = False
         out.append(h)
     if open_box:
         out.append("</div>")
     html = '<div class="notice-doc nd-pdf">' + "".join(out) + "</div>"
+    # 계산식 아래 범례(ADI / M / MDD 설명 세 줄)는 한 묶음으로: 가장 긴 줄(ADI:)이 가운데 오고 나머지 줄은 그 줄의 시작점에 맞춘다(css)
+    html = re.sub(r'((?:<p class="nd-p(?: nd-ind)?">(?:ADI|M|MDD): [^<]*</p>){3})', r'<div class="nd-legend">\1</div>', html)
     if len(_cache) > 8:
         _cache.clear()
     _cache[key] = html
