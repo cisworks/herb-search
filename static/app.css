@@ -447,7 +447,7 @@
   .notice-doc.nd-pdf .nd-sec1 { padding: 8px 14px; font-size: 1.12em; color: var(--main-dark); background: #eef3ee; border-left: 4px solid var(--main); border-radius: 0 6px 6px 0; }
   .notice-doc.nd-pdf .nd-sec2 { padding-bottom: 3px; font-size: 1.05em; color: var(--main-dark); border-bottom: 1px solid var(--border); }
   .notice-doc.nd-pdf .nd-ind { margin-left: 2.4em; }
-  .notice-doc.nd-pdf .nd-box { margin: 12px 0; padding: 10px 14px 6px; background: #ffffd5; border: 1.5px dashed #8a948a; border-radius: 6px; }  /* 원문의 노란 상자(#ffffd5) */
+  .notice-doc.nd-pdf .nd-box { margin: 12px 0; padding: 10px 14px 6px; background: #ffffd5; border: 1px solid #b9b27a; border-radius: 6px; }  /* 원문의 노란 상자(#ffffd5): 얇은 실선 테두리 */
   .notice-doc.nd-pdf .nd-box-y { border: 1px solid #b9b27a; }
   .notice-doc.nd-pdf .nd-box-d { margin: 14px 0; padding: 10px 14px 6px; background: none; border: 1px dotted #555; border-radius: 0; }  /* 원문의 점선 사각형 테두리(개정 전 부칙 등): 바탕색 없이 점선 */
   .notice-doc.nd-pdf .nd-figwrap { max-width: 100%; margin: 10px 0; text-align: center; overflow-x: auto; }

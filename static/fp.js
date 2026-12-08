@@ -786,7 +786,8 @@ function showDetailBox() {
 // 설명창을 연다: 좁은 화면은 설명창 위치로, PC 는 페이지가 아래로 내려가 있으면 맨 위로 부드럽게 스크롤한다(pest.js 도 쓴다)
 function _showDetailBox() {
   showDetailBox();
-  if (window.matchMedia('(max-width: 860px)').matches) detailBox.scrollIntoView({ behavior: _showDetailBox.instant ? 'instant' : 'smooth', block: 'start' });
+  // (생약·약전 검색과 같게 설명창 바깥 틀(#detailWrap)을 맨 위로 올린다: 아이패드 세로에서는 #detailWrap 의 scroll-margin-top 만큼 위에 여백이 남는다)
+  if (window.matchMedia('(max-width: 860px)').matches) (document.getElementById('detailWrap') || detailBox).scrollIntoView({ behavior: _showDetailBox.instant ? 'instant' : 'smooth', block: 'start' });
   else if (detailBox.getBoundingClientRect().top < 0) window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 function hideDetail() {
