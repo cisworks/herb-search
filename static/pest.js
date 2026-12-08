@@ -411,8 +411,8 @@
     closeDropdown();
     input.value = name;
     done = true;
-    doSearch(name);
-    openRow(row);
+    // 결과 카드가 먼저 자리를 잡은 뒤에 설명창을 연다(설명창이 먼저 열려 스크롤한 뒤 카드가 위에 끼어들면 설명창이 밀려 내려가 중간에 멈춰 보인다)
+    Promise.resolve(doSearch(name)).catch(() => {}).then(() => openRow(row));
   });
 
   // ---- 검색칸·범위·▾ ------------------------------------------------------------

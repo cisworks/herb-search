@@ -787,7 +787,16 @@ function showDetailBox() {
 function _showDetailBox() {
   showDetailBox();
   // (생약·약전 검색과 같게 설명창 바깥 틀(#detailWrap)을 맨 위로 올린다: 아이패드 세로에서는 #detailWrap 의 scroll-margin-top 만큼 위에 여백이 남는다)
-  if (window.matchMedia('(max-width: 860px)').matches) (document.getElementById('detailWrap') || detailBox).scrollIntoView({ behavior: _showDetailBox.instant ? 'instant' : 'smooth', block: 'start' });
+  // 설명창이 화면 높이만큼 길면 맨 위로 끌어올리고, 그보다 짧으면 설명창 전체가 보이게 설명창 끝이 화면 아래에 닿도록만 올린다
+  if (window.matchMedia('(max-width: 860px)').matches) {
+    const behavior = _showDetailBox.instant ? 'instant' : 'smooth';
+    // (표를 이어서 채우는 화면이 있어서 호출한 쪽이 내용을 다 채운 뒤에 길이를 재도록 한 틱 미룬다)
+    Promise.resolve().then(() => {
+      const wrap = document.getElementById('detailWrap') || detailBox;
+      const long = wrap.getBoundingClientRect().height >= window.innerHeight - 13;
+      wrap.scrollIntoView({ behavior, block: long ? 'start' : 'end' });
+    });
+  }
   else if (detailBox.getBoundingClientRect().top < 0) window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 function hideDetail() {
