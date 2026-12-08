@@ -304,24 +304,53 @@ def _toc_entries(lines):
     return out
 
 
+def _page_shift(doc):
+    """설정(DOCS)의 쪽 번호는 표지·목차 쪽이 있는 원문 기준(본문 첫 쪽 "- 1 -" 이 3쪽)이다. 표지·목차 쪽을 뺀 PDF 면 앞으로 당겨진 쪽 수."""
+    for i, pg in enumerate(doc, 1):
+        if re.search(r"-\s*1\s*-", " ".join(pg.get_text().split("\n")[:3])):
+            return max(3 - i, 0)
+        if i >= 4:
+            break
+    return 0
+
+
+def _shifted_cfg(cfg, shift):
+    """쪽 번호를 shift 만큼 당긴 설정(표지·목차 쪽이 없어지면 해당 설정을 뺀다)."""
+    if not shift:
+        return cfg
+    out = dict(cfg)
+    for k in ("figures", "formulas"):
+        out[k] = {p - shift: v for p, v in cfg.get(k, {}).items() if p - shift >= 1}
+    out["boxes"] = [(b[0] - shift, b[1], b[2] - shift, b[3]) + tuple(b[4:]) for b in cfg.get("boxes", []) if b[0] - shift >= 1]
+    for k in ("plain_tables", "no_tables"):
+        out[k] = {p - shift for p in cfg.get(k, ()) if p - shift >= 1}
+    for k in ("toc_page", "cover_page"):
+        out[k] = cfg[k] - shift if cfg.get(k) and cfg[k] - shift >= 1 else None
+    return out
+
+
 def toc(path):
-    """고시예규 목록의 하위 목록(목차)으로 보일 항목들. 목차 쪽이 없는 문서는 빈 목록."""
+    """고시예규 목록의 하위 목록(목차)으로 보일 항목들. 설정이 없는 문서는 빈 목록. 목차 쪽이 없는 PDF 는 본문 제목(큰 글씨 번호 줄)으로 만든다."""
     import pymupdf
 
     cfg = _cfg_for(path.name)
-    if not cfg or not cfg.get("toc_page"):
+    if not cfg:
         return []
     st = path.stat()
     key = ("toc", str(path), st.st_size, st.st_mtime_ns)
     if key not in _cache:
         with pymupdf.open(path) as doc:
+            cfg = _shifted_cfg(cfg, _page_shift(doc))
+            tp = cfg.get("toc_page")
             lines = []
-            for blk in doc[cfg["toc_page"] - 1].get_text("dict")["blocks"]:
-                for l in blk.get("lines", []):
-                    o = _line_obj(l)
-                    if o and o["y0"] <= 780:
-                        lines.append(o)
-        lines.sort(key=lambda o: (round(o["y0"] / 3), o["x0"]))
+            for pno in ([tp] if tp else range(1, len(doc) + 1)):
+                for blk in doc[pno - 1].get_text("dict")["blocks"]:
+                    for l in blk.get("lines", []):
+                        o = _line_obj(l)
+                        if o and o["y0"] <= 780 and (tp or o["size"] >= 15):
+                            lines.append(o)
+        if tp:
+            lines.sort(key=lambda o: (round(o["y0"] / 3), o["x0"]))
         _cache[key] = _toc_entries(lines)
     return _cache[key]
 
@@ -428,6 +457,7 @@ def pdf_to_html(path):
         return _cache[key]
     seq = []
     with pymupdf.open(path) as doc:
+        cfg = _shifted_cfg(cfg, _page_shift(doc))  # 표지·목차 쪽을 뺀 PDF 면 설정의 쪽 번호를 당긴다
         for pno in range(1, len(doc) + 1):
             for y, kind, val in _page_items(doc, cfg, pno):
                 seq.append((pno, y, kind, val))
