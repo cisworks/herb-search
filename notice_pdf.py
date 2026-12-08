@@ -114,6 +114,21 @@ def _segs_html(segs):
     return "".join(out)
 
 
+def _red_gaps(segs):
+    """빨간 글씨로 늘어놓은 목록(예: 독성주의 한약재) 사이에 끼어 검게 남은 짧은 낱말(6글자 이하)은 앞 글자와 같은 색으로 칠한다."""
+    runs = _coalesce(segs)
+    out = []
+    for i, (t, b) in enumerate(runs):
+        w = t.strip()
+        if not (b >> 1) and w and len(w) <= 6:
+            before = [r for r in runs[:i] if r[0].strip()]
+            after = [r for r in runs[i + 1:] if r[0].strip()]
+            if before and after and (before[-1][1] >> 1) and (after[0][1] >> 1):
+                b = (before[-1][1] & ~1) | (b & 1)
+        out.append((t, b))
+    return out
+
+
 def _strip_marker(segs, n):
     out = []
     for t, b in segs:
@@ -668,7 +683,7 @@ def _legal_html(path):
         elif cur["kind"] == "mk":
             text = "".join(t for t, _ in segs)
             m = _LMARK.match(text)
-            body = _strip_marker(segs, m.end())
+            body = _red_gaps(_strip_marker(segs, m.end()))
             mk = m.group(1)
             t = _mtype(mk)
             lvl = (outline.index(t) + 1 if t in outline else 1) if t else 2 if mk == "-" else 1  # 개요 번호는 문서에서 처음 나온 순서가 단계(예: 1. > 가. > (1) > (가) > 1))
@@ -737,7 +752,7 @@ def _legal_html(path):
                 kind, glue = None, True  # 줄 끝까지 찬 줄의 "…한" + "다." 가 줄바꿈으로 갈라진 것(가나다 개요가 아니다): 앞 줄에 붙인다. 앞 줄이 중간에서 끝났으면 "다." 는 개요 번호
             hanging = (cur is not None and ln["x0"] > cur["first"]["x0"] + 3 and ln["y0"] - cur["last"]["y1"] < 1.2 * ln["size"]
                        and not cur["last"]["text"].endswith(".")  # 둘째 줄부터 들여 쓴 문단(오른쪽이 가지런하지 않은 글). 문장이 끝난 줄 다음은 새 문단
-                       and not (cur["kind"] == "mk" and cur["last"]["x1"] + (ln["x1"] - ln["x0"]) <= cur["last"]["margin"]))  # 개요 항목 줄이 중간에서 끝났고 다음 줄이 그 남은 자리에 들어가는데도 줄을 바꿨으면 일부러 바꾼 줄(새 문단)
+                       and not (cur["kind"] == "mk" and cur["last"]["x1"] + (ln["x1"] - ln["x0"]) * len(text.split(" ")[0]) / max(len(text), 1) + 0.3 * ln["size"] <= cur["last"]["margin"]))  # 개요 항목 줄이 중간에서 끝났고 다음 줄의 첫 낱말이 그 남은 자리에 들어가는데도 줄을 바꿨으면 일부러 바꾼 줄(새 문단)
             if kind is None and cur is not None and (full or hanging or glue):
                 cur["segs"] = cur["segs"] + ([] if cur["last"]["just"] or glue else [(" ", False)]) + ln["segs"]
                 cur["last"] = ln
