@@ -295,6 +295,11 @@
   #testItemDropdown .result-item .test-dist { flex: 0 1 auto; min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; font-size: 0.8rem; color: var(--sub); font-variant-numeric: tabular-nums; }  /* 이산화황·납·비소·수은·카드뮴 항목 줄 오른쪽 끝: 기준 값별 생약 수 "0.3(418), 0.7(15)" (좁으면 끝을 …) */
   #testItemDropdown .test-dist-ln { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }
   #testItemDropdown .test-dist.two { font-size: 0.75rem; line-height: 1.1; align-self: center; margin-top: -3px; margin-bottom: -3px; }  /* 기준 값이 많은 항목(비소)은 두 줄이되, 줄 높이는 다른 시험항목 줄과 같게 */
+  @media (max-width: 860px) {
+    #testItemDropdown .test-dist.two { white-space: nowrap; margin-top: 0; margin-bottom: 0; line-height: 1.25; }  /* 모바일: 비소의 기준 값은 두 줄로 나누지 않고 한 줄로 */
+    #testItemDropdown .test-dist.two .test-dist-ln { display: inline; overflow: visible; }
+    #testItemDropdown .test-dist.two .test-dist-ln + .test-dist-ln::before { content: ' '; }
+  }
   #testItemDropdown .result-item.lim-off { display: none !important; }  /* 기준 값으로 거를 때 다른 값의 생약 줄 */
   #testItemDropdown .test-dist-v { color: inherit; text-decoration: none; white-space: nowrap; }
   #testItemDropdown .test-dist-v:hover { color: var(--main-dark); text-decoration: underline; text-decoration-style: dotted; }
@@ -505,6 +510,7 @@
   .result-item.notice-row.notice-picked { background: #eef3ee; box-shadow: inset 3px 0 0 var(--main); }
   /* 목차가 있는 고시예규(웹 페이지로 보이는 PDF): 줄 왼쪽의 +/− 버튼으로 하위 목록(목차: 장 제목, 그 아래 절 제목)을 접고 편다. 처음에는 접혀 있다 */
   #testItemDropdown[data-mode="notice"] .result-item.has-fold-lead { position: relative; padding-left: 30px; }
+  #testItemDropdown[data-mode="notice"] .result-item.notice-row { padding-left: 30px; }  /* +/− 버튼이 없는 줄도 이름 시작 위치를 버튼이 있는 줄(버튼 오른쪽)과 맞춘다 */
   #testItemDropdown[data-mode="notice"] .result-item.notice-sec { padding-left: 44px; font-size: 0.92em; background: #fff; }
   #testItemDropdown[data-mode="notice"] .result-item.notice-sec.l2 { padding-left: 66px; }
   #testItemDropdown[data-mode="notice"] .result-item.notice-sec.l1 { padding-left: 50px; }  /* 장 줄: 절 줄이 이어지면 이름 왼쪽에 +/− 버튼(없는 장 줄도 이름 위치를 맞춘다) */
