@@ -1580,7 +1580,7 @@ def api_search():
         return jsonify({"official": [], "sensory": [], "case": []})
 
     if q in ("식약공용", "독성주의"):  # 구분 이름을 입력하면 그 표시가 붙은 공정서 생약 전체(식약공용독성주의 표시 기준: herb_flags.json)
-        return jsonify({"official": [summary(e) for e in ENTRIES if herb_flag(e) == q], "sensory": [], "case": []})
+        return jsonify({"official": [summary(e) for e in sorted((e for e in ENTRIES if herb_flag(e) == q), key=lambda e: e["korean_name"])], "sensory": [], "case": []})
     official = _search(ENTRIES, q)[:50]
     sensory = _search(SENSORY_ENTRIES, q)[:50]
     case = _search_case_entries(q)
