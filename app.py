@@ -1387,7 +1387,9 @@ def _search(entries, q):
             starts.append(e)
         elif q in blob:
             contains.append(e)
-    return exact + starts + contains
+    # 같은 순위 안에서는 KP(대한민국약전) -> KHP(생약규격집) 순으로 둔다(공정서·관능검사해설서 카드의 순서를 같게). 그 밖의 순서는 그대로
+    src = lambda e: {"KP": 0, "KHP": 1}.get(e.get("source_tag"), 2)
+    return sorted(exact, key=src) + sorted(starts, key=src) + sorted(contains, key=src)
 
 
 def _search_case_entries(q):
