@@ -496,6 +496,7 @@ function fitNameResultsHeight() {
   const top = groups[0].getBoundingClientRect().top;
   const avail = window.innerHeight - top - 15 - 48 * (groups.length - 1);  // 카드 사이 간격 48px
   groups.forEach(g => { g.style.maxHeight = Math.max(160, avail / groups.length) + 'px'; });
+  groups.forEach(g => { if (g.classList.contains('flag-group')) snapListRows(g); });  // 식약공용·독성주의 카드: 생약명 목록처럼 맨 아래 줄이 반쯤 잘리지 않고 온전한 줄로 끝나게
 }
 // 결과 카드가 새로 그려지거나 비워질 때마다(어떤 검색이든) 맞춘다: 과명·기원 카드가 아니면 늘린 높이와 없앤 아래 여백을 되돌린다
 new MutationObserver(() => fitNameResultsHeight()).observe(resultsBox, { childList: true });
@@ -2907,6 +2908,13 @@ function renderResults(data, q) {
   const caseGroups = data.case || [];
   if (official.length === 0 && sensory.length === 0 && caseGroups.length === 0) {
     resultsBox.innerHTML = `<div class="empty-msg">"${escapeHtml(q)}"에 대한 검색 결과가 없습니다.</div>`;
+    return;
+  }
+  if (/^\s*(식약\s*공용|독성\s*주의)\s*$/.test(q) && official.length) {  // 식약공용·독성주의를 입력하면 그 표시가 붙은 공정서 생약만 모아 보인다
+    resultsBox.innerHTML = `<div class="result-group origin-group flag-group"><div class="group-label">공정서 ·${escapeHtml(q.replace(/\s+/g, ''))} (${official.length})</div>${official.map(resultRowHtml).join('')}</div>`;  // (origin-group: 기원·본문 카드처럼 창 아래끝까지 늘어난다)
+    resultsBox.querySelectorAll('.result-item').forEach(el => el.addEventListener('click', () => showDetail(el.dataset.id)));
+    applyShownHighlight();
+    fitNameResultsHeight();
     return;
   }
   const officialRows = official.length

@@ -1218,7 +1218,8 @@ def herb_flag(e):
     if e.get("kind", "official") != "official":
         return ""
     name = e["name_only"]
-    return HERB_FLAGS.get(name) or HERB_FLAGS.get((name.split() or [""])[0], "")  # "사프란 번홍화"는 첫 단어로 찾는다
+    # 같은 이름에 한자가 다른 생약(진피 陳皮 / 秦皮)은 "진피(陳皮)" 처럼 한자까지 쓴 키가 먼저 맞아야 한다
+    return HERB_FLAGS.get(e.get("korean_name", "")) or HERB_FLAGS.get(name) or HERB_FLAGS.get((name.split() or [""])[0], "")  # "사프란 번홍화"는 첫 단어로 찾는다
 
 
 # ---- 과(科) 목록 -----------------------------------------------------------------------
@@ -1578,6 +1579,8 @@ def api_search():
     if not q:
         return jsonify({"official": [], "sensory": [], "case": []})
 
+    if q in ("식약공용", "독성주의"):  # 구분 이름을 입력하면 그 표시가 붙은 공정서 생약 전체(식약공용독성주의 표시 기준: herb_flags.json)
+        return jsonify({"official": [summary(e) for e in ENTRIES if herb_flag(e) == q], "sensory": [], "case": []})
     official = _search(ENTRIES, q)[:50]
     sensory = _search(SENSORY_ENTRIES, q)[:50]
     case = _search_case_entries(q)
