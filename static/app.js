@@ -757,7 +757,7 @@ async function selectComboItem(it) {
   closeComboDropdown(true);
   const nameOnly = it.name_only || it.name_primary || it.korean_name;
   searchInput.value = nameOnly;
-  await doNameSearch(nameOnly);  // (목록에서 고른 생약은 검색 범위와 상관없이 이름으로 보여 준다)
+  await doNameSearch(nameOnly, it);  // (목록에서 고른 생약은 검색 범위와 상관없이 이름으로 보여 준다)
   searchDone = true;
   showDetail(it.id);
 }
@@ -2623,10 +2623,15 @@ function fitPlaceholder(input) {
 let searchToken = 0;  // 검색마다 올려서, 늦게 도착한 옛 검색의 과명 카드가 새 결과에 끼어들지 않게 한다
 
 // 생약명(제목)으로 찾아 공정서/관능검사해설서/관능검사 사례집 카드로 보여 준다
-async function doNameSearch(q) {
+// pick: 목록에서 고른 생약(있으면). 이름은 같고 한자만 다른 생약(진피 陳皮/秦皮)은 고른 것만 카드에 남긴다(관능검사해설서 카드는 한자로 맞춘다)
+async function doNameSearch(q, pick) {
   const seq = ++requestSeq;
   const res = await fetch('/api/search?q=' + encodeURIComponent(q));
   const data = await res.json();
+  if (pick) {
+    data.official = (data.official || []).filter(x => !(x.name_only === pick.name_only && x.id !== pick.id));
+    data.sensory = (data.sensory || []).filter(x => !(x.name_only === pick.name_only && x.hanja !== pick.hanja));
+  }
   if (seq === requestSeq) {
     renderResults(data, q);
     navSet({ q }, 'replace');
