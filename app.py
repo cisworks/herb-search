@@ -1222,6 +1222,11 @@ def herb_flag(e):
     return HERB_FLAGS.get(e.get("korean_name", "")) or HERB_FLAGS.get(name) or HERB_FLAGS.get((name.split() or [""])[0], "")  # "사프란 번홍화"는 첫 단어로 찾는다
 
 
+def herb_sort_key(e):
+    """생약 목록의 가나다순 기준. 한자를 뺀 한글 이름으로 비교하고, 한글 이름이 같으면 KP(대한민국약전) -> KHP(생약규격집) 순(진피 陳皮 / 秦皮)."""
+    return (re.sub(r"\([^)]*\)", "", e["korean_name"]), {"KP": 0, "KHP": 1}.get(e.get("source_tag"), 2), e["korean_name"])
+
+
 # ---- 과(科) 목록 -----------------------------------------------------------------------
 # 공정서 생약의 기원 문장("이 약은 칡 Pueraria lobata Ohwi (콩과 Leguminosae)의 뿌리로서 ...")에서 "콩과 Leguminosae"처럼
 # 한글 과 이름 + 라틴 과 이름 짝을 찾아, 과 이름별로 생약 목록을 만든다. 설명창의 기원 문장에서 과 이름을 누르면 같은 과의
@@ -1240,7 +1245,7 @@ for _e in ENTRIES:
 # 한글 과 이름 -> 라틴(영문) 과 이름(기원 문장에 가장 많이 나온 것. 같으면 알파벳 순)
 FAMILY_LATIN = {f: sorted(c.items(), key=lambda kv: (-kv[1], kv[0]))[0][0] for f, c in _FAMILY_LATIN_COUNT.items()}
 for _lst in FAMILY_INDEX.values():
-    _lst.sort(key=lambda x: x["korean_name"])
+    _lst.sort(key=herb_sort_key)
 # 팝업 제목줄에서 고를 수 있는 전체 과 목록 [[과 이름, 생약 수], ...] (가나다순)
 FAMILY_LIST = [[f, len(v)] for f, v in sorted(FAMILY_INDEX.items())]
 
@@ -1372,7 +1377,7 @@ def api_prep_image(file_idx, name):
 
 @app.route("/api/list")
 def api_list():
-    items = sorted(ENTRIES, key=lambda e: e["korean_name"])
+    items = sorted(ENTRIES, key=herb_sort_key)
     return _cached_json([summary(e) for e in items])
 
 
@@ -1507,7 +1512,7 @@ def api_origin_search():
     # 기본은 이름으로 이미 찾아지는 생약을 뺀다(제목+기원 검색: 이름 결과는 공정서 카드에 따로 나온다). names=1 이면 빼지 않는다(기원만 검색)
     with_names = request.args.get("names") == "1"
     found = [e for e in ENTRIES if q in _ORIGIN_NORM.get(e["id"], "") and (with_names or q not in e["_search_blob"])]
-    found.sort(key=lambda e: e["korean_name"])
+    found.sort(key=herb_sort_key)
     # 공백이 있어도 일치하도록 글자 사이에 공백 허용 패턴으로 원문에서 일치 위치를 찾는다
     pat = re.compile(r"\s*".join(re.escape(ch) for ch in q), re.IGNORECASE)
     items = []
@@ -1555,7 +1560,7 @@ def api_body_search():
         return jsonify({"q": raw, "total": 0, "items": []})
     pat = re.compile(r"\s*".join(re.escape(ch) for ch in q), re.IGNORECASE)
     items = []
-    for e in sorted(ENTRIES, key=lambda x: x["korean_name"]):
+    for e in sorted(ENTRIES, key=herb_sort_key):
         for label, text, norm in _body_sections(e):
             if q not in norm:
                 continue
@@ -1582,7 +1587,7 @@ def api_search():
         return jsonify({"official": [], "sensory": [], "case": []})
 
     if q in ("식약공용", "독성주의"):  # 구분 이름을 입력하면 그 표시가 붙은 공정서 생약 전체(식약공용독성주의 표시 기준: herb_flags.json)
-        return jsonify({"official": [summary(e) for e in sorted((e for e in ENTRIES if herb_flag(e) == q), key=lambda e: e["korean_name"])], "sensory": [], "case": []})
+        return jsonify({"official": [summary(e) for e in sorted((e for e in ENTRIES if herb_flag(e) == q), key=herb_sort_key)], "sensory": [], "case": []})
     official = _search(ENTRIES, q)[:50]
     sensory = _search(SENSORY_ENTRIES, q)[:50]
     case = _search_case_entries(q)
@@ -1853,7 +1858,7 @@ def _test_item_matches(needles_raw):
                     matches.append(e)
     # (확인시험·정량법도 공정서 생약 — 1. [별표 4] 약전(각조 제2부 생약).hwpx, 2. [별표 3] 생규집_Ⅲ. 각조 제1부.hwpx — 의 생약만 보인다.
     #  생약제제 시험법(6. [별표 6] 생규집_Ⅵ. 생약시험법)의 이름은 이 목록에 합치지 않는다)
-    matches.sort(key=lambda e: e["korean_name"])
+    matches.sort(key=herb_sort_key)
     return matches
 
 
