@@ -169,11 +169,12 @@ def _gzip_response(resp):
     return resp
 
 
-def _cached_json(payload, max_age=600):
-    """바뀌지 않는 큰 목록 응답: 브라우저가 잠시(기본 10분) 다시 받지 않고, 그 뒤에는 ETag 로 '안 바뀜(304)'만 확인한다.
-    원본 파일을 바꾸고 서버를 다시 켜면 내용이 달라져 ETag 도 바뀌므로 새 목록이 곧 반영된다."""
+def _cached_json(payload, max_age=0):
+    """바뀌지 않는 큰 목록 응답: 브라우저는 매번 ETag 로 '안 바뀜(304)'만 확인하고 내용은 다시 받지 않는다.
+    (예전에는 10분 동안 확인 없이 옛 목록을 썼다 -> 서버에서 git pull·Reload 해도 10분 안에는 옛 순서가 보였다)
+    원본 파일이나 코드를 바꾸고 서버를 다시 켜면 내용이 달라져 ETag 도 바뀌므로 새 목록이 곧바로 반영된다."""
     resp = jsonify(payload)
-    resp.headers["Cache-Control"] = f"public, max-age={max_age}"
+    resp.headers["Cache-Control"] = f"public, max-age={max_age}, must-revalidate"
     resp.add_etag()
     return resp.make_conditional(request)
 
