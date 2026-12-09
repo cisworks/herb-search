@@ -917,8 +917,8 @@ def block_html(b, heading=False):
     hi = b.get("hi")
     if hi is not None:
         # 번호/가나다 계층에 맞춘 들여쓰기(_apply_hierarchy): 깊이마다 한 단계 안쪽, 기호 줄은 기호 폭만큼 내어쓰기
-        depth, hang, marked = hi
-        ml, ti = depth * _HI_STEP + hang, (-hang if marked else 0.0)
+        depth, hang, marked, *more = hi
+        ml, ti = depth * _HI_STEP + hang + (more[0] if more else 0.0), (-hang if marked else 0.0)  # more[0]: 한 줄에 겹쳐 쓴 앞 기호("1) 가) ...")의 폭만큼 더 안쪽
     elif b.get("term_hang") is not None:
         hang = b["term_hang"]  # 용어 묶음(92-x): 첫 줄은 왼쪽 끝, 이어지는 줄은 딸린 단락(융점, 비선광도 ...)의 들여쓰기와 같은 위치
         ml, ti = left / 900.0 + hang, -hang
@@ -1019,7 +1019,21 @@ def _apply_hierarchy(blocks):
             if mk:
                 width[mk[0]] = max(width.get(mk[0], 0), _marker_width(mk[1]))
     # 2차: 층과 들여쓰기를 붙이고, 기호 뒤의 공백은 지워 기호를 고정 폭 칸에 넣는다
-    stack = []  # 바깥 -> 안쪽 기호 종류
+    def base(s):  # 층 이름에서 기호 종류만: "num)#3" -> "num)", "kor)@" -> "kor)"
+        return re.split(r"[#@]", s)[0]
+
+    def geom(stack):
+        """(보이는 깊이, 맨 위 층의 내어쓰기 폭, 안쪽으로 더 들일 폭). 한 줄에 겹쳐 쓴 둘째 기호("1) 가) ...")의 층("@")은 깊이를 차지하지 않고, 앞 기호 폭만큼 더 들인다."""
+        vis = [x for x in stack if "@" not in x]
+        top = stack[-1]
+        if "@" in top:
+            prev = stack[-2] if len(stack) > 1 else None
+            return len(vis) - 1, width.get(base(top), 1.7), (width.get(base(prev), 0.0) if prev else 0.0)
+        return len(vis) - 1, width.get(base(top), 0.0), 0.0
+
+    stack = []  # 바깥 -> 안쪽 기호 종류 (같은 종류가 두 층에 놓이면 안쪽 층은 "종류#번호", 한 줄에 겹쳐 쓴 둘째 기호의 층은 "종류@")
+    lastnum = {}  # 층 -> 그 층에서 마지막으로 나온 번호
+    prev_short = None  # 바로 앞 문단이 짧은 제목뿐인 기호 항목이면 그 층
     head_stack = []  # 바로 앞 소제목(hl)의 층(제목 단계를 따로 지정한 항목에서만 쓴다)
     out = []
     for b in blocks:
@@ -1033,7 +1047,7 @@ def _apply_hierarchy(blocks):
             continue
         if b.get("pop_stack") is not None and stack:
             del stack[b["pop_stack"]:]  # 지정한 줄은 번호 계층을 바깥 단계(앞에서 몇 개만 남김)로 되돌린 위치에 놓는다(0이면 맨 바깥, 들여쓰기 없음)
-            out.append(dict(b, hi=(len(stack) - 1, width.get(stack[-1], 0.0), False)) if stack else b)
+            out.append(dict(b, hi=(geom(stack)[0], geom(stack)[1], False, geom(stack)[2])) if stack else b)
             continue
         mk = marker_of(b)
         if b.get("hh"):
@@ -1047,23 +1061,86 @@ def _apply_hierarchy(blocks):
                 stack = list(head_stack)
         if mk:
             k = mk[0]
-            if k in stack:
-                del stack[stack.index(k) + 1 :]
+            num = _marker_num(k, mk[1])
+            same = [s for s in stack if base(s) == k]  # 같은 종류의 기호가 이미 놓인 층들(바깥 -> 안쪽)
+            if not same:
+                key = k
+                stack.append(key)
             else:
-                stack.append(k)
+                # 이어지는 번호(앞 번호 + 1)가 있는 층으로 돌아간다. 짧은 제목뿐인 바로 앞 항목("3) 겐타마이신황산염") 아래에서 같은 종류가 1부터 다시 시작하면
+                # ("1) 가) 원통평판법 …") 그 항목의 하위로 한 층 더 안쪽에 놓는다
+                key = next((s for s in reversed(same) if num is not None and lastnum.get(s) is not None and num == lastnum[s] + 1), None)
+                if key is None and num == 1 and prev_short in same:
+                    del stack[stack.index(prev_short) + 1 :]
+                    key = "%s#%d" % (k, len(stack))
+                    stack.append(key)
+                else:
+                    if key is None:
+                        key = same[0]
+                    del stack[stack.index(key) + 1 :]
+            for gone in [s for s in lastnum if s not in stack]:
+                del lastnum[gone]
+            lastnum[key] = num
+            prev_short = key if len(b["plain"].strip()) <= 30 else None
             w = width[k]
-            nb = dict(b, hi=(len(stack) - 1, w, True))
-            nb["html"] = _wrap_marker(b["html"], mk[1], w)
+            # 한 줄에 겹쳐 쓴 둘째 기호("1) 가) 원통평판법"): 둘째 기호는 깊이를 차지하지 않는 층("@")으로 놓아, 이어지는 "(1)"은 둘째 기호 바로 아래에,
+            # "나)"는 둘째 기호와 같은 위치에 오게 한다
+            rest = b["plain"].strip()
+            if b.get("lab") and rest.startswith(b["lab"]):
+                rest = rest[len(b["lab"]):].strip()
+            rest = rest[len(mk[1]):].lstrip()
+            m2 = re.match(r"[가-하]\)(?=\s|$)", rest) if k == "num)" else None
+            if m2:
+                key2 = "kor)@"
+                w2 = width.get("kor)") or _marker_width(m2.group(0))
+                width.setdefault("kor)", w2)
+                del stack[stack.index(key) + 1 :]
+                stack.append(key2)
+                lastnum[key2] = _marker_num("kor)", m2.group(0))
+                nb = dict(b, hi=(sum(1 for x in stack if "@" not in x) - 1, w + w2, True))
+                nb["html"] = _wrap_marker2(_wrap_marker(b["html"], mk[1], w), m2.group(0), w2)
+            else:
+                d, _w, shift = geom(stack)
+                nb = dict(b, hi=(d, w, True, shift))
+                nb["html"] = _wrap_marker(b["html"], mk[1], w)
             out.append(nb)
             if b.get("hl"):
                 head_stack = list(stack)
         elif stack and not b.get("lab"):
-            out.append(dict(b, hi=(len(stack) - 1, width.get(stack[-1], 0.0), False)))
+            prev_short = None
+            out.append(dict(b, hi=(geom(stack)[0], geom(stack)[1], False, geom(stack)[2])))
         else:
+            prev_short = None
             if b.get("lab"):
                 stack = []  # 새 항목명 구간은 처음부터
+                lastnum.clear()
             out.append(b)
     return out
+
+
+def _wrap_marker2(h, marker, width_em):
+    """_wrap_marker 로 첫 기호를 감싼 문단에서, 바로 뒤에 겹쳐 쓴 둘째 기호("가)")도 고정 폭 칸에 넣고 그 뒤 공백을 지운다. 못 찾으면 그대로 둔다."""
+    new, n = re.subn(
+        r"(</span>)(?:\s|&nbsp;)*(" + re.escape(marker) + r")(?:\s|&nbsp;)*",
+        lambda m: m.group(1) + '<span class="kp-mk" style="min-width:%.2fem">%s</span>' % (width_em, m.group(2)),
+        h,
+        count=1,
+    )
+    return new if n else h
+
+
+_KOR_SEQ = "가나다라마바사아자차카타파하"
+
+
+def _marker_num(kind, marker):
+    """기호의 차례 번호: "3)" -> 3, "(나)" -> 2. 번호로 셀 수 없으면 None."""
+    m = re.search(r"\d+", marker)
+    if m:
+        return int(m.group(0))
+    m = re.search(r"[가-하]", marker)
+    if m and m.group(0) in _KOR_SEQ:
+        return _KOR_SEQ.index(m.group(0)) + 1
+    return None
 
 
 def _marker_width(marker):
@@ -1211,6 +1288,9 @@ def _merge_formula_lines(blocks):
     앞 줄이 "=" 로 끝나고 다음 줄이 수식뿐인 경우("아니시딘가 =" / 수식)도 합친다."""
     out = []
     for b in blocks:
+        # 한 문단 안에서 줄바꿈(<br>) 뒤에 "= ..." 가 이어지는 가운데 정렬 계산식("유리알칼리의 양(%) <br>= 분수 × 100")도 한 줄로 합친다
+        if b["k"] == "p" and b.get("al") == "c" and re.search(r"<br\s*/?>\s*[=＝]", b["html"]) and "mol/L" not in b["plain"]:  # "0.1 mol/L 질산은액 1 mL / = 5.844 mg NaCl" 같은 대응량 줄은 두 줄 그대로
+            b = dict(b, html=re.sub(r"(?:\s|&nbsp;)*<br\s*/?>(?:\s|&nbsp;)*(?=[=＝])", " ", b["html"]), merged=True)
         prev = out[-1] if out else None
         if (
             prev is not None
@@ -1431,8 +1511,189 @@ def _join_blocks_html(blocks, flat=False):
     return "".join(_align_tab_columns(parts))
 
 
+
+
+# 문단 안에서 개요 기호("1)", "가)", "(1)", "(가)")가 시작되는 자리: 공백/태그 바로 뒤, 기호 뒤에 공백·태그·끝이 오는 것만("가)(2)(나)" 같은 참조는 제외)
+_OUTLINE_MARK_AT = re.compile(r"(?:(?<=[  >])|(?<=&nbsp;))(?=(?:\d{1,2}\)|[가-하]\)|\(\d{1,2}\)|\([가-하]\))(?:[  ]|&nbsp;|<|$))")
+_OUTLINE_FIRST = ("1)", "(1)", "가)", "(가)")  # 이어 쓴 개요는 첫 번호부터 시작한다
+
+
+def _split_inline_outline(blocks):
+    """한 줄에 이어 쓴 개요를 줄마다 나눈다: "원통평판법  (1) 배지  (가) 종층용 및 기층용한천배지" -> "원통평판법" / "(1) 배지" / "(가) 종층용 및 기층용한천배지",
+    "겐타마이신황산염  1) 가) 원통평판법 (1) 배지 (가) 종층용…" -> "겐타마이신황산염" / "1)" / "가) 원통평판법" / "(1) 배지" / "(가) 종층용…".
+    나눈 뒤에는 번호 계층(_apply_hierarchy)이 1) > 가) > (1) > (가) 순서로 들여쓴다. 문단 맨 앞의 짧은 이름(30자 이하) 뒤에서 처음 번호(1) 가) …)로 시작해
+    짧은(30자 이하) 조각이 이어지는 만큼만 나누고, 긴 글이 나오면 그 뒤는 나누지 않는다. 기호가 둘 이상 이어진 문단에만 적용한다."""
+    def txt(p):
+        return _WS_RE.sub(" ", html.unescape(re.sub(r"<[^>]+>", "", p))).strip()
+
+    out = []
+    for b in blocks:
+        if b["k"] != "p" or b.get("al") == "c" or b.get("left", 0) > 0:
+            out.append(b)
+            continue
+        h = b["html"]
+        cuts = [m.start() for m in _OUTLINE_MARK_AT.finditer(h) if m.start() > 0]
+        if not cuts:
+            out.append(b)
+            continue
+        head = h[: cuts[0]]
+        first_mark = re.match(r"\s*(\S+?)(?:\s|<|$)", re.sub(r"^(?:<[^>]+>)+", "", h[cuts[0]:]).replace("&nbsp;", " "))
+        head_t = txt(head)
+        # 앞 이름이 이미 번호로 시작하면("나) 표준곡선법  (1) 배지 …") 기호가 하나만 이어져도, 번호 없는 이름이면("원통평판법  (1) 배지  (가) …") 둘 이상 이어져야 나눈다
+        head_marked = bool(re.match(r"(?:\d{1,2}\)|[가-하]\)|\(\d{1,2}\)|\([가-하]\))", head_t))
+        # 앞 이름은 글자뿐인 짧은 제목이어야 한다(숫자·괄호·쌍점이 든 문장 조각 "표준액 (1) 0.5 mL 및 …", "물·2-프로판올혼합액(1 : 1) …" 은 제외)
+        head_body = re.sub(r"^(?:\d{1,2}\)|[가-하]\)|\(\d{1,2}\)|\([가-하]\))\s*", "", head_t)
+        if (
+            not head_body or len(head_t) > 30 or not re.fullmatch(r"[가-힣A-Za-z·\- ]+", head_body) or re.search(r"[의은는을를에로]$", head_body)
+            or not first_mark or first_mark.group(1) not in _OUTLINE_FIRST or not _tags_balanced(head)
+            or re.match(r"\s*\S+?\s*(?:또는|및|과|와)\s", txt(h[cuts[0]:]) + " ")
+            or len(cuts) < (1 if head_marked else 2)
+        ):
+            out.append(b)
+            continue
+        pieces, start = [head], cuts[0]
+
+        def piece_ok(p):  # 가운데 조각: "(1) 배지", "가) 원통평판법", "1)" 처럼 기호 뒤에 글자뿐인 짧은 이름
+            body = re.sub(r"^(?:\d{1,2}\)|[가-하]\)|\(\d{1,2}\)|\([가-하]\))\s*", "", txt(p))
+            return len(body) <= 20 and re.fullmatch(r"[가-힣A-Za-z·\- ]*", body) is not None and _tags_balanced(p)
+
+        for i, c in enumerate(cuts):
+            nxt = cuts[i + 1] if i + 1 < len(cuts) else len(h)
+            if i + 1 < len(cuts) and piece_ok(h[c:nxt]):
+                pieces.append(h[c:nxt])
+                start = nxt
+            else:
+                break
+        pieces.append(h[start:])
+        # 기호만 있는 조각("1)")은 설명이 없으므로 다음 조각("가) 원통평판법")과 한 줄로 합친다 -> "1) 가) 원통평판법"
+        merged = []
+        for i, p in enumerate(pieces):
+            if merged and i > 0 and re.fullmatch(r"\d{1,2}\)|[가-하]\)|\(\d{1,2}\)|\([가-하]\)", txt(merged[-1])) and len(merged) > 1:
+                merged[-1] = merged[-1] + p
+            else:
+                merged.append(p)
+        pieces = merged
+        if len(pieces) < (2 if head_marked else 3) or not all(txt(p) for p in pieces) or not _tags_balanced(pieces[-1]):
+            out.append(b)
+            continue
+        for i, p in enumerate(pieces):
+            p = re.sub(r"^(?:[  ]|&nbsp;)+|(?:[  ]|&nbsp;)+$", "", p)
+            t = txt(p)
+            if i == 0:
+                out.append(dict(b, html=p, plain=(b["lab"] + " " + t) if b.get("lab") else t))
+            else:
+                nb = dict(b, html=p, plain=t, lab=None)
+                nb.pop("top", None)
+                nb.pop("hd", None)
+                out.append(nb)
+    return out
+
+
+_BOLD_MK_RE = re.compile(r"^\s*<b>(\d{1,2})(?:</b>\s*<b>)?\)")
+_PLAIN_MK_RE = re.compile(r"^(\s*)(\d{1,2})\)(?=\s|<|&nbsp;|[가-힣])")
+
+
+def _bold_sibling_markers(blocks):
+    """굵은 번호("1)", "2)")로 이어지던 항목 사이에서 다음 번호("3)")만 굵지 않게 쓰인 경우(원문 서식 누락) 같은 항목 번호이므로 굵게 한다."""
+    out, last, last_pos = [], None, None
+    for b in blocks:
+        if b["k"] == "p" and b.get("al") != "c":
+            h = b["html"]
+            m = _BOLD_MK_RE.match(h)
+            if m:
+                last, last_pos = int(m.group(1)), (b.get("left", 0), b.get("ind", 0))
+            else:
+                m = _PLAIN_MK_RE.match(h)
+                # 앞 굵은 번호와 원문 들여쓰기가 같을 때만(같은 층의 형제 항목)
+                if m and last is not None and int(m.group(2)) == last + 1 and (b.get("left", 0), b.get("ind", 0)) == last_pos:
+                    b = dict(b, html=m.group(1) + "<b>" + m.group(2) + ")</b>" + h[m.end():])
+                    last = int(m.group(2))
+        out.append(b)
+    return out
+
+
+_GENTA_SUB_RE = re.compile(r"(겐타마이신 ?C)(1a?|2a?)(?=[ ,.)·]|등|및|<|$)")
+_AMOUNT_RE = re.compile(r"^\d[\d.,]*(?:\s*[∼~\-]\s*\d[\d.,]*)?\s*(?:g|mL|mg|μg|L)$")
+
+
+def _recipe_table_html(h):
+    """배지 구성표(펩톤 6.0 g | 포도당 1.0 g 처럼 "이름 | 양 | 이름 | 양"이 이어진 테두리 없는 표)를 내용 폭에 맞춰 왼쪽에 붙인다.
+    이름과 양 사이는 좁게, 앞 양과 다음 이름 사이는 넓게 둔다. 해당하는 표가 아니면 None."""
+    if "kp-th" in h or "<table" not in h:
+        return None
+    rows = re.findall(r"<tr>(.*?)</tr>", h, flags=re.S)
+    if len(rows) < 2:
+        return None
+    parsed = []
+    for r in rows:
+        cells = re.findall(r"<td([^>]*)>(.*?)</td>", r, flags=re.S)
+        texts = [_WS_RE.sub(" ", html.unescape(re.sub(r"<[^>]+>", "", c[1]))).strip() for c in cells]
+        if len(cells) != 4:
+            return None
+        if not (_AMOUNT_RE.match(texts[1]) and _AMOUNT_RE.match(texts[3]) and texts[0] and texts[2] and not _AMOUNT_RE.match(texts[0]) and not _AMOUNT_RE.match(texts[2])):
+            return None
+        parsed.append(cells)
+    out = []
+    for cells in parsed:
+        tds = []
+        for i, (attrs, inner) in enumerate(cells):
+            attrs = re.sub(r'\s*colspan="\d+"', "", attrs)
+            extra = "white-space:nowrap;" + ("padding-left:2.6em;" if i == 2 else "padding-left:0;" if i == 0 else "")
+            attrs = re.sub(r'style="', 'style="' + extra, attrs, count=1) if 'style="' in attrs else attrs + ' style="%s"' % extra
+            tds.append("<td%s>%s</td>" % (attrs, inner))
+        out.append("<tr>" + "".join(tds) + "</tr>")
+    return '<table class="kp-tbl" style="width:auto;margin-left:0">' + "".join(out) + "</table>"
+
+
+def _indent_recipe_tables(blocks):
+    """배지 구성표를 바로 앞 번호 항목("(가) 종층용 및 기층용한천배지")의 본문 위치에 맞춰 들여 놓는다."""
+    out = []
+    for i, b in enumerate(blocks):
+        if b["k"] == "tbl" and i > 0 and blocks[i - 1]["k"] == "p" and blocks[i - 1].get("hi"):
+            tbl = _recipe_table_html(b["html"])
+            if tbl:
+                hi = blocks[i - 1]["hi"]
+                ml = hi[0] * _HI_STEP + hi[1] + (hi[3] if len(hi) > 3 else 0.0)
+                b = dict(b, html='<div class="kp-tblwrap" style="margin-left:%.2fem">%s</div>' % (ml, tbl))
+        out.append(b)
+    return out
+
+
+_COND_PARENTS = ("조작조건", "시스템적합성")  # 아래에 "검출기 : …" 같은 조건 줄이 딸리는 소제목
+_COND_ITEM_RE = re.compile(r"^[가-힣A-Za-z0-9 ]{1,12}[:：]\s")
+
+
+def _indent_condition_items(blocks):
+    """"조작조건", "시스템적합성" 소제목 바로 아래의 "검출기 : …", "칼 럼 : …", "시스템의 성능 : …" 같은 조건 줄들을 한 층 안쪽으로 들여 쓴다.
+    조건 줄이 아닌 문단(표, 그림, 다른 문단)이 나오면 거기서 끝난다."""
+    out = []
+    parent = None
+    for b in blocks:
+        if b["k"] == "p" and b.get("al") != "c":
+            plain = b["plain"]
+            if b.get("lab") and plain.startswith(b["lab"]):
+                plain = plain[len(b["lab"]):]
+            key = _WS_RE.sub("", plain)
+            if key in _COND_PARENTS:
+                hi = b.get("hi")
+                parent = (hi[0], hi[1]) if hi else (None, 0.0)
+                out.append(b)
+                continue
+            if parent is not None and not b.get("lab") and _COND_ITEM_RE.match(_WS_RE.sub(" ", plain).strip()):
+                d, w = parent
+                out.append(dict(b, hi=(0, _HI_STEP, False)) if d is None else dict(b, hi=(d, w + _HI_STEP, False)))
+                continue
+        elif b["k"] != "p":
+            out.append(b)  # 표·그림은 조건 줄 묶음을 끊지 않는다(이동상 A 표 뒤의 "이동상 B", "유량"도 같은 조건 줄)
+            continue
+        parent = None
+        out.append(b)
+    return out
+
+
 def _sections_html(blocks):
     """의약품각조 본문: 항목명 앞 글(별명/분자식/정의)은 머리 상자에, 이후는 항목명별 접고 펴는 구간으로."""
+    blocks = _split_inline_outline(blocks)
     head, secs = [], []
     for b in blocks:
         if b["k"] == "p" and b.get("lab"):
@@ -1456,7 +1717,12 @@ def _sections_html(blocks):
         out.append('<div class="definition kp-definition">' + "".join(block_html(b) for b in head) + "</div>")
     for lab, bs in secs:
         bs = [b for b in bs if not b.get("hoist")]
-        body = _join_blocks_html(_space_formula_lines(_apply_hierarchy(_merge_formula_lines(_center_figures_captions(bs)))))
+        if lab == "엔도톡신" and bs and bs[0]["k"] == "p":
+            # 엔도톡신 설명문은 첫 줄을 들여 쓰지 않는다(항목명 바로 뒤의 탭 글자가 들여쓰기로 보이던 것을 뺀다: 무균시험 설명문과 같게)
+            bs[0] = dict(bs[0], html=re.sub(r'^\s*(?:<span class="kp-tab"></span>\s*)+', "", bs[0]["html"]))
+        bs = [dict(b, html=_GENTA_SUB_RE.sub(r"\1<sub>\2</sub>", b["html"])) if b["k"] == "p" and "겐타마이신" in b["html"] else b for b in bs]  # 겐타마이신C1 -> C(아래첨자 1)
+        bs = _bold_sibling_markers(bs)
+        body = _join_blocks_html(_space_formula_lines(_indent_condition_items(_indent_recipe_tables(_apply_hierarchy(_merge_formula_lines(_center_figures_captions(bs)))))))
         out.append(
             f'<div class="section"><div class="section-header"><div class="label">{html.escape(lab)}</div>'
             f'<span class="toggle-icon">−</span></div><div class="section-content">{body}</div></div>'
