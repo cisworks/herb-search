@@ -1865,7 +1865,8 @@ def _indent_recipe_tables(blocks):
 
 
 _COND_PARENTS = ("조작조건", "시스템적합성")  # 아래에 "검출기 : …" 같은 조건 줄이 딸리는 소제목
-_COND_ITEM_RE = re.compile(r"^[가-힣A-Za-z0-9 ]{1,12}[:：]\s")
+_COND_ITEM_RE = re.compile(r"^[가-힣A-Za-z0-9 ]{1,12}[:：;；]\s*\S")  # "검출기 : …", "검출기：…"(공백 없음), "검출의 확인 ; …"
+_COND_STEP = _HI_STEP * 0.5  # 조작조건/시스템적합성 아래 조건 줄의 한 층 들여쓰기 폭(em): 번호 개요 한 층(_HI_STEP)의 절반
 
 
 def _indent_condition_items(blocks):
@@ -1873,6 +1874,8 @@ def _indent_condition_items(blocks):
     조건 줄이 아닌 문단(표, 그림, 다른 문단)이 나오면 거기서 끝난다."""
     out = []
     parent = None
+    just = False  # 방금 소제목이 나왔다(바로 아래 첫 줄이 인용 문장이면 조건 줄처럼 들여 쓴다)
+    cond = None  # 가장 가까운 "조작조건" 소제목의 (깊이, 들여쓰기 폭): 그 뒤에 나오는 "시스템적합성"은 조작조건의 하위 항목으로 한 층 안쪽에 놓는다
     for b in blocks:
         if b["k"] == "p" and b.get("al") != "c":
             plain = b["plain"]
@@ -1882,16 +1885,29 @@ def _indent_condition_items(blocks):
             if key in _COND_PARENTS:
                 hi = b.get("hi")
                 parent = (hi[0], hi[1]) if hi else (None, 0.0)
+                if key == "조작조건":
+                    cond = parent
+                elif cond is not None:  # 시스템적합성: 조작조건의 조건 줄("검출기 : …")과 같은 층, 그 아래 조건 줄은 한 층 더 안쪽
+                    d, w = cond
+                    child = (0, _COND_STEP, False) if d is None else (d, w + _COND_STEP, False)
+                    b = dict(b, hi=child)
+                    parent = (child[0], child[1])
+                just = True
                 out.append(b)
                 continue
-            if parent is not None and not b.get("lab") and _COND_ITEM_RE.match(_WS_RE.sub(" ", plain).strip()):
+            if cond is not None and b.get("hi") and b["hi"][2] and b["hi"][0] <= (cond[0] or 0):
+                cond = None  # 같거나 바깥 층의 새 번호 항목: 새 시험이 시작되어 앞 조작조건과는 이어지지 않는다
+            txt_ = _WS_RE.sub(" ", plain).strip()
+            if parent is not None and not b.get("lab") and (_COND_ITEM_RE.match(txt_) or (just and not (b.get("hi") and b["hi"][2]))):  # 소제목 바로 아래 첫 줄은 번호 항목이 아니면 조건 줄이다("검출기, 칼럼 … 은 정량법의 조작조건에 따른다.", "X-선관 : …")
+                just = False
                 d, w = parent
-                out.append(dict(b, hi=(0, _HI_STEP, False)) if d is None else dict(b, hi=(d, w + _HI_STEP, False)))
+                out.append(dict(b, hi=(0, _COND_STEP, False)) if d is None else dict(b, hi=(d, w + _COND_STEP, False)))
                 continue
         elif b["k"] != "p":
             out.append(b)  # 표·그림은 조건 줄 묶음을 끊지 않는다(이동상 A 표 뒤의 "이동상 B", "유량"도 같은 조건 줄)
             continue
         parent = None
+        just = False
         out.append(b)
     return out
 
