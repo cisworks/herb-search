@@ -824,6 +824,16 @@ function condHtml(cond) {
   });
   return out.join('');
 }
+// 설명창 표의 식품 명칭: [별표 4] 농약 잔류허용기준에 같은 이름의 식품이 있으면 그 식품의 '농약 잔류허용기준' 탭 설명으로 가는 링크(pest.js 의 openPestFood)
+let pestFoodSetCache = null;
+async function getPestFoodSet() {
+  if (pestFoodSetCache) return pestFoodSetCache;
+  try {
+    const list = await (await fetch('/api/pest_foods')).json();
+    pestFoodSetCache = new Set(list.map(f => f.name));
+  } catch (e) { return new Set(); }  // (못 받았으면 링크 없이 보이고, 다음에 다시 시도한다)
+  return pestFoodSetCache;
+}
 // 사용부위 칸의 생약명(예: 줄기 (노근), 껍질 (진피, 청피)): 생약 검색의 생약명과 같은 이름은 그 생약의 설명으로 가는 링크(/?herb=이름, 같은 창에서 열린다)
 let herbNameSetCache = null;
 async function getHerbNameSet() {
@@ -846,6 +856,9 @@ async function showItem(i, opts = {}) {
   try { d = await getJson(`${FP}/api/detail?i=${i}`); } catch (e) { return; }
   const r = d.rec;
   const partMk = r.parts.some(p => p.mk);
+  const pestFoods = await getPestFoodSet();
+  const pestLink = (name, inner) => `<a href="#" class="fp-lnk fp-pestlink" data-name="${esc(name)}" title="농약 잔류허용기준에서 ${esc(name)} 보기">${inner}</a>`;
+  const nameHtml = pestFoods.has(r.name) ? pestLink(r.name, `<b>${esc(r.name)}</b>`) : `<b>${esc(r.name)}</b>`;
   const herbNames = r.parts.some(p => p.herb) ? await getHerbNameSet() : null;  // 생약명이 있는 원료만 생약명 목록을 받아 링크를 건다
   // 표 아래 설명문: '※ 표시' 설명은 ※ 가 붙은 원료에만, 그 밖의 안내(미생물 원료 안내·별표 3 주)는 해당 분류에 늘 붙인다
   const notes = (d.notes || []).filter(t => !/^상기의 ※/.test(t) || r.mk || partMk).filter(t => r.bp !== 3 || r.note3)
@@ -857,8 +870,8 @@ async function showItem(i, opts = {}) {
   const body = `
     <div class="fp-chips"><span class="fp-chip">${esc(groupName(r.bp, r.grp))}</span><span class="fp-chip no">고유번호 ${esc(r.no)}</span></div>
     <table class="fp-info"><tbody>
-      ${infoRow('명칭', `<b>${esc(r.name)}</b>${r.mk ? '<sup class="pm">※</sup>' : ''}`)}
-      ${infoRow(altLabel, r.alt.map(a => `<span class="fp-tok">${esc(a)}</span>`).join(''))}
+      ${infoRow('명칭', `${nameHtml}${r.mk ? '<sup class="pm">※</sup>' : ''}`)}
+      ${infoRow(altLabel, r.alt.map(a => `<span class="fp-tok">${pestFoods.has(a) ? pestLink(a, esc(a)) : esc(a)}</span>`).join(''))}
       ${infoRow(r.grp === '미생물' || !r.sci.some(s => /[A-Za-z]/.test(s)) ? '학명·특성' : '학명', r.sci.map((s, n) => `<span class="fp-tok fp-latin">${sciHtml(s, '', r.sci_i && r.sci_i[n])}</span>`).join(''))}
       ${infoRow(partMk ? '사용부위(생약명)' : '사용부위', partsHtml(r.parts, herbNames))}
       ${infoRow(r.bp === 3 ? '제조·사용 조건' : '사용조건', condHtml(r.cond))}
@@ -899,6 +912,12 @@ async function showItem(i, opts = {}) {
 }
 
 detailBox.addEventListener('click', (ev) => {
+  const pl = ev.target.closest('.fp-pestlink');
+  if (pl) {  // 식품 명칭: '농약 잔류허용기준' 탭으로 옮겨 검색칸에 이름을 채우고 그 식품의 설명창을 연다
+    ev.preventDefault();
+    if (window.openPestFood) window.openPestFood(pl.dataset.name);
+    return;
+  }
   const a = ev.target.closest('.fp-link');
   if (!a) return;
   ev.preventDefault();

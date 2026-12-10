@@ -469,6 +469,20 @@
 
   // 뒤로/앞으로 가기(app.js applyNav)에서 부른다: 그 시점의 검색어·검색 결과·설명창을 다시 그린다
   const setMode = (m) => scopeEl.querySelectorAll('input').forEach(i => { i.checked = i.value === m; });
+  // 식품 원료 탭 설명창의 식품 명칭(fp.js)에서 부른다: 이 탭으로 옮기고 검색칸에 식품명을 채운 뒤, 결과 카드를 보여 주고 그 식품의 설명창을 연다
+  window.openPestFood = async (name) => {
+    activateTab('pestTab');
+    setMode('allow');
+    clearTimeout(timer);
+    closeDropdown(true);
+    input.value = name;
+    done = true;
+    Object.assign(navState, { tab: 'pestTab', pq: name });  // (탭을 옮긴 것만으로는 기록을 쌓지 않는다: 아래 showFood 가 쌓는 한 칸에 탭까지 담아, 뒤로 가기 한 번에 식품 원료 설명으로 돌아온다)
+    ListPin.sync('pestTab');
+    await Promise.resolve(doSearch(name)).catch(() => {});
+    fitResultsHeight();
+    showFood(name);
+  };
   window.pestSetShown = (k) => { shownKey = k; markSelected(); };  // vet.js 의 면제물질 설명(showExempt)이 열릴 때 카드 줄 선택 표시를 맞춘다
   window.pestRestore = async (st) => {
     const exv = st.ev && st.ev.startsWith('pest:') ? st.ev : '';

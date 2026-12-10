@@ -226,6 +226,11 @@
 .kp-site #refDropdown .cls-body > .result-item { padding-left: 40px; }
 .kp-site #refDropdown .cls-body > .result-item.ref-sub { padding-left: 58px; }
 .kp-site #refDropdown .cls-body > .case-subgroup-label { padding-left: 40px; }
+/* 일반시험법 탭 목록: 맨 위 항목 줄의 배경은 통칙·제제총칙·일반정보 탭 목록의 분류 머리(.cls-head)와 같은 연한 파란색. 하위 항목(.ref-sub)은 원래 색(흰색)이다.
+   마우스를 올리거나 키보드·클릭으로 고른 줄은 다른 목록과 같은 색(#edf3fb) */
+.kp-site #methodDropdown .result-item.ref-row:not(.ref-sub) { background: #f7faff; }
+.kp-site #methodDropdown .result-item.ref-row:not(.ref-sub):hover, .kp-site #methodDropdown .result-item.ref-row:not(.ref-sub).kb-active,
+.kp-site #methodDropdown .result-item.ref-row:not(.ref-sub).selected { background: #edf3fb; }
 
 /* 통칙·제제총칙·일반정보 탭, 일반시험법 탭의 전체 목록: 팝업이 아니라 검색칸 아래에 늘 펼쳐져 있는 고정 카드(▾ 단추 없음).
    목록이 보이는 동안(탭 .list-card-on)에는 같은 탭의 검색 결과 카드(.results)는 숨는다. 검색어를 입력하면 목록이 숨고 검색 결과가 나온다 */
