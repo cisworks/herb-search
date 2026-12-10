@@ -981,6 +981,8 @@ def block_html(b, heading=False):
     if b.get("blue"):
         cls += " kp-top-blue"  # 테마색(파랑) 글자 (static/kp.css)
     st =f' style="{";".join(style)}"' if style else ""
+    if b.get("legc") and not b["plain"].lstrip().startswith("("):
+        cls += " kp-legc"  # 범례 설명을 괄호로 이어 쓴 줄(첫 줄 "(…" 다음 줄들)은 조금 안쪽에서 시작한다
     leg = b.get("leg") or ""  # 범례 덩어리(_legend_blocks): 첫 줄 앞에 상자를 열고 마지막 줄 뒤에 닫는다
     return ('<div class="kp-legend">' if leg.startswith("first") else "") + f'<p class="{cls}"{st}>{b["html"]}</p>' + ("</div>" if leg.endswith("last") else "")
 
@@ -1426,6 +1428,9 @@ def _legend_blocks(blocks):
             prev["k"] == "p" and (prev.get("al") == "c" or ("=" in pp or "＝" in pp) and len(pp) <= 250 and not pp.rstrip().endswith(("다.", "다")))
         )
 
+        def cont_line(b):  # 괄호로 이어 쓴 설명 줄: 가운데 정렬이 아닌 일반 문단(번호 항목·항목명 줄·다른 범례 줄이 아닌 것)
+            return b["k"] == "p" and b.get("al") != "c" and not b.get("lab") and not (b.get("hi") is not None and b["hi"][2]) and not legend(b) and "kp-mk" not in b["html"][:200]
+
         def legend(b):
             if b["k"] != "p" or b.get("al") == "c" or b.get("lab") or (b.get("hi") is not None and b["hi"][2]):
                 return False
@@ -1434,12 +1439,28 @@ def _legend_blocks(blocks):
 
         if legend(out[i]):
             j = i
-            while j < n and legend(out[j]):
-                j += 1
+            cont = set()  # 범례 설명이 괄호로 이어 쓴 줄들("F : 상대보정인자" 아래 "(상대유지시간이 0.73인 유연물질은 0.12," ... "…0.91이다.)")
+            while j < n:
+                if legend(out[j]):
+                    j += 1
+                    continue
+                k, bal = j, 0
+                while k < n and k - j < 12 and (k == j or cont_line(out[k])):
+                    if k == j and not (cont_line(out[k]) and out[k]["plain"].lstrip().startswith("(")):
+                        break
+                    bal += out[k]["plain"].count("(") - out[k]["plain"].count(")")
+                    k += 1
+                    if bal <= 0:
+                        break
+                if k > j and bal <= 0:
+                    cont.update(range(j, k))
+                    j = k
+                    continue
+                break
             # 계산식·그림 바로 아래의 범례는 한 줄이어도, 그 밖의 자리(식이 문장 속에 있거나 그림 이름이 따로 있는 경우)는 "기호 : 설명" 줄이 둘 이상 이어질 때만 범례로 본다
             if is_formula or j - i >= 2:
                 for k in range(i, j):
-                    out[k] = dict(out[k], left=0, ind=0, hi=None, leg=("first" if k == i else "") + ("last" if k == j - 1 else ""))
+                    out[k] = dict(out[k], left=0, ind=0, hi=None, leg=("first" if k == i else "") + ("last" if k == j - 1 else ""), **({"legc": True} if k in cont else {}))
             i = j
         else:
             i += 1
@@ -1794,6 +1815,77 @@ def _split_sub_marker(blocks):
     return out
 
 
+_FIRST_ITEM_AT = re.compile(r"(?:(?<=[  >])|(?<=&nbsp;))(?=(?:1\)|\(1\)|가\)|\(가\))(?:[  ]|&nbsp;|<|$|[가-힣A-Za-z]))")
+_SIBLING_MARK = {"1)": "2)", "(1)": "(2)", "가)": "나)", "(가)": "(나)"}  # 첫 번호 -> 바로 다음 번호
+
+
+def _split_title_first_item(blocks):
+    """제목 뒤에 첫 번호 항목을 이어 쓴 줄을 나눈다: "원통평판법  (1) 시험용균 Bacillus subtilis …" -> "원통평판법" / "(1) 시험용균 Bacillus subtilis …".
+    바로 다음 문단이 같은 층의 다음 번호("(2) 배지 …")로 시작할 때만 나눈다(그 번호들과 한 묶음의 항목이기 때문).
+    앞 이름은 글자뿐인 짧은(30자 이하) 제목이어야 하고, "표준액 (1) 및 표준액 (2)" 같은 참조는 나누지 않는다."""
+
+    def txt(p):
+        return _WS_RE.sub(" ", html.unescape(re.sub(r"<[^>]+>", "", p))).strip()
+
+    out = []
+    for i, b in enumerate(blocks):
+        nb = blocks[i + 1] if i + 1 < len(blocks) else None
+        if b["k"] != "p" or b.get("al") == "c" or nb is None or nb["k"] != "p":
+            out.append(b)
+            continue
+        h = b["html"].replace("</b><b>", "")
+        cuts = [m.start() for m in _FIRST_ITEM_AT.finditer(h) if txt(h[: m.start()])]  # 기호 뒤 띄어쓰기가 빠진 "(1)배지"도 첫 항목으로 본다
+        if not cuts:
+            out.append(b)
+            continue
+        head, rest = _split_html(h, [cuts[0]])
+        head_t, rest_t = txt(head), txt(rest)
+        rm = _MK_KIND_RE.match(rest_t)
+        sib = _SIBLING_MARK.get(rm.group(0)) if rm else None
+        if (
+            not sib
+            or not head_t
+            or len(head_t) > 30
+            or re.fullmatch(r"[가-힣A-Za-z·\- ]+", head_t) is None
+            or re.search(r"[의은는을를에로]$", head_t)
+            or _MARK_REF_RE.match(rest_t[rm.end():])
+            or not txt(rest_t[rm.end():])
+            or not re.match(r"\s*" + re.escape(sib) + r"(?:\s|$|[가-힣A-Za-z<])", nb["plain"])
+        ):
+            out.append(b)
+            continue
+        out.append(dict(b, html=re.sub(r"(?:[  ]|&nbsp;)+$", "", head), plain=(b["lab"] + " " + head_t) if b.get("lab") else head_t))
+        nxt = dict(b, html=re.sub(r"^(?:[  ]|&nbsp;)+", "", rest), plain=rest_t, lab=None)
+        nxt.pop("top", None)
+        nxt.pop("hd", None)
+        out.append(nxt)
+    return out
+
+
+_OUTLINE_MK_TEXT = re.compile(r"(?:\d{1,2}\)|[가-하]\)|\(\d{1,2}\)|\([가-하]\))")
+_MK_PARA_RE = re.compile(r'(<p class="kp-p[^"]*"[^>]*>)(<span class="kp-mk"[^>]*>)(.*?)(</span>)(.*?)(</p>)', re.S)
+_LEAD_BOLD_RE = re.compile(r"^\s*<b>((?:(?!</b>).){1,60}?)</b>", re.S)
+
+
+def _marker_bold(h):
+    """개요 번호("1)", "가)", "(1)", "(가)") 글자의 굵기를 맞춘다: 번호 바로 뒤에 짧은(30자 이하) 머리글 용어가 굵게 나오면 번호도 굵게, 그런 용어가 없으면 번호는 보통 글자로.
+    (원문은 번호만 굵거나 굵지 않게 섞어 써서 같은 개요 안에서도 들쭉날쭉했다.) 번호가 둘 겹친 줄과 "1.1." 같은 조항 번호는 건드리지 않는다."""
+
+    def fix(m):
+        pre, sp_open, inner, sp_close, rest, end = m.groups()
+        mark = re.sub(r"<[^>]+>", "", inner).strip()
+        if not _OUTLINE_MK_TEXT.fullmatch(mark) or rest.lstrip().startswith('<span class="kp-mk"'):
+            return m.group(0)
+        tm = _LEAD_BOLD_RE.match(rest)
+        term = bool(tm) and 0 < len(re.sub(r"<[^>]+>", "", tm.group(1)).strip()) <= 30
+        plain_inner = re.sub(r"</?b>", "", inner)
+        if re.search(r"<(?!/?b>)", plain_inner):
+            return m.group(0)  # 번호 칸 안에 다른 태그가 있으면 그대로
+        return pre + sp_open + ("<b>" + plain_inner + "</b>" if term else plain_inner) + sp_close + rest + end
+
+    return _MK_PARA_RE.sub(fix, h)
+
+
 _BOLD_MK_RE = re.compile(r"^\s*<b>(\d{1,2})(?:</b>\s*<b>)?\)")
 _PLAIN_MK_RE = re.compile(r"^(\s*)(\d{1,2})\)(?=\s|<|&nbsp;|[가-힣])")
 
@@ -1865,7 +1957,7 @@ def _indent_recipe_tables(blocks):
 
 
 _COND_PARENTS = ("조작조건", "시스템적합성")  # 아래에 "검출기 : …" 같은 조건 줄이 딸리는 소제목
-_COND_ITEM_RE = re.compile(r"^[가-힣A-Za-z0-9 ]{1,12}[:：;；]\s*\S")  # "검출기 : …", "검출기：…"(공백 없음), "검출의 확인 ; …"
+_COND_ITEM_RE = re.compile(r"^(?![^:：;；]*다[ )]*[:：;；])[^:：;；.。]{1,24}?[:：;；]\s*\S")  # "검출기 : …", "검출기：…"(공백 없음), "검출의 확인 ; …", "주사범위(회절각 2θ) : …"(괄호·그리스 문자가 든 이름)
 _COND_STEP = _HI_STEP * 0.5  # 조작조건/시스템적합성 아래 조건 줄의 한 층 들여쓰기 폭(em): 번호 개요 한 층(_HI_STEP)의 절반
 
 
@@ -1942,7 +2034,7 @@ def _unindent_first_line(body):
 
 def _sections_html(blocks):
     """의약품각조 본문: 항목명 앞 글(별명/분자식/정의)은 머리 상자에, 이후는 항목명별 접고 펴는 구간으로."""
-    blocks = _split_sub_marker(_split_inline_outline(blocks))
+    blocks = _split_title_first_item(_split_sub_marker(_split_inline_outline(blocks)))
     head, secs = [], []
     for b in blocks:
         if b["k"] == "p" and b.get("lab"):
@@ -2351,7 +2443,7 @@ def _hang_symbol_lines(bs):
 def _flat_html(blocks, top_gaps=False, explicit_tops=False, terms=False, no_first_indent=False, hang_to_text=False, no_indent=False):
     blocks = _split_heading_marker(blocks)
     if not terms and not no_indent:
-        blocks = _split_sub_marker(blocks)  # 상위 개요 줄에 이어 쓴 하위 개요("1) 예비시험 가) 라이세이트…")는 줄을 바꾼다(의약품각조와 같은 규칙)
+        blocks = _split_title_first_item(_split_sub_marker(blocks))  # 제목 뒤에 이어 쓴 첫 항목 "(1) …"도 줄을 바꾼다. 상위 개요 줄에 이어 쓴 하위 개요("1) 예비시험 가) 라이세이트…")는 줄을 바꾼다(의약품각조와 같은 규칙)
     # 일반시험법/일반정보 등 본문도 의약품각조와 같이 수식줄을 한 줄로 합치고, 계산식 덩어리의 위아래에 빈 줄 한 줄씩 띄운다
     bs = _legend_blocks(_space_formula_lines(_apply_hierarchy(_merge_formula_lines(_center_figures_captions(blocks)))))
     if terms:
@@ -2603,6 +2695,10 @@ def _segment_preparations(docno, blocks):
 
 
 # ---- 문서 하나 읽기 -------------------------------------------------------------------------------
+# "항목명" 문자 스타일 없이 굵은 글씨(직접 서식)로만 쓰여 어휘 학습에서 빠지지만 시험항목 버튼으로 보여야 하는 항목명(간유의 아니시딘가)
+_EXTRA_LABEL_WORDS = {"아니시딘가"}
+
+
 def _label_regex(z, secs, header):
     """문서에서 "항목명" 문자 스타일이 붙은 글자(성상, 확인시험, 저장법 ...)를 세어, 서식이 빠진 문단에서도 그 단어로
     시작하면 항목으로 알아보는 정규식을 만든다. 글자 사이 공백("성    상")은 건너뛰고, 뒤에는 공백 두 칸 이상/탭/끝/번호("1)")가 와야 한다."""
@@ -2618,7 +2714,7 @@ def _label_regex(z, secs, header):
                         if 2 <= len(txt) <= 14:
                             counts[txt] += 1
                 el.clear() if el.tag in (HP + "t", HP + "run") else None
-    words = sorted((w for w, c in counts.items() if c >= 2 and not re.match(r"\d", w)), key=len, reverse=True)
+    words = sorted(set(w for w, c in counts.items() if c >= 2 and not re.match(r"\d", w)) | _EXTRA_LABEL_WORDS, key=len, reverse=True)
     if not words:
         return None, set()
     alt = "|".join(r"\s*".join(re.escape(ch) for ch in w) for w in words)
@@ -3002,6 +3098,7 @@ def parse_doc(path, docno):
         if (docno, e["ko"]) in _CENTER_FIGURE_ENTRIES:
             body_html = '<div class="kp-center-figs">' + body_html + "</div>"
         body_html = _subscript_formulas(body_html)
+        body_html = _marker_bold(body_html)
         if docno == 5:
             body_html = _HEAD_TAB_RE.sub(lambda m: "</b>" + _TERM_GAP, body_html)
             if e["no"] == "92-3":
