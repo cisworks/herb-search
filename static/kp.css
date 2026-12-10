@@ -278,7 +278,12 @@
 /* 탭/공백으로 열을 맞춰 쓴 줄(배지 조성 "L-시스틴 0.5 g" 등, 원문은 표가 아니다): 테두리 없는 표로 그려 숫자와 단위의 세로 위치를 가장 긴 왼쪽 항목 기준으로 맞춘다 */
 .kp-body table.kp-aligntbl { border-collapse: collapse; margin-top: 0; margin-bottom: 0.5em; max-width: 100%; }
 .kp-body .kp-aligntbl td { padding: 0 2em 0.15em 0; vertical-align: baseline; line-height: 1.75; }
+.kp-body .kp-eqrhs { display: inline-block; max-width: 100%; }  /* 합친 계산식 줄: "=" 부터 오른쪽은 한 덩어리 - 줄이 길면 "=" 앞에서 줄이 바뀐다 */
 .kp-body .kp-aligntbl td:last-child { padding-right: 0; }
+.kp-body table.kp-subst { margin-left: auto; margin-right: auto; }  /* 구조식 아래 치환기 표(R1 R2 R3): 가운데에 놓고 값은 머리 칸 가운데 */
+.kp-body .kp-subst td { padding-right: 1.3em; white-space: nowrap; }
+.kp-body .kp-subst td:nth-child(2) { padding-right: 0.5em; }
+.kp-body .kp-subst td.c { text-align: center; }
 /* 수치가 든 열: 정수부는 오른쪽, 소수부(".5")는 왼쪽 정렬로 붙여 소수점이 세로로 맞고, 단위는 그 오른쪽에 같은 가로 위치로 맞는다. 수치와 단위 사이 간격은 .nf 의 오른쪽 여백 */
 .kp-body .kp-aligntbl td.ni, .kp-body .kp-aligntbl td.nf, .kp-body .kp-aligntbl td.nu { white-space: nowrap; }
 .kp-body .kp-aligntbl td.ni { text-align: right; padding-right: 0; }

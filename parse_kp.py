@@ -588,6 +588,12 @@ class _Ctx:
             return
         cs = pic.find(HP + "curSz")
         w = int(cs.get("width")) if cs is not None and cs.get("width") else 0
+        if w <= 0:  # 현재 크기(curSz)가 0 으로 적힌 그림(화학구조식 등): 문서에 지정한 크기(sz) → 원래 크기(orgSz) 순으로 쓴다
+            for tag in ("sz", "orgSz"):
+                el = pic.find(HP + tag)
+                if el is not None and (el.get("width") or "0").isdigit() and int(el.get("width")) > 0:
+                    w = int(el.get("width"))
+                    break
         crop = ""
         clip, dim = pic.find(HP + "imgClip"), pic.find(HP + "imgDim")
         if clip is not None and dim is not None:
@@ -961,6 +967,10 @@ def block_html(b, heading=False):
         style.append("margin-top:1.75em")  # 계산식 위, 또는 일반시험법 최상위 항목 위의 빈 줄 한 줄(본문 줄 높이)
     if b.get("fm_bot"):
         style.append("margin-bottom:1.75em")  # 계산식 아래 빈 줄 한 줄
+    if b.get("fs_top") and not b.get("fm_top") and not b.get("gap_top"):
+        style.append("margin-top:1.225em")  # "=" 가 든 가운데 줄(대응량 등) 위: 빈 줄 0.7줄
+    if b.get("fs_bot") and not b.get("fm_bot"):
+        style.append("margin-bottom:1.225em")  # 같은 줄 아래 0.7줄
     if ml:
         # 밑줄이 있는 소제목(1.1. 정제 ...)은 들여쓰기를 바깥 여백이 아니라 안쪽 여백(padding)으로 둔다. 그러면 첫 줄 맨 앞(번호 "1.1.")이 상자의
         # 왼쪽 끝이 되어, 밑줄(상자 아래 테두리)이 번호 밑에서부터 이어진다. 바깥 여백이면 밑줄이 번호 뒤 글자 위치에서 시작한다.
@@ -1343,6 +1353,37 @@ def _center_figures_captions(blocks):
 _FORMULA_MERGE_MAX = 10 ** 9  # 합친 줄의 글자 수 상한: 두지 않는다(모든 수식줄을 길이와 상관없이 한 줄로 합친다. 화면에서는 폭에 맞춰 줄바꿈된다)
 
 
+_VOID_HTML = {"br", "img", "hr", "wbr"}
+
+
+def _wrap_eq_rhs(h):
+    """합친 계산식 줄의 첫 "=" 부터 끝까지를 한 덩어리(inline-block)로 감싼다. 줄이 화면 폭보다 길면 "=" 앞에서 줄이 바뀌고, "=" 오른쪽은 한 덩어리로 다음 줄에 놓인다.
+    "=" 가 수식 개체(kp-eq/eq-frac) 안에 있거나 다른 태그 안에 있으면(감싸면 태그가 어긋난다) 그대로 둔다."""
+    if "kp-eqrhs" in h:
+        return h
+    stack = []
+    pos = 0
+    for m in re.finditer(r"<(/?)([a-zA-Z0-9]+)([^>]*?)(/?)>|[^<]+", h):
+        if m.group(2) is None:  # 글자
+            text = m.group(0)
+            k = next((i for i, c in enumerate(text) if c in "=＝"), -1)
+            if k >= 0:
+                if stack:
+                    return h
+                at = m.start() + k
+                return h[:at] + '<span class="kp-eqrhs">' + h[at:] + "</span>"
+            continue
+        closing, name, attrs, selfclose = m.group(1), m.group(2).lower(), m.group(3), m.group(4)
+        if name in _VOID_HTML or selfclose:
+            continue
+        if closing:
+            if stack:
+                stack.pop()
+        else:
+            stack.append(name)
+    return h
+
+
 def _merge_formula_lines(blocks):
     """정량법 계산식을 한 줄로 합친다(생약 검색의 정량법과 같다):
        "가벡세이트메실산염 (...)의 양 (mg)"            "X의 양 (mg) = 표준품의 양 (mg) × Q_T/Q_S"
@@ -1351,7 +1392,7 @@ def _merge_formula_lines(blocks):
     out = []
     for b in blocks:
         # 한 문단 안에서 줄바꿈(<br>) 뒤에 "= ..." 가 이어지는 가운데 정렬 계산식("유리알칼리의 양(%) <br>= 분수 × 100")도 한 줄로 합친다
-        if b["k"] == "p" and b.get("al") == "c" and re.search(r"<br\s*/?>\s*[=＝]", b["html"]) and "mol/L" not in b["plain"]:  # "0.1 mol/L 질산은액 1 mL / = 5.844 mg NaCl" 같은 대응량 줄은 두 줄 그대로
+        if b["k"] == "p" and b.get("al") == "c" and re.search(r"<br\s*/?>\s*[=＝]", b["html"]):  # ("0.1 mol/L 질산은액 1 mL <br>= 5.844 mg NaCl" 같은 대응량 줄도 한 줄로 합친다)
             b = dict(b, html=re.sub(r"(?:\s|&nbsp;)*<br\s*/?>(?:\s|&nbsp;)*(?=[=＝])", " ", b["html"]), merged=True)
         prev = out[-1] if out else None
         if (
@@ -1363,7 +1404,7 @@ def _merge_formula_lines(blocks):
         ):
             a_pl, b_pl = prev["plain"].strip(), b["plain"].strip()
             # 이미 한 번 합친 줄에는 "= ..." 줄을 또 붙이지 않는다(연산자로 끝난 줄에 이어지는 식만 붙인다)
-            eq_first = b_pl.startswith("=") and not a_pl.startswith("=") and not prev.get("merged")
+            eq_first = b_pl.startswith(("=", "＝")) and not a_pl.startswith(("=", "＝")) and not prev.get("merged")
             eq_tail = a_pl.endswith("=") and "kp-eq" in b["html"] and not b_pl[:1].isalpha() and not prev.get("merged")
             centered = prev.get("al") == "c" or (prev.get("sty") or "").lstrip("* ").startswith("대응량")
             # 원문에서 "…의 양 (mg)" 줄이 가운데 정렬이 아니라 양쪽/왼쪽 정렬로 되어 있는 경우도 있다. 다음 줄이 "=" 로 시작하면 그 줄은
@@ -1375,11 +1416,18 @@ def _merge_formula_lines(blocks):
             # 수식 개체가 아니라 "(A_T / A_S)" 처럼 아래첨자 글자로 쓴 짧은 식 줄(한글 없음)도 같다
             eq_text = bool(b_pl) and len(b_pl) <= 40 and not _HANGUL_RE.search(b_pl) and b.get("al") == "c"
             eq_cont = (eq_only or eq_text) and centered and a_pl[-1:] in "×=+-−÷/·"
-            if a_pl and (eq_first and centered or eq_tail or eq_cont) and len(a_pl) + len(b_pl) <= _FORMULA_MERGE_MAX:
+            # 적정 대응량: 가운데 정렬 문단 두 개("0.05 mol/L 에틸렌디아민테트라아세트산이나트륨액" / "1 mL = 2.5490 mg Al2O3")는 한 줄로 합친다
+            titr = (
+                prev.get("al") == "c" and b.get("al") == "c" and not prev.get("merged") and not b.get("merged")
+                and a_pl.endswith("액") and "=" not in a_pl and len(a_pl) <= 80
+                and re.match(r"^1\s*mL\s*[=＝]", b_pl) is not None
+            )
+            if a_pl and (eq_first and centered or eq_tail or eq_cont or titr) and len(a_pl) + len(b_pl) <= _FORMULA_MERGE_MAX:
                 out[-1] = dict(prev, html=prev["html"] + " " + b["html"], plain=a_pl + " " + b_pl, al="c", merged=True)
                 continue
         out.append(b)
-    return out
+    # 합친 줄이 줄바꿈될 때는 "=" 앞에서 바꾼다
+    return [dict(b, html=_wrap_eq_rhs(b["html"])) if b["k"] == "p" and b.get("merged") else b for b in out]
 
 
 def _space_formula_lines(blocks):
@@ -1387,9 +1435,15 @@ def _space_formula_lines(blocks):
     def centered(b):
         return b["k"] == "p" and b.get("al") == "c" and not b.get("lab") and b["plain"].strip() != ""
 
+    def corr(b):  # 적정 대응량 줄("0.1 mol/L 질산은액 1 mL = 5.844 mg NaCl"): 수식 개체 없이 글자뿐인 "…mL = …"
+        return "kp-eq" not in b["html"] and re.search(r"mL\s*[=＝]", b["plain"]) is not None
+
     def formulaish(b):
         pl = b["plain"].strip()
-        return b.get("merged") or "kp-eq" in b["html"] or pl.startswith("=") or pl.endswith("=")
+        return (b.get("merged") and not corr(b)) or "kp-eq" in b["html"] or pl.startswith("=") or pl.endswith("=")
+
+    def has_eq(b):
+        return re.search(r"[=＝]", b["plain"]) is not None
 
     out = list(blocks)
     i, n = 0, len(out)
@@ -1403,15 +1457,63 @@ def _space_formula_lines(blocks):
         if any(formulaish(out[k]) for k in range(i, j)):
             out[i] = dict(out[i], fm_top=True)
             out[j - 1] = dict(out[j - 1], fm_bot=True)
+        elif any(has_eq(out[k]) for k in range(i, j)):
+            # 계산식은 아니지만 "=" 가 든 가운데 정렬 줄(적정 대응량 등): 빈 줄 한 줄(1.75em)보다 좁은 0.7줄(1.225em)
+            out[i] = dict(out[i], fs_top=True)
+            out[j - 1] = dict(out[j - 1], fs_bot=True)
         i = j
     return out
 
 
 # 범례 줄: 계산식 바로 아래의 "W_S : 표준품의 양 (mg)", "C : 1정 중 ... 표시량 (mg)" 처럼 기호 + ":" + 설명인 줄들
-_LEGEND_SYM_RE = re.compile(r"^\s*[A-Za-zΑ-Ωα-ω][A-Za-z0-9Α-Ωα-ω'′ ,·.\-]{0,9}?(?: 및 [A-Za-zΑ-Ωα-ω][A-Za-z0-9.]{0,6})?\s*(?::(?=\s|$)|：)")  # 범례 줄 앞머리(글자 기준): "W_S :", "C :", "A_T, A_S :", "Fr :" (기울임·아래첨자 표시와 상관없이 기호가 영문자/숫자 10자 이내)
+_LEGEND_SYM_RE = re.compile(r"^\s*[A-Za-zΑ-Ωα-ω][A-Za-z0-9Α-Ωα-ω'′ ,·.\-]{0,18}?(?: 및 [A-Za-zΑ-Ωα-ω][A-Za-z0-9.]{0,6})?\s*(?::(?=\s|$)|：)")  # 범례 줄 앞머리(글자 기준): "W_S :", "C :", "A_T, A_S :", "Fr :" (기울임·아래첨자 표시와 상관없이 기호가 영문자/숫자 10자 이내)
 
 
 _LEGEND_NUM_RE = re.compile(r"^\s*\d[\d.,]{0,9}\s*:(?=\s)")  # 수치로 시작하는 범례 줄("654.59 : ...의 분자량", "10 : 희석배수")
+
+
+def _subst_norm(h):
+    """한 줄 HTML 의 탭·연속 공백을 공백 하나로 하고 닫는 태그 앞 공백을 없앤다("CH<sub>3<탭></sub>   CH" -> "CH<sub>3</sub> CH")."""
+    h = h.replace('<span class="kp-tab"></span>', " ")
+    h = re.sub(r"[\s ]+", " ", h).strip()
+    return re.sub(r"\s+(</\w+>)", r"\1", h)
+
+
+def _substituent_tables(blocks):
+    """구조식 아래에 가운데 정렬로 쓴 치환기 표를 열이 맞는 표로 바꾼다. 원문은 탭 위치로 열을 맞췄지만 화면에서는 탭이 고정 폭이라 어긋난다:
+       R1   R2   R3                  이름 ·  R1    R2    R3
+       바시트라신 A : CH3 CH3 CH3    ->  바시트라신 A : CH3   CH3   CH3 (이름, ":", 값 칸마다 열을 맞춘다. 값은 머리(R1 R2 R3) 칸 가운데)
+    머리 줄(R, R1, R2 ... 만 둘 이상)과 그 아래 "이름 : 값 값 ..."(값 개수가 머리와 같은) 줄이 둘 이상 이어질 때만 바꾼다."""
+    out = []
+    i, n = 0, len(blocks)
+    while i < n:
+        b = blocks[i]
+        head = None
+        if b["k"] == "p" and b.get("al") == "c" and not b.get("lab"):
+            hn = _subst_norm(b["html"])
+            toks = hn.split(" ")
+            if len(toks) >= 2 and all(re.fullmatch(r"R(?:<sub>\d+</sub>|\d*)", t) for t in toks):
+                head = toks
+        rows = []
+        if head:
+            j = i + 1
+            while j < n and blocks[j]["k"] == "p" and blocks[j].get("al") == "c" and not blocks[j].get("lab"):
+                m = re.match(r"^(.*?)\s*[:：]\s*(.+)$", _subst_norm(blocks[j]["html"]))
+                vals = m.group(2).split(" ") if m else []
+                if not m or not m.group(1).strip() or len(vals) != len(head) or not all(_tags_balanced(v) for v in vals) or not _tags_balanced(m.group(1)):
+                    break
+                rows.append((m.group(1).strip(), vals))
+                j += 1
+            if len(rows) >= 2:
+                trs = ['<tr><td></td><td></td>' + "".join(f'<td class="c">{t}</td>' for t in head) + "</tr>"]
+                trs += [f'<tr><td>{lab}</td><td>:</td>' + "".join(f'<td class="c">{v}</td>' for v in vals) + "</tr>" for lab, vals in rows]
+                plain = " ".join(blocks[k]["plain"].strip() for k in range(i, j))
+                out.append({"k": "tbl", "html": '<table class="kp-aligntbl kp-subst">' + "".join(trs) + "</table>", "plain": plain})
+                i = j
+                continue
+        out.append(b)
+        i += 1
+    return out
 
 
 def _legend_blocks(blocks):
@@ -1876,7 +1978,8 @@ def _marker_bold(h):
         mark = re.sub(r"<[^>]+>", "", inner).strip()
         if not _OUTLINE_MK_TEXT.fullmatch(mark) or rest.lstrip().startswith('<span class="kp-mk"'):
             return m.group(0)
-        tm = _LEAD_BOLD_RE.match(rest)
+        rest_n = re.sub(r"<b>\s*</b>", "", rest).replace("</b><b>", "")  # 굵은 글자가 빈 <b></b> 나 글자별 <b>로 쪼개져 있어도 한 용어로 본다("<b></b><b>유</b><b>리암피실린 </b>")
+        tm = _LEAD_BOLD_RE.match(rest_n)
         term = bool(tm) and 0 < len(re.sub(r"<[^>]+>", "", tm.group(1)).strip()) <= 30
         plain_inner = re.sub(r"</?b>", "", inner)
         if re.search(r"<(?!/?b>)", plain_inner):
@@ -2055,6 +2158,7 @@ def _sections_html(blocks):
                 else (dict(b, ind=0, left=0) if (k >= first_def and b["k"] == "p") else b)
                 for k, b in enumerate(head)
             ]
+        head = _substituent_tables(head)  # 구조식 아래 R1 R2 R3 치환기 표
         out.append('<div class="definition kp-definition">' + "".join(block_html(b) for b in head) + "</div>")
     for lab, bs in secs:
         bs = [b for b in bs if not b.get("hoist")]
@@ -2063,7 +2167,7 @@ def _sections_html(blocks):
             bs[0] = dict(bs[0], html=re.sub(r'^\s*(?:<span class="kp-tab"></span>\s*)+', "", bs[0]["html"]))
         bs = [dict(b, html=_GENTA_SUB_RE.sub(r"\1<sub>\2</sub>", b["html"])) if b["k"] == "p" and "겐타마이신" in b["html"] else b for b in bs]  # 겐타마이신C1 -> C(아래첨자 1)
         bs = _bold_sibling_markers(bs)
-        body = _join_blocks_html(_legend_blocks(_space_formula_lines(_indent_condition_items(_indent_recipe_tables(_apply_hierarchy(_merge_formula_lines(_center_figures_captions(bs)), allow_left=True))))))
+        body = _join_blocks_html(_legend_blocks(_space_formula_lines(_indent_condition_items(_indent_recipe_tables(_apply_hierarchy(_merge_formula_lines(_substituent_tables(_center_figures_captions(bs))), allow_left=True))))))
         body = _unindent_first_line(body)
         out.append(
             f'<div class="section"><div class="section-header"><div class="label">{html.escape(lab)}</div>'
@@ -2360,7 +2464,7 @@ def _style_terms(blocks):
             if in_group:
                 _close_term_group(out)
             in_group = False
-            out.append(dict(b, gap_top=True, fm_top=False, fm_bot=False))  # 제목 아래에는 빈 줄을 두지 않는다(앞 계산식 때문에 붙은 아래 간격도 뺀다)
+            out.append(dict(b, gap_top=True, fm_top=False, fm_bot=False, fs_bot=False))  # 제목 아래에는 빈 줄을 두지 않는다(앞 계산식 때문에 붙은 아래 간격도 뺀다)
         elif in_group and (b["k"] != "p" or b.get("al") == "c"):
             out.append(b)  # 묶음 안의 계산식(가운데 줄)·표·그림은 묶음을 끊지 않는다. 그 뒤에 들여 쓴 줄이 이어지면 같은 묶음
         else:
