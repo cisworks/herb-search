@@ -1729,15 +1729,27 @@ detailBox.addEventListener('click', (e) => {
   e.preventDefault();
   // 본문의 링크로 연 항목에는 이름 앞에 "돌아가기" 버튼이 붙는다(누르면 링크를 누르기 전 항목으로 돌아간다)
   // 시약·시액 이름(data-rg)이면 시약·시액 항목을 열고 그 시약 자리로 바로 간다
-  showEntry(Number(link.dataset.id), { back: true, backName: detailBox.dataset.itemName || '', rg: link.dataset.rg || '' });
+  // 하위 시험법 이름(data-anchor, 예: 소화력시험법의 단백소화력시험법)이면 그 시험법을 열고 그 하위 항목 자리로 간다
+  showEntry(Number(link.dataset.id), { back: true, backName: detailBox.dataset.itemName || '', rg: link.dataset.rg || '', anchor: link.dataset.anchor || '' });
 });
 
 // 본문 링크(.ref-link: 표준품, 시약·시액, 박층크로마토그래프법 ...)에 마우스를 올리면 그 항목의 미리 보기 팝업이 자동으로 뜬다(공용 코드: ref-popup.js).
 // 시약·시액 이름(data-rg)은 그 시약 한 건의 설명을, 그 밖의 링크는 항목의 분류·제목·본문 앞부분을 보여 준다. "항목 열기"는 링크를 누른 것과 같다.
 // 본문 앞부분: 한두 문장 길이로(표·그림·번호 표시는 빼고 글자만)
-function entrySnippet(html) {
-  const box = document.createElement('div');
+function entrySnippet(html, anchor) {
+  let box = document.createElement('div');
   box.innerHTML = html;
+  if (anchor) {  // 하위 시험법 링크(단백소화력시험법 ...): 항목 맨 앞이 아니라 그 하위 시험법 문단부터 보인다
+    const start = box.querySelector(`#${CSS.escape(anchor)}`);
+    if (start) {
+      const part = document.createElement('div');
+      for (let el = start; el; el = el.nextElementSibling) {
+        if (el !== start && el.id && el.id.startsWith('sm-')) break;  // 다음 하위 시험법 앞에서 끝낸다
+        part.appendChild(el.cloneNode(true));
+      }
+      box = part;
+    }
+  }
   box.querySelectorAll('.kp-mk, table, img, script, style').forEach(el => el.remove());
   const text = (box.textContent || '').replace(/\s+/g, ' ').trim();
   return text.length > 130 ? text.slice(0, 130).trim() + '…' : text;
@@ -1750,7 +1762,12 @@ initRefPopup({
     const text = await fetchEntry(Number(link.dataset.id));
     if (!text) return null;
     const e = JSON.parse(text);
-    return { cat: e.cat, title: e.ko, text: entrySnippet(e.html || '') };
+    const anchor = link.dataset.anchor || '';
+    // 하위 시험법 링크의 팝업은 그 하위 시험법의 이름과 설명을 보인다(항목 전체의 이름·앞부분이 아니라)
+    const sub = anchor.startsWith('sm-') ? anchor.slice(3) : '';
+    let snip = entrySnippet(e.html || '', anchor);
+    if (sub && snip.startsWith(sub)) snip = snip.slice(sub.length).trim();  // 제목과 같은 첫 낱말은 설명에서 뺀다
+    return { cat: e.cat, title: sub || e.ko, text: snip };
   },
 });
 
@@ -1851,7 +1868,7 @@ async function showEntry(id, opts = {}) {
       el.scrollIntoView({ block: 'start', behavior: 'instant' });
       jumped = true;
     }
-    renderMethodPath(opts.anchor, it.id);  // 카드에는 그 항목까지의 계층을 보인다
+    if (opts.anchor.startsWith('sub-')) renderMethodPath(opts.anchor, it.id);  // 카드에는 그 항목까지의 계층을 보인다
   } else if (it.doc === 5 && it.ko === '생약시험법') {
     renderMethodPath('all', it.id);  // 생약시험법 자체를 고른 경우: 카드에 모든 하위 항목을 보인다
   }

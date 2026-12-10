@@ -27,7 +27,7 @@ BASE_DIR = Path(__file__).resolve().parent
 KP_DIR = BASE_DIR / "약전검색"  # 약전 검색에 쓰는 원본 파일([별표 1] ~ [별표 6] 의 hwpx 와 같은 이름의 PDF 12개)을 두는 폴더
 CACHE_DIR = BASE_DIR / ".parse_cache"
 IMG_CACHE_DIR = CACHE_DIR / "kp_img"
-IMG_PIPE_VER = 3  # 그림 변환 방식을 바꾸면 올린다(저장된 변환 그림이 새로 만들어진다)
+IMG_PIPE_VER = 4  # 그림 변환 방식을 바꾸면 올린다(저장된 변환 그림이 새로 만들어진다)
 
 kp = Blueprint("kp", __name__, url_prefix="/kp")
 
@@ -440,10 +440,42 @@ def api_text():
     return jsonify({"groups": groups})
 
 
+# 하위 시험법 링크: 소화력시험법 안의 "전분소화력시험법", "단백소화력시험법" ... (문단 맨 앞 굵은 이름)은 본문 어디서 인용하든 그 이름 전체가 한 링크가 되고,
+# 누르면 소화력시험법을 열어 그 자리로 간다. "소화력시험법의 단백소화력시험법"에서 뒤쪽의 "소화력시험법"만 따로 링크되지 않도록,
+# 하위 시험법 이름을 일반 이름 링크 정규식과 한 정규식으로 묶어 긴 이름이 먼저 잡히게 한다.
+_SUB_HEAD_RE = re.compile(r'<p class="kp-p"([^>]*)>((?:<span class="kp-mk"[^>]*>(?:(?!</span>).)*</span>)?)<b>([가-힣]+시험법)\s*</b>')
+
+
+def _sub_methods(d):
+    """{정규화한 하위 시험법 이름: (항목 번호, 자리표 id)}. 처음 한 번만 만들고, 하위 이름 + 일반 이름 링크 정규식(d.link_re_all)도 함께 만든다."""
+    sm = getattr(d, "sub_methods", None)
+    if sm is not None:
+        return sm
+    sm = {}
+    for e in d.ref:
+        if e["doc"] == 5 and e["ko"] == "소화력시험법":
+            body = zlib.decompress(e["html_z"]).decode("utf-8")
+            for m in _SUB_HEAD_RE.finditer(body):
+                sm.setdefault(_normalize(m.group(3)), (e["id"], "sm-" + m.group(3)))
+    pat = d.link_re.pattern
+    if sm:
+        pat = "(?<![가-힣])(?:" + "|".join(re.escape(n) for n in sorted(sm, key=len, reverse=True)) + ")|" + pat
+    d.link_re_all = re.compile(pat, re.IGNORECASE)
+    d.sub_methods = sm
+    return sm
+
+
+def _sub_anchors(body):
+    """소화력시험법 본문의 하위 시험법 이름 문단에 자리표(id="sm-이름")를 단다."""
+    return _SUB_HEAD_RE.sub(lambda m: m.group(0).replace('<p class="kp-p"', f'<p id="sm-{m.group(3)}" class="kp-p"', 1), body)
+
+
 def _linkify(d, html_text, self_id):
     """본문 안의 일반시험법/일반정보 이름과 「품목명」에 눌러서 그 항목으로 가는 링크를 단다(태그 안쪽은 건드리지 않는다)."""
     if d.link_re is None:
         return html_text
+    sub = _sub_methods(d)
+    link_re = d.link_re_all
     parts = re.split(r"(<[^>]*>)", html_text)
     depth_a = 0
     for i, part in enumerate(parts):
@@ -458,12 +490,18 @@ def _linkify(d, html_text, self_id):
             continue
 
         def repl(m):
-            tid = d.link_ids.get(_normalize(m.group(0)))
+            key = _normalize(m.group(0))
+            if key in sub:  # 하위 시험법 이름 전체를 한 링크로: 눌러서 그 하위 항목 자리로 간다
+                tid, anchor = sub[key]
+                if tid == self_id:
+                    return m.group(0)
+                return f'<a href="#" class="ref-link" data-id="{tid}" data-anchor="{anchor}">{m.group(0)}</a>'
+            tid = d.link_ids.get(key)
             if tid is None or tid == self_id:
                 return m.group(0)
             return f'<a href="#" class="ref-link" data-id="{tid}">{m.group(0)}</a>'
 
-        part = d.link_re.sub(repl, part)
+        part = link_re.sub(repl, part)
 
         def drug_repl(m):
             tid = d.drug_by_name.get(_normalize(m.group(2)))
@@ -964,12 +1002,16 @@ def api_entry(entry_id):
             body = _std_counts(body)
         elif e["doc"] == 5 and e["ko"] == "생약시험법":
             body = _tm_anchors(body)
+        elif e["doc"] == 5 and e["ko"] == "소화력시험법":
+            body = _sub_anchors(body)
         body = _linkify(d, body, e["id"])
         body = _link_reagents(rgs, body)
     if e["doc"] == 5 and e["no"] == "92":  # 92. 표준품, 시약·시액 등 (개요): 하위 항목 92-1 표준품, 92-4 표준액으로도 링크를 건다
         words = {x["ko"]: x["id"] for x in d.ref if x["doc"] == 5 and x["no"] in ("92-1", "92-4")}
         if words:
             body = _link_words(body, words)
+    # 그림 주소 끝에 변환 방식 번호(v)를 붙인다: 변환 방식을 고치면(IMG_PIPE_VER 올림) 브라우저가 하루 동안 보관한 옛 그림(결합선이 빠진 구조식 등)을 쓰지 않고 새로 받는다
+    body = re.sub(r'src="(/kp/img/\d+/[A-Za-z0-9_\-]+)(\?[^"]*)?"', lambda m: f'src="{m.group(1)}{m.group(2) + "&amp;" if m.group(2) else "?"}v={IMG_PIPE_VER}"', body)
     out = summary(e)
     out["html"] = body
     # '원문' 버튼을 보일지(원문 PDF 와 위치표가 있는 항목만): 0 이면 없음, 아니면 자르는 방식 번호(주소 끝에 붙여, 방식이 바뀌면 브라우저가 옛 PDF 를 다시 쓰지 않게 한다)
@@ -1199,4 +1241,7 @@ def api_image(doc, name):
     if res is None:
         abort(404)
     data, mime = res
-    return Response(data, mimetype=mime, headers={"Cache-Control": "public, max-age=86400"})
+    # 그림 변환 방식을 고쳤을 때(예: 구조식 EMF 좌표 변환) 브라우저가 하루 동안 옛 그림을 쓰지 않도록, 매번 서버에 "안 바뀜(304)"만 확인한다(ETag)
+    resp = Response(data, mimetype=mime, headers={"Cache-Control": "public, no-cache"})
+    resp.add_etag()
+    return resp.make_conditional(request)

@@ -23,8 +23,40 @@ class _Canvas:
         self.text_color = "#000000"
         self.text_align = 0
         self.pos = (0, 0)
+        self.xf = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)  # 세계 변환(EMF 의 SETWORLDTRANSFORM / MODIFYWORLDTRANSFORM): (eM11, eM12, eM21, eM22, eDx, eDy)
+        self.xf_stack = []  # SAVEDC / RESTOREDC
         self.min_x = self.min_y = 1e18
         self.max_x = self.max_y = -1e18
+
+    def tx(self, x, y):
+        a, b, c, d, e, f = self.xf
+        return x * a + y * c + e, x * b + y * d + f
+
+    def xscale(self):
+        a, b, c, d, _e, _f = self.xf
+        return abs(a * d - b * c) ** 0.5 or 1.0
+
+    def scaled_pen(self):
+        color, w, style = self.pen
+        return (color, w * self.xscale(), style)
+
+    def mul_xf(self, m, mode):
+        """MODIFYWORLDTRANSFORM: 1 = 단위행렬, 2 = 왼쪽 곱(m 을 먼저 적용), 3 = 오른쪽 곱, 4 = 바꿔 놓기."""
+        def mul(p, q):  # 점에 p 를 적용한 다음 q 를 적용
+            return (
+                p[0] * q[0] + p[1] * q[2], p[0] * q[1] + p[1] * q[3],
+                p[2] * q[0] + p[3] * q[2], p[2] * q[1] + p[3] * q[3],
+                p[4] * q[0] + p[5] * q[2] + q[4], p[4] * q[1] + p[5] * q[3] + q[5],
+            )
+
+        if mode == 1:
+            self.xf = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+        elif mode == 2:
+            self.xf = mul(m, self.xf)
+        elif mode == 3:
+            self.xf = mul(self.xf, m)
+        elif mode == 4:
+            self.xf = tuple(m)
 
     def touch(self, x, y):
         self.min_x, self.max_x = min(self.min_x, x), max(self.max_x, x)
@@ -42,19 +74,24 @@ class _Canvas:
         return 'fill="none"' if style == 1 else f'fill="{color}"'
 
     def line(self, x1, y1, x2, y2):
+        x1, y1 = self.tx(x1, y1)
+        x2, y2 = self.tx(x2, y2)
         self.touch(x1, y1)
         self.touch(x2, y2)
-        self.parts.append(("line", x1, y1, x2, y2, self.pen))
+        self.parts.append(("line", x1, y1, x2, y2, self.scaled_pen()))
 
     def poly(self, pts, closed):
+        pts = [self.tx(x, y) for x, y in pts]
         for x, y in pts:
             self.touch(x, y)
-        self.parts.append(("poly", list(pts), closed, self.pen, self.brush))
+        self.parts.append(("poly", list(pts), closed, self.scaled_pen(), self.brush))
 
     def ellipse(self, l, t, r, b):
+        l, t = self.tx(l, t)
+        r, b = self.tx(r, b)
         self.touch(l, t)
         self.touch(r, b)
-        self.parts.append(("ellipse", l, t, r, b, self.pen, self.brush))
+        self.parts.append(("ellipse", l, t, r, b, self.scaled_pen(), self.brush))
 
     def rect(self, l, t, r, b):
         self.poly([(l, t), (r, t), (r, b), (l, b)], True)
@@ -62,8 +99,11 @@ class _Canvas:
     def text(self, x, y, s):
         if not s.strip():
             return
+        x, y = self.tx(x, y)
         self.touch(x, y)
-        self.parts.append(("text", x, y, s, dict(self.font), self.text_color, self.text_align))
+        font = dict(self.font)
+        font["h"] = font["h"] * self.xscale()
+        self.parts.append(("text", x, y, s, font, self.text_color, self.text_align))
 
     def svg(self, org, ext):
         if ext and ext[0] and ext[1]:
@@ -282,6 +322,17 @@ def _emf(data):
                             cv.font = o[1]
             elif typ == 40:  # DELETEOBJECT
                 objs.pop(struct.unpack_from("<I", data, b)[0], None)
+            elif typ == 33:  # SAVEDC
+                cv.xf_stack.append(cv.xf)
+            elif typ == 34:  # RESTOREDC (음수: 뒤로 몇 번째)
+                k = struct.unpack_from("<i", data, b)[0]
+                for _ in range(max(1, -k if k < 0 else 1)):
+                    if cv.xf_stack:
+                        cv.xf = cv.xf_stack.pop()
+            elif typ == 35:  # SETWORLDTRANSFORM
+                cv.xf = struct.unpack_from("<6f", data, b)
+            elif typ == 36:  # MODIFYWORLDTRANSFORM
+                cv.mul_xf(struct.unpack_from("<6f", data, b), struct.unpack_from("<I", data, b + 24)[0])
             elif typ == 24:  # SETTEXTCOLOR
                 cv.text_color = _color(struct.unpack_from("<I", data, b)[0])
             elif typ == 22:  # SETTEXTALIGN

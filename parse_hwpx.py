@@ -1354,6 +1354,10 @@ def _parse_quantitation_hierarchy(text: str):
             node["children"] = node.get("children", []) + sub_items
         return numbered_items if any_opcond else []
 
+    paren_items = _parse_paren_numbered_quant(text)
+    if paren_items:
+        return paren_items
+
     lead, sub_items = _split_opcond_sections(text)
     if not sub_items:
         return []
@@ -1362,6 +1366,31 @@ def _parse_quantitation_hierarchy(text: str):
         items.append({"marker": "", "text": lead, "children": []})
     items.extend(sub_items)
     return items
+
+
+_PAREN_NUM_LINE_RE = re.compile(r"^\((\d{1,2})\)\s")
+
+
+def _parse_paren_numbered_quant(text: str):
+    """"(1) 진세노시드 Rg1  ... 조작조건 ... 시스템적합성 / (2) 진세노시드 Rb1  ... 조작조건 ..." 처럼 줄 맨 앞의 "(1)", "(2)" 로 성분을 나눈 정량법을
+    성분마다 한 상위 항목으로 묶는다(각 성분 안에서 "조작조건"/"시스템적합성"을 하위 항목으로). 이렇게 하지 않으면 (2) 이하가 (1)의 시스템적합성 아래로
+    딸려 들어간다. (1), (2) ... 가 차례로 둘 이상 있고 조작조건 표시가 있을 때만 쓰고, 아니면 빈 리스트."""
+    lines = text.split("\n")
+    starts = [i for i, ln in enumerate(lines) if _PAREN_NUM_LINE_RE.match(ln)]
+    nums = [int(_PAREN_NUM_LINE_RE.match(lines[i]).group(1)) for i in starts]
+    if len(starts) < 2 or nums != list(range(1, len(nums) + 1)) or "\n".join(lines[: starts[0]]).strip():
+        return []
+    items, any_opcond = [], False
+    for k, s in enumerate(starts):
+        seg = "\n".join(lines[s : starts[k + 1] if k + 1 < len(starts) else len(lines)]).strip("\n")
+        lead, sub_items = _split_opcond_sections(seg)
+        any_opcond = any_opcond or bool(sub_items)
+        node = {"marker": "", "text": lead, "children": sub_items}
+        b, rest = _split_bold_label(lead)
+        if b and rest:
+            node["bold"], node["rest"] = b, rest  # "(2) 진세노시드 Rb1" 만 굵게
+        items.append(node)
+    return items if any_opcond else []
 
 
 # 오매/초과의 벤조피렌 시험처럼 "4) 벤조피렌 ~ (제 1 법) ~ 가) ~ ① ~

@@ -163,6 +163,9 @@
 .kp-body { line-height: 1.75; }
 .kp-body .kp-p { margin: 0 0 0.5em; overflow-wrap: break-word; }
 .kp-body .kp-c { text-align: center; }
+/* 계산식 아래 범례 줄 덩어리: 가장 긴 줄의 너비로 가운데에 놓고, 안의 줄은 가장 긴 줄의 시작 위치에 맞춰 왼쪽 정렬 */
+.kp-body .kp-legend { width: fit-content; max-width: 100%; margin-left: auto; margin-right: auto; font-size: 0.9em; }  /* 범례 글자는 본문보다 10% 작게 */
+.kp-body .kp-legend .kp-p { padding-left: 1.5em; text-indent: -1.5em; }  /* 범례 줄이 줄바꿈되면 이어지는 줄을 안쪽으로 들여 쓴다(내어쓰기) */
 .kp-body .kp-r { text-align: right; }
 /* 계층 기호(1), 가), ① ...)는 고정 폭 칸에 넣어, 원문에서 기호 뒤를 몇 칸 띄웠든 본문이 같은 위치에서 시작한다 */
 .kp-body .kp-mk { display: inline-block; text-indent: 0; white-space: nowrap; }
