@@ -554,8 +554,8 @@ let drugView = (() => { try { return localStorage.getItem(DRUG_VIEW_KEY) === 'fl
   p.remove();
 })();
 const SVG_ATTR = 'viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"';
-const VIEW_ICON_CLS = `<svg ${SVG_ATTR}><path d="M5 19l2.757-7.351a1 1 0 0 1 .936-.649h12.307a1 1 0 0 1 .986 1.164l-.996 5.211a2 2 0 0 1-1.964 1.625h-14.026a2 2 0 0 1-2-2v-11a2 2 0 0 1 2-2h4l3 3h7a2 2 0 0 1 2 2v2"/></svg>`;  // 열린 폴더 = 분류별
-const VIEW_ICON_FLAT = `<svg ${SVG_ATTR}><path d="M14 3v4a1 1 0 0 0 1 1h4"/><path d="M17 21h-10a2 2 0 0 1-2-2v-14a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2z"/></svg>`;  // 파일 = 평면 목록
+const VIEW_ICON_CLS = `<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1" shape-rendering="crispEdges" aria-hidden="true"><path d="M3.5 13.5H1.5V2.5h4v2h7v2"/><path d="M3.5 6.5h11v7h-11z"/></svg>`;  // 열린 폴더(뒤 폴더 + 앞쪽으로 어긋나게 겹친 앞면) = 분류별. 선이 모두 가로세로라 16px 칸에서 또렷하다
+const VIEW_ICON_FLAT = `<svg viewBox="0 0 16 16" width="16" height="16" shape-rendering="crispEdges" aria-hidden="true"><g fill="var(--main)"><rect x="2" y="2" width="3" height="3" rx=".5"/><rect x="2" y="7" width="3" height="3" rx=".5"/><rect x="2" y="12" width="3" height="3" rx=".5"/></g><g fill="var(--main-dark)"><rect x="7" y="3" width="7" height="1"/><rect x="7" y="8" width="7" height="1"/><rect x="7" y="13" width="7" height="1"/></g></svg>`;  // 네모+줄 목록(테두리 없음, 16px 칸에 맞춰 선명하게) = 평면 목록
 function drugViewBtnHtml() {
   const cls = drugView === 'cls';
   const ico = cls ? VIEW_ICON_CLS : VIEW_ICON_FLAT;
@@ -1593,6 +1593,58 @@ function setupDropdownKeys(c, openFn = openDropdown, closeFn = closeDropdown) {
   });
   dropdown.addEventListener('mouseleave', clearActive);  // 마우스 포인터가 목록을 벗어나면 선택띠(반전)가 사라진다
 }
+// ---- 검색 결과 카드 방향키 이동 -------------------------------------------------------------------------------------
+// 검색어를 입력하면(Enter 포함) 검색칸 아래에 결과 카드가 생긴다. 검색칸에 커서가 있을 때 ↓ 를 누르면 전체 목록(▾)을 여는 대신 그 결과 카드의 항목에 선택 띠가 생겨 아래로 한 줄씩
+// 내려가며(카드가 길면 스크롤된다) ↑ 로 올라가고, PageDown/PageUp 은 카드를 한 화면씩 넘기며, Enter 는 띠가 있는 항목을 연다. 전체 목록이나 추천 문구가 열려 있으면 그쪽이 방향키를 받는다. 결과 카드가 없으면 ↓ 는 예전처럼 전체 목록을 연다.
+const RESULT_BOXES_OF = { drug: () => [drugResultsBox, textResultsBox], ref: () => [refResultsBox], method: () => [methodResultsBox] };
+function visibleResultRows(tab) {
+  const rows = [];
+  RESULT_BOXES_OF[tab]().forEach(box => {
+    if (!box || getComputedStyle(box).display === 'none') return;
+    box.querySelectorAll('.result-item:not(.no-link)').forEach(el => { if (el.offsetParent !== null) rows.push(el); });
+  });
+  return rows;
+}
+function clearResultBand(tab) {
+  RESULT_BOXES_OF[tab]().forEach(box => box && box.querySelectorAll('.result-item.kb-active').forEach(el => el.classList.remove('kb-active')));
+}
+document.addEventListener('keydown', (ev) => {
+  const tab = Object.keys(INPUTS).find(t => INPUTS[t] === document.activeElement);
+  if (!tab) return;
+  if (ev.key === 'Escape') { clearResultBand(tab); return; }
+  if (!['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Enter'].includes(ev.key) || ev.isComposing) return;
+  if ((combos[tab] && combos[tab].dropdown.style.display === 'block') || suggests.some(s => s.isOpen())) return;  // 전체 목록·추천 문구가 열려 있으면 그쪽이 받는다
+  const rows = visibleResultRows(tab);
+  const cur = rows.findIndex(el => el.classList.contains('kb-active'));
+  if (ev.key === 'Enter') {
+    if (cur < 0) return;
+    ev.preventDefault();
+    ev.stopImmediatePropagation();  // 검색칸의 Enter 검색보다 먼저: 띠가 있는 항목을 연다
+    rows[cur].click();
+    return;
+  }
+  if (ev.key === 'PageDown' || ev.key === 'PageUp') {
+    // 선택 띠가 있을 때: 결과 카드를 한 화면만큼 넘기고, 띠도 화면 안의 같은 위치 항목으로 옮긴다
+    if (cur < 0 || !rows.length) return;
+    ev.preventDefault();
+    ev.stopImmediatePropagation();
+    let box = rows[cur].parentElement;  // 실제로 스크롤되는 가장 가까운 조상(결과 카드 칸)
+    while (box && box !== document.body && !(box.scrollHeight > box.clientHeight && /(auto|scroll)/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
+    pageScrollDropdown(box && box !== document.body ? box : rows[cur].parentElement, rows, cur, ev.key === 'PageDown' ? 1 : -1, (el) => {
+      clearResultBand(tab);
+      el.classList.add('kb-active');
+      el.scrollIntoView({ block: 'nearest' });
+    });
+    return;
+  }
+  if (!rows.length || (ev.key === 'ArrowUp' && cur < 0)) return;
+  ev.preventDefault();
+  ev.stopImmediatePropagation();  // (전체 목록을 여는 ↓ 처리보다 먼저)
+  const next = ev.key === 'ArrowDown' ? Math.min(cur + 1, rows.length - 1) : Math.max(cur - 1, 0);
+  clearResultBand(tab);
+  rows[next].classList.add('kb-active');
+  rows[next].scrollIntoView({ block: 'nearest' });
+}, true);
 Object.values(combos).forEach(c => setupDropdownKeys(c));
 // 처음 화면: 의약품 등 탭이 '분류별'을 체크해 둔 상태(이 브라우저에 기억)이면 목록이 고정 카드로 바로 보인다
 ['ref', 'method', 'drug'].forEach(syncPinned);
