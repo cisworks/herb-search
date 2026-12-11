@@ -1371,6 +1371,15 @@ function dismissKeyboard(input) {
   if (window.matchMedia('(pointer: coarse)').matches) input.blur();
 }
 const timers = {};
+// 입력 중 검색: 타이머 대기(pendingQ) 또는 요청 중(inflight)인 검색. 이때 ↓ 를 누르면 검색이 끝난 새 결과에 선택 띠를 만든다(옛 결과에 띠를 만들어 두면 새 결과가 그려지며 사라진다)
+const pendingQ = {}, inflight = {};
+function startSearch(tab, q) {
+  const p = runSearch(tab, q);
+  inflight[tab] = p;
+  const done = () => { if (inflight[tab] === p) delete inflight[tab]; };
+  p.then(done, done);
+  return p;
+}
 function setupSearchInput(tab) {
   const input = INPUTS[tab];
   const c = combos[tab];
@@ -1404,6 +1413,7 @@ function setupSearchInput(tab) {
   input.addEventListener('input', () => {
     searchDone[tab] = false;
     clearTimeout(timers[tab]);
+    delete pendingQ[tab];
     if (c) closeDropdown(c);  // 검색어를 치면 펼쳐 둔 전체 목록은 닫고 검색 결과를 보여 준다
     const text = isTextSearch(tab);
     const q = input.value.trim();
@@ -1418,12 +1428,14 @@ function setupSearchInput(tab) {
     }
     if (text && tab === 'drug' && q.replace(/\s+/g, '').length < 2) { textSuggest.close(); clearResults('text'); return; }
     if (text && tab === 'drug') suggestText(q);  // 본문 검색칸 추천 문구(검색 결과와 별개로 더 빨리 뜬다)
-    timers[tab] = setTimeout(() => runSearch(tab, q), text ? 400 : 200);
+    pendingQ[tab] = q;
+    timers[tab] = setTimeout(() => { delete pendingQ[tab]; startSearch(tab, q); }, text ? 400 : 200);
   });
   input.addEventListener('keydown', async (ev) => {
     if (ev.key !== 'Enter') return;
     ev.preventDefault();
     clearTimeout(timers[tab]);
+    delete pendingQ[tab];
     clearTimeout(textSuggestTimer);  // 글자를 치고 바로 Enter 를 눌렀을 때, 아직 요청 전인 추천 문구가 Enter 뒤에 다시 뜨지 않게 한다
     const q = input.value.trim();
     if (!q) return;
@@ -1614,6 +1626,27 @@ document.addEventListener('keydown', (ev) => {
   if (ev.key === 'Escape') { clearResultBand(tab); return; }
   if (!['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Enter'].includes(ev.key) || ev.isComposing) return;
   if ((combos[tab] && combos[tab].dropdown.style.display === 'block') || suggests.some(s => s.isOpen())) return;  // 전체 목록·추천 문구가 열려 있으면 그쪽이 받는다
+  if (pendingQ[tab] !== undefined || inflight[tab]) {
+    // 막 입력한 검색어의 결과가 아직 안 그려졌다: ↓ 는 그 검색을 마치고(타이머를 기다리지 않고 바로) 새 결과의 첫 항목에 띠를 만든다. 다른 키는 예전대로
+    if (ev.key !== 'ArrowDown') return;
+    ev.preventDefault();
+    ev.stopImmediatePropagation();
+    let p = inflight[tab];
+    if (pendingQ[tab] !== undefined) {
+      const q = pendingQ[tab];
+      clearTimeout(timers[tab]);
+      delete pendingQ[tab];
+      p = startSearch(tab, q);
+    }
+    p.then(() => {
+      const rs = visibleResultRows(tab);
+      if (!rs.length || document.activeElement !== INPUTS[tab]) return;
+      clearResultBand(tab);
+      rs[0].classList.add('kb-active');
+      rs[0].scrollIntoView({ block: 'nearest' });
+    }, () => {});
+    return;
+  }
   const rows = visibleResultRows(tab);
   const cur = rows.findIndex(el => el.classList.contains('kb-active'));
   if (ev.key === 'Enter') {
