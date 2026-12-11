@@ -1013,6 +1013,7 @@ _HI_KINDS = [
     ("bul", re.compile(r"^[○◦•]\s?"), 1.3),
 ]
 _HI_STEP = 1.9  # 한 층 들어가는 폭(em)
+_COND_PARENTS_HI = ("조작조건", "시스템적합성")
 _HEAD_KINDS = ["kor.", "(num)", "(kor)"]  # 굵은 번호 소제목 단계(가. > (1) > (가)): _fix_glyco_entry
 
 
@@ -1139,6 +1140,12 @@ def _apply_hierarchy(blocks, allow_left=False):
                 head_stack = list(stack)
         elif stack and not b.get("lab"):
             prev_short = None
+            if _WS_RE.sub("", b["plain"]) in _COND_PARENTS_HI:
+                # "조작조건"/"시스템적합성" 소제목은 바로 앞 불릿 항목("◦ 내부표준액 : …")의 하위가 아니라 그 불릿이 딸린 항목과 같은 층에 놓는다
+                while len(stack) > 1 and base(stack[-1]) == "bul":
+                    stack.pop()
+                for gone in [s for s in lastnum if s not in stack]:
+                    del lastnum[gone]
             out.append(dict(b, hi=(geom(stack)[0], geom(stack)[1], False, geom(stack)[2])))
         else:
             prev_short = None
