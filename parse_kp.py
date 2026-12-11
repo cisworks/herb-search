@@ -1537,6 +1537,21 @@ def _join_calc_title(blocks):
     return out
 
 
+_CALC_HEAD_RE = re.compile(r"^(\s*)((?:기타 )?[가-힣]{2,12}의 계산)(?=\s*(?::|$))")  # 문단 맨 앞의 "농도의 계산 : ...", "기타 농도의 계산"
+
+
+def _bold_calc_heads(blocks):
+    """문단 맨 앞의 "OO의 계산"(상대점도의 계산, 농도의 계산, 기타 농도의 계산, 극한점도의 계산)을 굵게 쓴다."""
+    out = []
+    for b in blocks:
+        if b["k"] == "p" and not b.get("lab") and b.get("al") != "c" and "<b>" not in b["html"][:40]:
+            m = _CALC_HEAD_RE.match(b["html"])
+            if m:
+                b = dict(b, html=m.group(1) + "<b>" + m.group(2) + "</b>" + b["html"][m.end():])
+        out.append(b)
+    return out
+
+
 def _legend_blocks(blocks):
     """계산식(가운데 정렬 수식줄) 바로 아래에 이어진 범례 줄들을 한 덩어리로 묶는다. 덩어리는 가장 긴 줄의 너비로 가운데에 놓고(가운데 정렬 수식 아래),
     나머지 줄은 가장 긴 줄의 시작 위치에 맞춰 왼쪽 정렬한다(덩어리 안의 줄은 들여쓰기를 쓰지 않는다)."""
@@ -2213,7 +2228,7 @@ def _sections_html(blocks):
             bs[0] = dict(bs[0], html=re.sub(r'^\s*(?:<span class="kp-tab"></span>\s*)+', "", bs[0]["html"]))
         bs = [dict(b, html=_GENTA_SUB_RE.sub(r"\1<sub>\2</sub>", b["html"])) if b["k"] == "p" and "겐타마이신" in b["html"] else b for b in bs]  # 겐타마이신C1 -> C(아래첨자 1)
         bs = [dict(b, html=b["html"].replace("프랄릴기", "프탈릴기"), plain=b.get("plain", "").replace("프랄릴기", "프탈릴기")) if b["k"] == "p" and "프랄릴기" in b["html"] else b for b in bs]  # 원문 오타(히프로멜로오스프탈레이트 정량법): 프랄릴기 -> 프탈릴기
-        bs = _join_calc_title(bs)
+        bs = _bold_calc_heads(_join_calc_title(bs))
         bs = _bold_sibling_markers(bs)
         body = _join_blocks_html(_legend_blocks(_space_formula_lines(_indent_condition_items(_indent_recipe_tables(_apply_hierarchy(_merge_formula_lines(_substituent_tables(_center_figures_captions(bs))), allow_left=True))))))
         body = _unindent_first_line(body)
