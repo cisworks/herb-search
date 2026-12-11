@@ -167,6 +167,8 @@
 .kp-body .kp-legend { width: fit-content; max-width: 100%; margin-left: auto; margin-right: auto; font-size: 0.9em; }  /* 범례 글자는 본문보다 10% 작게 */
 .kp-body .kp-legend .kp-p { padding-left: 1.5em; text-indent: -1.5em; }  /* 범례 줄이 줄바꿈되면 이어지는 줄을 안쪽으로 들여 쓴다(내어쓰기) */
 .kp-body .kp-legend > .kp-p:last-child { margin-bottom: 1.36em; }  /* 범례 마지막 줄 아래: 본문 기준 0.7줄(1.225em)의 빈 줄. 범례 글자가 0.9배라 1.225/0.9 = 1.36em */
+.kp-body .kp-legrow { display: flex; align-items: baseline; gap: 0.3em; text-indent: 0; margin-left: -1.5em; }  /* 기호 ":" 와 설명을 나란히: 설명이 줄바꿈돼도 둘째 줄이 설명 시작 위치에 맞는다(범례 줄 내어쓰기 -1.5em 만큼 왼쪽으로) */
+.kp-body .kp-legrow > .kp-legsym { flex: none; white-space: nowrap; }
 .kp-body .kp-legend .kp-p.kp-legc { padding-left: 0.5em; text-indent: 0; }  /* 괄호로 이어 쓴 설명 줄: 첫 줄("(…")보다 조금 안쪽 */
 .kp-body .kp-r { text-align: right; }
 /* 계층 기호(1), 가), ① ...)는 고정 폭 칸에 넣어, 원문에서 기호 뒤를 몇 칸 띄웠든 본문이 같은 위치에서 시작한다 */
@@ -280,6 +282,7 @@
 .kp-body table.kp-aligntbl { border-collapse: collapse; margin-top: 0; margin-bottom: 0.5em; max-width: 100%; }
 .kp-body .kp-aligntbl td { padding: 0 2em 0.15em 0; vertical-align: baseline; line-height: 1.75; }
 .kp-body .kp-eqrhs { display: inline-block; max-width: 100%; text-indent: 0; }  /* 합친 계산식 줄: "=" 부터 오른쪽은 한 덩어리 - 줄이 길면 "=" 앞에서 줄이 바뀐다. text-indent: 0 — 범례 줄(내어쓰기 -1.5em)이 상속돼 "=" 가 앞 분수와 겹치던 것을 막는다 */
+.kp-body .kp-eqtail { display: inline-block; white-space: nowrap; }  /* 분수 뒤 줄바꿈을 없앤 식의 "× …" 꼬리: 한 줄에 못 들어가면 통째로 아랫줄로 */
 .kp-body .kp-eqrhs.kp-eqnw { white-space: nowrap; }  /* "=" 가 둘 이상 든 식은 중간에서 줄이 바뀌지 않는다 */
 .kp-body .kp-aligntbl td:last-child { padding-right: 0; }
 .kp-body table.kp-subst { margin-left: auto; margin-right: auto; }  /* 구조식 아래 치환기 표(R1 R2 R3): 가운데에 놓고 값은 머리 칸 가운데 */
