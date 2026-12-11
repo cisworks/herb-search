@@ -1371,7 +1371,11 @@ def _wrap_eq_rhs(h):
                 if stack:
                     return h
                 at = m.start() + k
-                return h[:at] + '<span class="kp-eqrhs">' + h[at:] + "</span>"
+                # 원문이 긴 식을 두 줄로 나눠 쓴 줄바꿈("... ] - <br>[ ... ]")은 없애 식 전체를 한 줄로 잇는다(화면 폭에 맞춰 알아서 줄이 바뀐다)
+                rhs = re.sub(r"\s*<br\s*/?>\s*", " ", h[at:])
+                # "= 식 = 식"처럼 "=" 가 둘 이상 든 식은 중간에서 줄이 바뀌지 않게 한 줄로 둔다(줄이 모자라면 "=" 부터 통째로 다음 줄로 내려간다)
+                nw = " kp-eqnw" if len(re.findall(r"[=＝]", re.sub(r"<[^>]+>", "", rhs))) >= 2 else ""
+                return h[:at] + f'<span class="kp-eqrhs{nw}">' + rhs + "</span>"
             continue
         closing, name, attrs, selfclose = m.group(1), m.group(2).lower(), m.group(3), m.group(4)
         if name in _VOID_HTML or selfclose:
@@ -1466,10 +1470,10 @@ def _space_formula_lines(blocks):
 
 
 # 범례 줄: 계산식 바로 아래의 "W_S : 표준품의 양 (mg)", "C : 1정 중 ... 표시량 (mg)" 처럼 기호 + ":" + 설명인 줄들
-_LEGEND_SYM_RE = re.compile(r"^\s*[A-Za-zΑ-Ωα-ω][A-Za-z0-9Α-Ωα-ω'′ ,·.\-]{0,18}?(?: 및 [A-Za-zΑ-Ωα-ω][A-Za-z0-9.]{0,6})?\s*(?::(?=\s|$)|：)")  # 범례 줄 앞머리(글자 기준): "W_S :", "C :", "A_T, A_S :", "Fr :" (기울임·아래첨자 표시와 상관없이 기호가 영문자/숫자 10자 이내)
+_LEGEND_SYM_RE = re.compile(r"^\s*[A-Za-zΑ-Ωα-ω⍴][A-Za-z0-9Α-Ωα-ω'′ ,·.\-]{0,18}?(?: 및 [A-Za-zΑ-Ωα-ω][A-Za-z0-9.]{0,6})?\s*(?::(?=\s|$)|：)")  # 범례 줄 앞머리(글자 기준): "W_S :", "C :", "A_T, A_S :", "Fr :" (기울임·아래첨자 표시와 상관없이 기호가 영문자/숫자 10자 이내)
 
 
-_LEGEND_NUM_RE = re.compile(r"^\s*\d[\d.,]{0,9}\s*:(?=\s)")  # 수치로 시작하는 범례 줄("654.59 : ...의 분자량", "10 : 희석배수")
+_LEGEND_NUM_RE = re.compile(r"^\s*\d[\d.,]{0,9}(?:/\d[\d.,]{0,9})?\s*:(?=\s)")  # 수치로 시작하는 범례 줄("654.59 : ...의 분자량", "10 : 희석배수", 분수 "3/200 : 희석배수")
 
 
 def _subst_norm(h):
@@ -1516,6 +1520,23 @@ def _substituent_tables(blocks):
     return out
 
 
+_CALC_TAIL_RE = re.compile(r"^[A-Za-zΑ-Ωα-ω][A-Za-z0-9]{0,4}\s*\([^()]{1,12}\)의 계산\s*$")  # "C1 (kg/m3)의 계산"
+
+
+def _join_calc_title(blocks):
+    """원문이 줄을 나눠 쓴 계산 제목을 한 줄로 합친다: "농도의 계산 : 검액 (1) 중 히알루론산나트륨의 농도" + "C1 (kg/m3)의 계산"
+    (앞 줄이 문장으로 끝나지 않고, 다음 줄이 "기호 (단위)의 계산" 한 줄뿐인 경우)."""
+    out = []
+    for b in blocks:
+        prev = out[-1] if out else None
+        if (prev is not None and prev["k"] == "p" and b["k"] == "p" and prev.get("al") != "c" and b.get("al") != "c" and not prev.get("lab") and not b.get("lab")
+                and "의 계산" in prev["plain"][:12] and _CALC_TAIL_RE.match(b["plain"]) and not prev["plain"].rstrip().endswith((".", "다", ")"))):
+            out[-1] = dict(prev, html=prev["html"].rstrip() + " " + b["html"].lstrip(), plain=prev["plain"].rstrip() + " " + b["plain"].lstrip())
+            continue
+        out.append(b)
+    return out
+
+
 def _legend_blocks(blocks):
     """계산식(가운데 정렬 수식줄) 바로 아래에 이어진 범례 줄들을 한 덩어리로 묶는다. 덩어리는 가장 긴 줄의 너비로 가운데에 놓고(가운데 정렬 수식 아래),
     나머지 줄은 가장 긴 줄의 시작 위치에 맞춰 왼쪽 정렬한다(덩어리 안의 줄은 들여쓰기를 쓰지 않는다)."""
@@ -1539,11 +1560,17 @@ def _legend_blocks(blocks):
             m = _LEGEND_SYM_RE.match(b["plain"]) or _LEGEND_NUM_RE.match(b["plain"])  # "654.59 : 브로모크립틴의 분자량" 같은 수치 기호 줄도 범례
             return m is not None and len(re.findall(r"[가-힣]", b["plain"][m.end() :])) >= 3  # 설명에 한글이 있어야 한다("nD20 : 1.449 ~ 1.454", "C3H8O2 : 76.09" 같은 성상·분자량 줄은 제외)
 
+        def legend_c(b):  # 범례 줄들 사이에 낀, 가운데 정렬로 쓴 "수치 : 설명 = 식" 줄("2.28 : 분자량 비 = 401.30/176.12"): 이어진 범례의 한 줄로 본다
+            if b["k"] != "p" or b.get("al") != "c" or b.get("lab"):
+                return False
+            m = _LEGEND_NUM_RE.match(b["plain"])
+            return m is not None and len(re.findall(r"[가-힣]", b["plain"][m.end() :])) >= 3
+
         if legend(out[i]):
             j = i
             cont = set()  # 범례 설명이 괄호로 이어 쓴 줄들("F : 상대보정인자" 아래 "(상대유지시간이 0.73인 유연물질은 0.12," ... "…0.91이다.)")
             while j < n:
-                if legend(out[j]):
+                if legend(out[j]) or (j > i and legend_c(out[j])):
                     j += 1
                     continue
                 k, bal = j, 0
@@ -1562,7 +1589,7 @@ def _legend_blocks(blocks):
             # 계산식·그림 바로 아래의 범례는 한 줄이어도, 그 밖의 자리(식이 문장 속에 있거나 그림 이름이 따로 있는 경우)는 "기호 : 설명" 줄이 둘 이상 이어질 때만 범례로 본다
             if is_formula or j - i >= 2:
                 for k in range(i, j):
-                    out[k] = dict(out[k], left=0, ind=0, hi=None, leg=("first" if k == i else "") + ("last" if k == j - 1 else ""), **({"legc": True} if k in cont else {}))
+                    out[k] = dict(out[k], **({"al": "j", "fm_top": False, "fm_bot": False, "merged": False} if out[k].get("al") == "c" else {}), left=0, ind=0, hi=None, leg=("first" if k == i else "") + ("last" if k == j - 1 else ""), **({"legc": True} if k in cont else {}))
             i = j
         else:
             i += 1
@@ -2185,6 +2212,8 @@ def _sections_html(blocks):
             # 엔도톡신 설명문은 첫 줄을 들여 쓰지 않는다(항목명 바로 뒤의 탭 글자가 들여쓰기로 보이던 것을 뺀다: 무균시험 설명문과 같게)
             bs[0] = dict(bs[0], html=re.sub(r'^\s*(?:<span class="kp-tab"></span>\s*)+', "", bs[0]["html"]))
         bs = [dict(b, html=_GENTA_SUB_RE.sub(r"\1<sub>\2</sub>", b["html"])) if b["k"] == "p" and "겐타마이신" in b["html"] else b for b in bs]  # 겐타마이신C1 -> C(아래첨자 1)
+        bs = [dict(b, html=b["html"].replace("프랄릴기", "프탈릴기"), plain=b.get("plain", "").replace("프랄릴기", "프탈릴기")) if b["k"] == "p" and "프랄릴기" in b["html"] else b for b in bs]  # 원문 오타(히프로멜로오스프탈레이트 정량법): 프랄릴기 -> 프탈릴기
+        bs = _join_calc_title(bs)
         bs = _bold_sibling_markers(bs)
         body = _join_blocks_html(_legend_blocks(_space_formula_lines(_indent_condition_items(_indent_recipe_tables(_apply_hierarchy(_merge_formula_lines(_substituent_tables(_center_figures_captions(bs))), allow_left=True))))))
         body = _unindent_first_line(body)
