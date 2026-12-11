@@ -1617,6 +1617,12 @@ function visibleResultRows(tab) {
   });
   return rows;
 }
+// 선택 띠 항목을 보이게 스크롤한다. 카드 제목줄(.group-label)은 스크롤해도 위에 붙어 있으므로 그 높이만큼 비켜서 멈춰야 맨 위 항목이 제목줄에 가려지지 않는다
+function scrollBandIntoView(el) {
+  const lab = el.closest('.result-group') && el.closest('.result-group').querySelector(':scope > .group-label');
+  el.style.scrollMarginTop = (lab ? lab.offsetHeight : 0) + 'px';
+  el.scrollIntoView({ block: 'nearest' });
+}
 function clearResultBand(tab) {
   RESULT_BOXES_OF[tab]().forEach(box => box && box.querySelectorAll('.result-item.kb-active').forEach(el => el.classList.remove('kb-active')));
 }
@@ -1643,7 +1649,7 @@ document.addEventListener('keydown', (ev) => {
       if (!rs.length || document.activeElement !== INPUTS[tab]) return;
       clearResultBand(tab);
       rs[0].classList.add('kb-active');
-      rs[0].scrollIntoView({ block: 'nearest' });
+      scrollBandIntoView(rs[0]);
     }, () => {});
     return;
   }
@@ -1666,7 +1672,7 @@ document.addEventListener('keydown', (ev) => {
     pageScrollDropdown(box && box !== document.body ? box : rows[cur].parentElement, rows, cur, ev.key === 'PageDown' ? 1 : -1, (el) => {
       clearResultBand(tab);
       el.classList.add('kb-active');
-      el.scrollIntoView({ block: 'nearest' });
+      scrollBandIntoView(el);
     });
     return;
   }
@@ -1676,7 +1682,7 @@ document.addEventListener('keydown', (ev) => {
   const next = ev.key === 'ArrowDown' ? Math.min(cur + 1, rows.length - 1) : Math.max(cur - 1, 0);
   clearResultBand(tab);
   rows[next].classList.add('kb-active');
-  rows[next].scrollIntoView({ block: 'nearest' });
+  scrollBandIntoView(rows[next]);
 }, true);
 Object.values(combos).forEach(c => setupDropdownKeys(c));
 // 처음 화면: 의약품 등 탭이 '분류별'을 체크해 둔 상태(이 브라우저에 기억)이면 목록이 고정 카드로 바로 보인다

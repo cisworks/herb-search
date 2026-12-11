@@ -2246,6 +2246,84 @@ setupDropdownKeys(originDropdown, searchInput, () => {}, closeOriginSuggest);  /
 setupDropdownKeys(testItemDropdown, testItemInput, openTestItemDropdown, closeTestItemDropdown);
 setupDropdownKeys(prepDropdown, prepInput, openPrepDropdown, closePrepDropdown);
 
+// ---- 검색 결과 카드 방향키 이동 --------------------------------------------------------------------------------------
+// 검색어를 입력하거나(일부·전체) Enter 로 검색해 결과 카드가 생긴 뒤 검색칸에서 ↓ 를 누르면, 전체 목록(▾)을 여는 대신 결과 카드의 항목에 선택 띠(kb-active)가 생겨
+// 아래로 한 줄씩 내려가며(카드가 길면 스크롤된다) ↑ 로 올라가고, PageDown/PageUp 은 카드를 한 화면씩 넘기며, Enter 는 띠가 있는 항목을 연다. Esc 는 띠를 지운다.
+// 전체 목록이나 추천 목록이 열려 있으면 그쪽이 방향키를 받는다. 결과 카드가 없으면 ↓ 는 예전처럼 전체 목록을 연다.
+const RESULT_NAV = {
+  name: { input: searchInput, boxes: () => [resultsBox], lists: () => [comboDropdown, originDropdown] },
+  prep: { input: prepInput, boxes: () => [prepResultsBox], lists: () => [prepDropdown] },
+  test: { input: testItemInput, boxes: () => [testResultsBox], lists: () => [testItemDropdown] },
+};
+const resultNavDirty = {};  // 막 입력(Enter)한 검색어의 결과가 아직 안 그려진 동안의 시각(옛 결과에 띠를 만들면 새 결과가 그려지며 지워지므로, 이때 ↓ 는 새 결과를 기다린다)
+const resultNavWant = {};
+function resultNavRows(nav) {
+  const rows = [];
+  nav.boxes().forEach(box => {
+    if (getComputedStyle(box).display === 'none') return;
+    box.querySelectorAll('.result-item').forEach(el => { if (el.offsetParent !== null) rows.push(el); });
+  });
+  return rows;
+}
+function resultNavSet(nav, el) {
+  nav.boxes().forEach(box => box.querySelectorAll('.result-item.kb-active').forEach(x => x.classList.remove('kb-active')));
+  if (!el) return;
+  el.classList.add('kb-active');
+  // 카드 제목줄(.group-label)은 스크롤해도 위에 붙어 있으므로, 그 높이만큼 비켜서 멈춰야 맨 위 항목이 제목줄에 가려지지 않는다
+  const lab = el.closest('.result-group') && el.closest('.result-group').querySelector(':scope > .group-label');
+  el.style.scrollMarginTop = (lab ? lab.offsetHeight : 0) + 'px';
+  el.scrollIntoView({ block: 'nearest' });
+}
+Object.entries(RESULT_NAV).forEach(([key, nav]) => {
+  nav.input.addEventListener('input', () => { resultNavDirty[key] = Date.now(); });
+  new MutationObserver(() => {
+    resultNavDirty[key] = 0;  // 결과 카드가 새로 그려졌다
+    if (!resultNavWant[key] || Date.now() - resultNavWant[key] > 3000) return;
+    resultNavWant[key] = 0;
+    const rows = resultNavRows(nav);
+    if (rows.length && document.activeElement === nav.input) resultNavSet(nav, rows[0]);
+  }).observe(nav.boxes()[0], { childList: true });
+});
+window.addEventListener('keydown', (ev) => {  // (window 캡처: 입력칸·문서의 다른 키 처리보다 먼저)
+  const key = Object.keys(RESULT_NAV).find(k => RESULT_NAV[k].input === document.activeElement);
+  if (!key) return;
+  const nav = RESULT_NAV[key];
+  if (ev.key === 'Escape') { resultNavSet(nav, null); return; }
+  if (!['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Enter'].includes(ev.key) || ev.isComposing) return;
+  if (nav.lists().some(l => l.style.display === 'block')) return;  // 전체 목록·추천 목록이 열려 있으면 그쪽이 받는다
+  if (ev.key === 'Enter') resultNavDirty[key] = Date.now();
+  const rows = resultNavRows(nav);
+  const cur = rows.findIndex(el => el.classList.contains('kb-active'));
+  if (ev.key === 'ArrowDown' && cur < 0 && nav.input.value.trim() && Date.now() - (resultNavDirty[key] || 0) < 1500) {
+    // 입력(Enter) 직후라 새 결과가 아직 안 그려졌다: ↓ 는 새 결과가 그려지면 그 첫 항목에 띠를 만든다
+    ev.preventDefault();
+    ev.stopImmediatePropagation();
+    resultNavWant[key] = Date.now();
+    return;
+  }
+  if (ev.key === 'Enter') {
+    if (cur < 0) return;
+    ev.preventDefault();
+    ev.stopImmediatePropagation();  // 검색칸의 Enter 검색보다 먼저: 띠가 있는 항목을 연다
+    rows[cur].click();
+    return;
+  }
+  if (ev.key === 'PageDown' || ev.key === 'PageUp') {
+    if (cur < 0 || !rows.length) return;
+    ev.preventDefault();
+    ev.stopImmediatePropagation();
+    let box = rows[cur].parentElement;  // 실제로 스크롤되는 가장 가까운 조상(결과 카드 칸)
+    while (box && box !== document.body && !(box.scrollHeight > box.clientHeight && /(auto|scroll)/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
+    pageScrollDropdown(box && box !== document.body ? box : rows[cur].parentElement, rows, cur, ev.key === 'PageDown' ? 1 : -1, (el) => resultNavSet(nav, el));
+    return;
+  }
+  if (!rows.length || (ev.key === 'ArrowUp' && cur < 0)) return;
+  ev.preventDefault();
+  ev.stopImmediatePropagation();  // (전체 목록을 여는 ↓ 처리보다 먼저)
+  const next = ev.key === 'ArrowDown' ? Math.min(cur + 1, rows.length - 1) : Math.max(cur - 1, 0);
+  resultNavSet(nav, rows[next]);
+}, true);
+
 // 검색 결과 카드 제목 맨 오른쪽의 x 버튼: 결과 카드를 닫고(검색칸을 비운다) 처음 상태로 돌아간다. 생약규격집·시험항목 탭은 고정 목록 카드가 다시 보인다.
 // 결과 카드는 여러 곳에서 그려지므로, 결과 칸의 내용이 바뀔 때마다 카드 제목에 x 를 달아 준다.
 const CARD_CLOSE_BTN = '<button type="button" class="card-close" aria-label="검색 결과 닫기" title="검색 결과 닫기"><svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><path d="M2 2 10 10M10 2 2 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>';
