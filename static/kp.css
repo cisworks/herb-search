@@ -284,11 +284,21 @@
 .kp-body .kp-eqrhs { display: inline-block; max-width: 100%; text-indent: 0; }  /* 합친 계산식 줄: "=" 부터 오른쪽은 한 덩어리 - 줄이 길면 "=" 앞에서 줄이 바뀐다. text-indent: 0 — 범례 줄(내어쓰기 -1.5em)이 상속돼 "=" 가 앞 분수와 겹치던 것을 막는다 */
 .kp-body .kp-eqtail { display: inline-block; white-space: nowrap; }  /* 분수 뒤 줄바꿈을 없앤 식의 "× …" 꼬리: 한 줄에 못 들어가면 통째로 아랫줄로 */
 .kp-body .kp-eqrhs.kp-eqnw { white-space: nowrap; }  /* "=" 가 둘 이상 든 식은 중간에서 줄이 바뀌지 않는다 */
+.kp-body .kp-imgwrap { display: inline-flex; align-items: center; vertical-align: middle; max-width: 100%; }  /* 구조식 + 오른쪽 가운데의 "및 거울상이성질체": 둘을 한 쌍으로 묶어 전체를 가운데에 놓는다 */
+.kp-body .kp-imgnote { padding-left: 1.8em; white-space: nowrap; }  /* 구조식과 글 사이 간격 */
+@media (max-width: 860px) {  /* 좁은 화면: 글이 상자 밖으로 나가지 않게 줄바꿈 허용, 간격은 줄임 */
+  .kp-body .kp-imgnote { white-space: normal; padding-left: 0.75em; }
+}
+.kp-body .kp-brk { position: relative; display: inline-block; padding: 1.2em 0.15em; }  /* "S+〈" 처럼 가지 표시 위·아래에 메틸기(CH3)를 올린다(블레오마이신 A2) */
+.kp-body .kp-brk-up, .kp-body .kp-brk-dn { position: absolute; left: 0; line-height: 1.2; }
+.kp-body .kp-brk-up { top: 0.1em; }
+.kp-body .kp-brk-dn { bottom: 0.1em; }
 .kp-body .kp-aligntbl td:last-child { padding-right: 0; }
 .kp-body table.kp-subst { margin-left: auto; margin-right: auto; }  /* 구조식 아래 치환기 표(R1 R2 R3): 가운데에 놓고 값은 머리 칸 가운데 */
 .kp-body .kp-subst td { padding-right: 1.3em; white-space: nowrap; }
 .kp-body .kp-subst td:nth-child(2) { padding-right: 0.5em; }
 .kp-body .kp-subst td.c { text-align: center; }
+.kp-body .kp-subst td.t { padding-right: 0.3em; }  /* "R1 = 값" 표: R 과 "=" 는 값 가까이 붙인다 */
 /* 수치가 든 열: 정수부는 오른쪽, 소수부(".5")는 왼쪽 정렬로 붙여 소수점이 세로로 맞고, 단위는 그 오른쪽에 같은 가로 위치로 맞는다. 수치와 단위 사이 간격은 .nf 의 오른쪽 여백 */
 .kp-body .kp-aligntbl td.ni, .kp-body .kp-aligntbl td.nf, .kp-body .kp-aligntbl td.nu { white-space: nowrap; }
 .kp-body .kp-aligntbl td.ni { text-align: right; padding-right: 0; }

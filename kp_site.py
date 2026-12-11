@@ -1037,6 +1037,17 @@ def _convert_image(data, ext, crop):
             print(f"[알림] {ext} 그림 변환 실패: {exc}")
             svg = None
         return (svg.encode("utf-8"), "image/svg+xml") if svg else None
+    if ext == "ole":  # OLE 개체(ChemDraw 구조식 등): 안에 마지막으로 그려 둔 메타파일을 꺼내 SVG 로
+        try:
+            import kp_ole
+            import kp_wmf
+
+            mf = kp_ole.presentation_metafile(data)
+            svg = kp_wmf.to_svg(mf[0], mf[1]) if mf else None
+        except Exception as exc:  # noqa: BLE001
+            print(f"[알림] OLE 그림 변환 실패: {exc}")
+            svg = None
+        return (svg.encode("utf-8"), "image/svg+xml") if svg else None
     if ext not in ("png", "jpg", "jpeg", "gif", "bmp"):
         return None
     if ext in ("png", "jpg", "jpeg", "gif") and not crop:

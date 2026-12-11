@@ -322,6 +322,8 @@ class _Ctx:
                         cur["html"].append(f'<span class="kp-eq">{eh}</span>')
                         cur["plain"].append(ep)
                         cur["started"] = True
+                elif tag == "ole" and not any(_local(x.tag) == "equation" for x in p.iter()):
+                    self._ole_img(ch, cur)  # 수식이 따로 없는 OLE 개체(ChemDraw 구조식 등)는 마지막으로 그려 둔 그림(WMF)을 보인다
                 elif tag in ("container", "rect", "ellipse", "line", "polygon", "curve", "arc", "connectLine", "textart", "ole", "compose", "dutmal"):
                     self._shape(ch, cur)
         emit_figs()
@@ -615,6 +617,23 @@ class _Ctx:
         if cap:
             cur["html"].append(f'<br><span class="kp-cap">{html.escape(_fix_text(cap), quote=False)}</span>')
             cur["plain"].append(cap)
+
+    def _ole_img(self, ole, cur):
+        """OLE 개체(BinData/oleN.ole) -> <img>. 그림 주소는 일반 그림과 같고, 서버가 OLE 안의 메타파일을 꺼내 SVG 로 바꿔 준다(kp_ole.py)."""
+        bid = ole.get("binaryItemIDRef")
+        if not bid:
+            return
+        w = 0
+        for tag in ("curSz", "sz", "orgSz"):
+            el = ole.find(HP + tag)
+            if el is not None and (el.get("width") or "0").isdigit() and int(el.get("width")) > 0:
+                w = int(el.get("width"))
+                break
+        if self.manifest.get(bid) != "ole":
+            return  # 안에 그림이 없는 빈 OLE 개체(깨진 그림 표시가 뜨지 않게 그리지 않는다)
+        style = f' style="width:{w / 900:.2f}em"' if w > 0 else ""
+        cur["html"].append(f'<img class="kp-img" src="{IMG_URL.format(doc=self.docno, name=bid)}"{style} alt="" loading="lazy" data-ext="ole">')
+        cur["started"] = True
 
     def _shape(self, shp, cur):
         """컨테이너/도형 안의 그림·수식·글상자 글자만 꺼내 그린다(선·도형 자체는 그리지 못한다)."""
@@ -1654,6 +1673,58 @@ _LEGEND_SYM_RE = re.compile(r"^\s*[A-Za-zΑ-Ωα-ω⍴][A-Za-z0-9Α-Ωα-ω'′ 
 _LEGEND_NUM_RE = re.compile(r"^\s*\d[\d.,]{0,9}(?:/\d[\d.,]{0,9})?\s*:(?=\s)")  # 수치로 시작하는 범례 줄("654.59 : ...의 분자량", "10 : 희석배수", 분수 "3/200 : 희석배수")
 
 
+def _join_name_lines(blocks):
+    """구조식 아래 가운데 정렬 화학명: 원문은 줄마다 강제 줄바꿈(<br>)을 넣고 뒷부분을 다른 문단으로 나눴다. 가로폭이 허용하면 줄이 이어지도록
+    <br> 를 줄바꿈 가능 위치(<wbr>)로 바꾸고, 뒤 문단("pentanoate [CAS]")을 같은 문단으로 합친다. 펩타이드 서열(대문자 덩어리를 줄로 나눈 것)은 그대로 둔다."""
+
+    def name_para(b):
+        if b["k"] != "p" or b.get("al") != "c" or b.get("lab"):
+            return False
+        pl = b["plain"].strip()
+        if not re.search(r"<br\s*/?>", b["html"]):
+            if re.match(r"[A-Za-z\[(\d]", pl) is None or re.search(r"[가-힣]|:\s", pl):
+                return False
+            if pl.endswith("-"):
+                return True  # 줄바꿈 없이 하이픈으로 끝나는 영문 화학명 줄("…-9-Fluoro-11,17-" 다음 문단이 "dihydroxy-…")
+            # 화학명이 한 줄로 끝나지 않고 다음 문단으로 이어지는 경우("(E)-4-Hydroxy-N'-((5-nitrofuran-2-yl)methylene)" 다음 문단이 "benzohydrazide [CAS]"):
+            # 영문 이름(하이픈·괄호가 있는 것)이 CAS 번호로 끝나지 않으면 뒤 문단이 소문자·숫자·CAS 번호로 시작할 때 이어 붙인다
+            return len(pl) >= 12 and re.search(r"[-(,]", pl) is not None and re.search(r"\[\s*\d[\d\-]*\d\s*\]$", pl) is None
+        segs = [re.sub(r"<[^>]+>", "", s).strip() for s in re.split(r"<br\s*/?>", b["html"])]
+        return not all(re.fullmatch(r"[A-Z ]+", s) for s in segs if s) and bool(re.search(r"[a-z]", "".join(segs)))
+
+    def to_wbr(h):
+        h = re.sub(r"<br\s*/?>", "<wbr>", h)
+        return re.sub(r"(<[^>]+>)|(?<![\d])-(?=\d)", lambda m: m.group(1) or "-<wbr>", h)  # 하이픈 뒤에 숫자가 오면 브라우저가 줄을 바꾸지 못해 바꿀 자리를 넣는다(CAS 번호 "378-44-9" 처럼 숫자 사이의 하이픈은 제외)
+
+    out = []
+    i, n = 0, len(blocks)
+    while i < n:
+        b = blocks[i]
+        if not name_para(b):
+            out.append(b)
+            i += 1
+            continue
+        html_, plain = to_wbr(b["html"]), b["plain"]
+        cur = b
+        j = i + 1
+        strict = not re.search(r"<br\s*/?>", b["html"]) and not b["plain"].rstrip().endswith("-")  # 이름이 끝나지 않았다는 표시가 없는 줄: 뒤 문단이 이어지는 글자로 시작할 때만
+        while j < n:
+            nb = blocks[j]
+            if nb["k"] != "p" or nb.get("al") != "c" or nb.get("lab") or not re.match(r"[A-Za-z\[(\d]", nb["plain"].lstrip()) or re.search(r":\s", nb["plain"]):
+                break
+            if strict and j == i + 1 and re.match(r"(?:[a-z\d(]|\[\s*\d)", nb["plain"].lstrip()) is None:
+                break
+            sep = "" if re.search(r"(?:-|\s|<wbr>)$", html_) else " "
+            html_ += sep + to_wbr(nb["html"].lstrip())
+            plain += sep + nb["plain"].lstrip()
+            j += 1
+            if not re.search(r"<br\s*/?>", nb["html"]) and not nb["plain"].rstrip().endswith("-"):
+                break  # 줄바꿈도 없고 하이픈으로 끝나지도 않는 문단이 이름의 끝
+        out.append(dict(cur, html=html_, plain=plain))
+        i = j
+    return out
+
+
 def _subst_norm(h):
     """한 줄 HTML 의 탭·연속 공백을 공백 하나로 하고 닫는 태그 앞 공백을 없앤다("CH<sub>3<탭></sub>   CH" -> "CH<sub>3</sub> CH")."""
     h = h.replace('<span class="kp-tab"></span>', " ")
@@ -1661,11 +1732,91 @@ def _subst_norm(h):
     return re.sub(r"\s+(</\w+>)", r"\1", h)
 
 
+def _stack_methyl(blocks):
+    """"CH3 / R = …S+〈 ·X- / CH3" 처럼 위·아래 줄에 따로 쓴 메틸기를 가운데 줄의 "〈" 위치에 올린다(원문은 공백으로 위치를 맞췄다).
+    위·아래 줄(가운데 정렬로 "CH3" 만 든 문단)은 지우고, 가운데 줄의 "〈" 에 위 CH3·아래 CH3 를 붙인다."""
+    out = []
+    i, n = 0, len(blocks)
+    while i < n:
+        if i + 2 < n:
+            a, b, c = blocks[i], blocks[i + 1], blocks[i + 2]
+            if (
+                all(x["k"] == "p" and x.get("al") == "c" and not x.get("lab") for x in (a, b, c))
+                and re.fullmatch(r"CH3", a["plain"].strip()) and re.fullmatch(r"CH3", c["plain"].strip())
+                and b["html"].count("〈") == 1
+            ):
+                ch3 = _subst_norm(a["html"])
+                up, dn = ch3, _subst_norm(c["html"])
+                nb = b["html"].replace("〈", f'<span class="kp-brk"><span class="kp-brk-up">{up}</span>〈<span class="kp-brk-dn">{dn}</span></span>')
+                out.append(dict(b, html=nb, plain=b["plain"]))
+                i += 3
+                continue
+        out.append(blocks[i])
+        i += 1
+    return out
+
+
+_SUBST_EQ_RE = re.compile(r"R<sub>(\d)</sub>\s*[=＝]\s*")
+
+
+def _substituent_eq_tables(blocks):
+    """"겐타마이신 C1: R1 = CH3 (탭) R2 = CH3 R3 = H" 처럼 이름 뒤에 "R1 = 값 R2 = 값 R3 = 값"이 이어진 가운데 정렬 줄이 둘 이상 이어지면,
+    이름·R·"="·값을 열이 맞는 표로 바꾼다(원문은 탭과 공백으로 맞춰 화면에서는 줄마다 어긋난다)."""
+    out = []
+    i, n = 0, len(blocks)
+
+    def parse(b):
+        if b["k"] != "p" or b.get("al") != "c" or b.get("lab"):
+            return None
+        hn = _subst_norm(b["html"])
+        ms = list(_SUBST_EQ_RE.finditer(hn))
+        if len(ms) < 2:
+            return None
+        name = hn[: ms[0].start()].strip()
+        if not name.endswith(":") or not _tags_balanced(name):
+            return None
+        cells = []
+        for k, m in enumerate(ms):
+            val = hn[m.end() : (ms[k + 1].start() if k + 1 < len(ms) else len(hn))].strip()
+            if not val or not _tags_balanced(val):
+                return None
+            cells.append((m.group(1), val))
+        return name[:-1].strip(), cells
+
+    while i < n:
+        row = parse(blocks[i])
+        if row is None:
+            out.append(blocks[i])
+            i += 1
+            continue
+        rows = [row]
+        j = i + 1
+        while j < n:
+            r2 = parse(blocks[j])
+            if r2 is None or [c[0] for c in r2[1]] != [c[0] for c in row[1]]:
+                break
+            rows.append(r2)
+            j += 1
+        if len(rows) < 2:
+            out.append(blocks[i])
+            i += 1
+            continue
+        trs = []
+        for name, cells in rows:
+            tds = f"<td>{name}</td><td>:</td>" + "".join(f'<td class="t">R<sub>{g}</sub></td><td class="t">=</td><td>{v}</td>' for g, v in cells)
+            trs.append("<tr>" + tds + "</tr>")
+        plain = " ".join(blocks[k]["plain"].strip() for k in range(i, j))
+        out.append({"k": "tbl", "html": '<table class="kp-aligntbl kp-subst">' + "".join(trs) + "</table>", "plain": plain})
+        i = j
+    return out
+
+
 def _substituent_tables(blocks):
     """구조식 아래에 가운데 정렬로 쓴 치환기 표를 열이 맞는 표로 바꾼다. 원문은 탭 위치로 열을 맞췄지만 화면에서는 탭이 고정 폭이라 어긋난다:
        R1   R2   R3                  이름 ·  R1    R2    R3
        바시트라신 A : CH3 CH3 CH3    ->  바시트라신 A : CH3   CH3   CH3 (이름, ":", 값 칸마다 열을 맞춘다. 값은 머리(R1 R2 R3) 칸 가운데)
     머리 줄(R, R1, R2 ... 만 둘 이상)과 그 아래 "이름 : 값 값 ..."(값 개수가 머리와 같은) 줄이 둘 이상 이어질 때만 바꾼다."""
+    blocks = _stack_methyl(_substituent_eq_tables(blocks))
     out = []
     i, n = 0, len(blocks)
     while i < n:
@@ -2402,6 +2553,9 @@ def _unindent_first_line(body):
     return f'<p class="{cls}"' + (f' style="{st}"' if st else "") + f">{new}</p>" + body[m.end():]
 
 
+_IMG_NOTE_RE = re.compile(r'(<p class="kp-p kp-c"[^>]*>)(<img [^>]*>(?:[^<]{0,6}<img [^>]*>)*)\s*</p><p class="kp-p kp-c"[^>]*>(및\s*[^<]{1,30}?(?:이성질체|이성체|에피머))\s*</p>')  # 구조식이 둘("A 와 B")이어도 둘째 구조식 오른쪽에 붙는다
+
+
 def _sections_html(blocks):
     """의약품각조 본문: 항목명 앞 글(별명/분자식/정의)은 머리 상자에, 이후는 항목명별 접고 펴는 구간으로."""
     blocks = _split_title_first_item(_split_sub_marker(_split_inline_outline(blocks)))
@@ -2425,8 +2579,17 @@ def _sections_html(blocks):
                 else (dict(b, ind=0, left=0) if (k >= first_def and b["k"] == "p") else b)
                 for k, b in enumerate(head)
             ]
-        head = _substituent_tables(head)  # 구조식 아래 R1 R2 R3 치환기 표
-        out.append('<div class="definition kp-definition">' + "".join(block_html(b) for b in head) + "</div>")
+        elif any(b["k"] == "p" and "<img" in b["html"] for b in head):
+            # 정의문이 없고 구조식 그림이 있는 머리 글(콜레스테롤·프로필렌글리콜 등 첨가제): 그림 아래 분자식·화학명 줄도 가운데 정렬한다
+            head = [dict(b, al="c") if (b["k"] == "p" and len(re.findall(r"[가-힣]", b["plain"])) < 30) else b for b in head]  # 한글 설명 문장(아목시실린·클라불란산칼륨의 정의문)은 그대로
+        head = _substituent_tables(_join_name_lines(head))  # 화학명 줄 이어 붙이기, 구조식 아래 R1 R2 R3 치환기 표
+        head_html = "".join(block_html(b) for b in head)
+        # 한글에 걸린 기울임은 원문 서식 오류이므로 없앤다(히드록시프로필셀룰로오스: "<i>이 약은 부분적으로 </i>"). 영문 학명·"O-2" 등과 CAS 번호의 기울임은 그대로 둔다
+        head_html = re.sub(r"<i>([^<]*[가-힣][^<]*)</i>", r"\1", head_html)
+        head_html = head_html.replace("<i>[</i>", "[")
+        # 구조식 바로 아래의 "및 거울상이성질체" 줄은 구조식 오른쪽 가운데에 붙인다
+        head_html = _IMG_NOTE_RE.sub(r'\1<span class="kp-imgwrap">\2<span class="kp-imgnote">\3</span></span></p>', head_html, count=1)
+        out.append('<div class="definition kp-definition">' + head_html + "</div>")
     for lab, bs in secs:
         bs = [b for b in bs if not b.get("hoist")]
         if lab == "엔도톡신" and bs and bs[0]["k"] == "p":
@@ -3103,7 +3266,15 @@ def _manifest(z):
         return out
     for it in root.iter():
         if _local(it.tag) == "item" and it.get("id") and it.get("href", "").startswith("BinData/"):
-            out[it.get("id")] = it.get("href").rsplit(".", 1)[-1].lower()
+            ext = it.get("href").rsplit(".", 1)[-1].lower()
+            if ext == "ole":  # 그림(메타파일)이 들어 있는 OLE 개체만 "ole", 빈 개체는 "ole0"(그리지 않는다)
+                try:
+                    import kp_ole
+
+                    ext = "ole" if kp_ole.presentation_metafile(z.read(it.get("href"))) else "ole0"
+                except Exception:  # noqa: BLE001
+                    ext = "ole0"
+            out[it.get("id")] = ext
     return out
 
 
