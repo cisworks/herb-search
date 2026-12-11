@@ -1595,13 +1595,22 @@ def _tags_balanced(frag):
     return not stack
 
 
-def _column_row(part, lead_ok=False):
+_LEAD_MK_RE = re.compile(r'^(<span class="kp-mk" style="min-width:([\d.]+)em">)(.*?</span>)', re.S)
+
+
+def _column_row(part, lead_ok=False, mk_ok=False):
     """문단 HTML 한 줄이 "이름 <탭> 값 <탭> 단위" 같은 열 맞춤 줄이면 (왼쪽 여백 em, [칸 HTML ...]), 아니면 None.
     lead_ok: 줄이 탭으로 시작해도(첫 칸이 비어도) 열 맞춤 줄로 본다(제법 표의 첫 줄)."""
     m = _P_PART_RE.match(part)
     if not m:
         return None
     cls, style, inner = m.groups()
+    lead_mk = ""
+    if mk_ok:  # "㉮ 펩톤 <탭> 5.0 g" 처럼 번호 기호(㉮)가 앞에 붙은 줄: 기호는 떼어 두었다가 첫 칸 앞에 왼쪽으로 내어 달아(원래 문단처럼) 표에 넣는다
+        mm = _LEAD_MK_RE.match(inner)
+        if mm:
+            lead_mk = f'{mm.group(1)[:-2]};margin-left:-{mm.group(2)}em">{mm.group(3)}'
+            inner = inner[mm.end():]
     if {"kp-c", "kp-h", "kp-r", "kp-h2", "kp-h3"} & set(cls.split()) or "kp-mk" in inner:
         return None  # 가운데/오른쪽 정렬 줄, 제목, 번호 기호가 붙은 줄은 제외
     cells = _COL_SEP_RE.split(inner)
@@ -1651,10 +1660,13 @@ def _column_row(part, lead_ok=False):
     if len(plain[0]) >= 25 and re.match(r"[가-힣]", plain[1]) and len(plain[1]) >= 8:
         return None  # 긴 줄이 탭에서 끊겨 이어지는 글(줄바꿈 대신 쓴 탭)
     ml = re.search(r"margin-left:([\d.]+)em", style or "")
+    if lead_mk:
+        cells = [lead_mk + cells[0].lstrip()] + cells[1:]
     return (ml.group(1) if ml else "0"), cells
 
 
 _RULE_PART_RE = re.compile(r'^<p class="kp-p[^"]*"[^>]*>\s*[─━―\-]{5,}\s*</p>$')  # 가로선만 있는 줄(제법 표의 "전체량" 위)
+_RANGE_TAIL_RE = re.compile(r"^[~∼]\s*(?P<i>\d[\d,]*)(?P<f>\.\d+)?(?:[  ]*(?P<u>.+))?$")
 _NUM_PARSE_RE = re.compile(r"^(?P<i>\d[\d,]*)(?P<f>\.\d+)?(?:[  ]*(?P<u>.+))?$")
 
 
@@ -1682,6 +1694,11 @@ def _aligned_rows_html(rows, recipe=False):
                 m = _NUM_PARSE_RE.match(html.unescape(c).replace(" ", " ").strip())
             if numeric[k] and m:
                 ip, fp, un = m.group("i"), m.group("f") or "", m.group("u") or ""
+                # "13.0 ~ 20.0 g": 범위는 뒤 수치(20.0)와 단위(g)를 다른 줄의 수치·단위 자리에 맞추고, 앞 수치와 "~"는 정수부 칸 안에서 왼쪽으로 늘어놓는다
+                mr = _RANGE_TAIL_RE.match(un)
+                if mr:
+                    ip = f"{ip}{fp} ~ {mr.group('i')}"
+                    fp, un = mr.group("f") or "", mr.group("u") or ""
                 tds.append(f'<td class="ni">{ip}</td><td class="nf">{fp}</td><td class="nu">{html.escape(un, quote=False)}</td>')
             elif numeric[k]:
                 tds.append(f'<td colspan="3">{c}</td>')  # 수치 열 안의 글("적당량" 등)은 세 칸에 걸쳐 왼쪽에 놓는다
@@ -1735,7 +1752,9 @@ def _align_tab_columns(parts):
         if idx in recipe:
             row = ((run[0][1][0] if run else "0"), None) if rule[idx] else lead_rows[idx]
         else:
-            row = _column_row(part) if part.startswith("<p ") else None
+            row = _column_row(part, mk_ok=True) if part.startswith("<p ") else None
+        if row is not None and row[1] and isinstance(row[1][0], str) and row[1][0].startswith('<span class="kp-mk"'):
+            flush()  # 번호 기호가 붙은 줄은 새 표의 첫 줄
         if row is None:
             flush()
             out.append(part)
