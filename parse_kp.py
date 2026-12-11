@@ -1416,7 +1416,8 @@ def _merge_formula_lines(blocks):
        "= 표준품의 양 (mg) × Q_T/Q_S"           ->   (가운데 정렬 한 줄)
     앞 줄이 "=" 로 끝나고 다음 줄이 수식뿐인 경우("아니시딘가 =" / 수식)도 합친다."""
     out = []
-    for b in blocks:
+    for bi, b in enumerate(blocks):
+        nxt_pl = blocks[bi + 1]["plain"].strip() if bi + 1 < len(blocks) and blocks[bi + 1]["k"] == "p" else ""
         # 가운데 정렬 식 줄 안에서 수식 개체(분수 등) 뒤에 줄바꿈(<br>)을 두고 "× ..." / "÷ ..." 로 이어 쓴 것은 한 줄로 잇는다(줄이 길면 화면 너비에서 저절로 바뀐다)
         if b["k"] == "p" and b.get("al") == "c" and "<br" in b["html"]:
             m_br = re.search(r'(?<=</span>)(?:\s|&nbsp;)*<br\s*/?>(?:\s|&nbsp;)*(?=(?:<span class="kp-eq">\s*)?[×÷])', b["html"])
@@ -1440,7 +1441,7 @@ def _merge_formula_lines(blocks):
         ):
             a_pl, b_pl = prev["plain"].strip(), b["plain"].strip()
             # 이미 한 번 합친 줄에는 "= ..." 줄을 또 붙이지 않는다(연산자로 끝난 줄에 이어지는 식만 붙인다)
-            eq_first = b_pl.startswith(("=", "＝")) and not a_pl.startswith(("=", "＝")) and not prev.get("merged")
+            eq_first = b_pl.startswith(("=", "＝")) and not a_pl.startswith(("=", "＝")) and (not prev.get("merged") or prev.get("lblm"))  # lblm: 이름 줄과 "(분자식)의 양 (mg)" 줄만 합친 줄에는 "= …" 줄이 이어진다
             eq_tail = a_pl.endswith("=") and "kp-eq" in b["html"] and not b_pl[:1].isalpha() and not prev.get("merged")
             centered = prev.get("al") == "c" or (prev.get("sty") or "").lstrip("* ").startswith("대응량")
             # 원문에서 "…의 양 (mg)" 줄이 가운데 정렬이 아니라 양쪽/왼쪽 정렬로 되어 있는 경우도 있다. 다음 줄이 "=" 로 시작하면 그 줄은
@@ -1464,14 +1465,23 @@ def _merge_formula_lines(blocks):
                 and a_pl.endswith("의") and not re.search(r"[=＝]", a_pl) and len(a_pl) <= 110
                 and re.match(r"^[가-힣][가-힣A-Za-z0-9 ()%μ/.\-]{0,24}?\s*[=＝]", b_pl) is not None
             )
+            # 좌변(라벨)의 이름과 분자식이 두 줄로 나뉜 식: 앞 줄이 약 이름뿐("덱사메타손프로피오네이트")이고 다음 줄이 "(분자식)의 양 (mg) = …" 로 시작하는 경우
+            name_cont = (
+                prev.get("al") == "c" and b.get("al") == "c" and not prev.get("merged") and not b.get("merged")
+                and "kp-eq" not in prev["html"] and "<br" not in prev["html"]
+                and not re.search(r"[=＝×÷:：;；.。]", a_pl) and _HANGUL_RE.search(a_pl) is not None and len(a_pl) <= 60
+                and not a_pl.endswith(("다", "액", "의"))
+                and re.match(r"^\([^=＝()]{1,60}\)\s*의\s*[^=＝]{0,24}?(?:[=＝]|$)", b_pl) is not None
+                and ("=" in b_pl or "＝" in b_pl or nxt_pl.startswith(("=", "＝")))  # "(분자식)의 양 (mg)" 만 있으면 다음 줄이 "= …" 일 때
+            )
             # 우변의 설명글이 두 줄로 나뉜 식: 이미 합친 식 줄이 "…표준품의" 로 끝나고 다음 줄이 "양 (mg) × …" 처럼 설명 끝말로 시작하는 경우
             desc_cont = (
                 prev.get("al") == "c" and b.get("al") == "c" and prev.get("merged") and not b.get("merged")
                 and a_pl.endswith("의") and re.search(r"[=＝]", a_pl) is not None
                 and re.match(r"^[가-힣][가-힣A-Za-z0-9 ()%μ/.\-]{0,24}?\s*(?:[×÷]|$)", b_pl) is not None
             )
-            if a_pl and (eq_first and centered or eq_tail or eq_cont or titr or label_cont or desc_cont) and len(a_pl) + len(b_pl) <= _FORMULA_MERGE_MAX:
-                out[-1] = dict(prev, html=prev["html"] + " " + b["html"], plain=a_pl + " " + b_pl, al="c", merged=True)
+            if a_pl and (eq_first and centered or eq_tail or eq_cont or titr or label_cont or name_cont or desc_cont) and len(a_pl) + len(b_pl) <= _FORMULA_MERGE_MAX:
+                out[-1] = dict(prev, html=prev["html"] + " " + b["html"], plain=a_pl + " " + b_pl, al="c", merged=True, lblm=bool(name_cont and not re.search(r"[=＝]", b_pl)))
                 continue
         out.append(b)
     # 합친 줄이 줄바꿈될 때는 "=" 앞에서 바꾼다
