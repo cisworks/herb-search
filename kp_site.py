@@ -27,7 +27,7 @@ BASE_DIR = Path(__file__).resolve().parent
 KP_DIR = BASE_DIR / "약전검색"  # 약전 검색에 쓰는 원본 파일([별표 1] ~ [별표 6] 의 hwpx 와 같은 이름의 PDF 12개)을 두는 폴더
 CACHE_DIR = BASE_DIR / ".parse_cache"
 IMG_CACHE_DIR = CACHE_DIR / "kp_img"
-IMG_PIPE_VER = 4  # 그림 변환 방식을 바꾸면 올린다(저장된 변환 그림이 새로 만들어진다)
+IMG_PIPE_VER = 6# 그림 변환 방식을 바꾸면 올린다(저장된 변환 그림이 새로 만들어진다)
 
 kp = Blueprint("kp", __name__, url_prefix="/kp")
 
@@ -1026,6 +1026,32 @@ def api_entry(entry_id):
 
 
 # ---- 그림 ---------------------------------------------------------------------------------
+def _white_to_alpha(im):
+    """흰 배경 그림(BMP 구조식)의 흰색을 투명하게 한다. 가장자리 네 모서리가 흰색일 때만 바꾼다(사진 등은 그대로).
+    각 점을 "흰 바탕 위에 색을 얹은 것"으로 보고 투명도(=255-가장 어두운 채널)와 원래 색을 되살려, 선 가장자리의 회색이 상자 색과 어우러지게 한다."""
+    from PIL import Image
+
+    rgb = im.convert("RGB")
+    w, h = rgb.size
+    corners = [rgb.getpixel(p) for p in ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1))]
+    if any(min(c) < 240 for c in corners):
+        return im
+    px = list(rgb.getdata())
+    out = []
+    append = out.append
+    for r, g, b in px:
+        m = min(r, g, b)
+        if m >= 250:
+            append((255, 255, 255, 0))
+            continue
+        a = 255 - m
+        # 흰색(255) 바탕 위에서 알파 a 로 얹은 색: c = (p - 255 * (1 - a/255)) / (a/255) = 255 - (255 - p) * 255 / a
+        append((255 - (255 - r) * 255 // a, 255 - (255 - g) * 255 // a, 255 - (255 - b) * 255 // a, a))
+    res = Image.new("RGBA", (w, h))
+    res.putdata(out)
+    return res
+
+
 def _convert_image(data, ext, crop):
     """BinData 그림 -> (바이트, MIME). 못 바꾸면 None."""
     if ext in ("wmf", "emf"):
@@ -1063,6 +1089,8 @@ def _convert_image(data, ext, crop):
         im = im.crop(box)
     if im.mode not in ("RGB", "RGBA", "L"):
         im = im.convert("RGBA" if "transparency" in im.info else "RGB")
+    if ext == "bmp":
+        im = _white_to_alpha(im)
     if im.width > 1600:
         im.thumbnail((1600, 4000))
     buf = io.BytesIO()

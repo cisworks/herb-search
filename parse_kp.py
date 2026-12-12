@@ -351,6 +351,31 @@ class _Ctx:
             m = cls._mmul(m, [[e[0], e[1], e[2]], [e[3], e[4], e[5]], [0.0, 0.0, 1.0]])
         return m
 
+    def _pics_stacked(self, pics):
+        """묶음 안의 그림들이 문서 순서대로 위에서 아래로 이어 붙은 것인가(가로 범위는 거의 같고 세로로는 겹치지 않음). 나란히 놓인 그림이면 False."""
+        rects = []
+        for pic in pics:
+            org = pic.find(HP + "orgSz")
+            if org is None:
+                return False
+            try:
+                ow, oh = float(org.get("width")), float(org.get("height"))
+            except (TypeError, ValueError):
+                return False
+            m = self._obj_matrix(pic)
+            x, y, w, h = m[0][2], m[1][2], m[0][0] * ow, m[1][1] * oh  # 배율이 음수(뒤집힌 그림)면 x, y 가 그림의 반대쪽 끝이다
+            if w == 0 or h == 0:
+                return False
+            rects.append((min(x, x + w), min(y, y + h), max(x, x + w), max(y, y + h)))
+        for a, b in zip(rects, rects[1:]):
+            tol = 0.05 * max(a[3] - a[1], b[3] - b[1])
+            if b[1] < a[3] - tol:  # 다음 그림이 앞 그림 아래에서 시작해야 한다
+                return False
+            ov = min(a[2], b[2]) - max(a[0], b[0])
+            if ov < 0.5 * min(a[2] - a[0], b[2] - b[0]):  # 가로로 거의 겹쳐야 한다
+                return False
+        return True
+
     def _fig_items(self, el, items):
         """그림 묶음(container) 안의 그림과 글상자를 (종류, x, y, 폭, 높이, 내용) 으로 모은다(좌표는 묶음 맨 바깥 기준)."""
         for ch in el:
@@ -377,14 +402,34 @@ class _Ctx:
             dt = ch.find(HP + "drawText")
             if dt is None:
                 continue
-            lines = []
-            for dp in (dt.find(HP + "subList") if dt.find(HP + "subList") is not None else dt).findall(HP + "p"):
-                bl = [b for b in self.para(dp) if b["k"] == "p"]
-                raw = next(("".join(tt.itertext()) for tt in dp.iter(HP + "t") if "".join(tt.itertext()).strip()), "")
-                lead = len(raw) - len(raw.lstrip(" \u3000"))  # 원문 문단 맨 앞의 공백(이어지는 줄을 앞 글자에 맞춰 들여 쓴 것)
-                lines.append((bl[0]["al"] if bl else "j", "".join(b["html"] for b in bl), " ".join(b["plain"] for b in bl), lead))
+            lines = self._textbox_lines(dt)
             if any(t[2].strip() for t in lines):
                 items.append(("box", x, y, w, h, lines))
+
+    def _textbox_lines(self, dt):
+        """글상자(drawText)의 문단들 -> [(정렬, HTML, 평문, 앞 공백 수) ...]. 글상자 안에 든 한 줄짜리 표는 위 줄의 항목 아래에 이어 붙인다."""
+        lines = []
+        for dp in (dt.find(HP + "subList") if dt.find(HP + "subList") is not None else dt).findall(HP + "p"):
+            allb = self.para(dp)
+            bl = [b for b in allb if b["k"] == "p"]
+            tb = [b for b in allb if b["k"] == "tbl"]
+            if tb and lines and not any(b["plain"].strip() for b in bl):
+                # 글상자 안에 든 한 줄짜리 표(점도측정법 그림 2: "그림 2a  그림 2b  그림 2c" 아래 "공축이중원통형회전점도계 | 단일원통형회전점도계 | ...")는 위 줄의 항목 수와 같으면
+                # 칸마다 위 줄 항목 아래에 이어 붙여 같은 열에 놓는다. 맞지 않으면 표의 글만 가운데 줄로 덧붙인다.
+                cells = [_WS_RE.sub(" ", re.sub(r"<[^>]+>", "", c)).strip() for c in re.findall(r"<td[^>]*>(.*?)</td>", tb[0]["html"], re.S)]
+                parts = [x for x in re.split(r"\s{2,}", lines[-1][2].strip()) if x]
+                if len(parts) != len(cells):
+                    parts = [x for x in re.split(r"\s+(?=그림\s*\d)", lines[-1][2].strip()) if x]  # 평문에서는 글자 사이 공백이 하나로 줄어 있다
+                if len(cells) >= 2 and len(parts) == len(cells) and tb[0]["html"].count("<tr>") == 1:
+                    colhtml = '<span style="display:flex;width:100%">' + "".join(f'<span style="flex:1;min-width:0;padding:0 0.9em;text-align:center;white-space:normal;word-break:break-all">{html.escape(p_, quote=False)}<br>{html.escape(c_, quote=False)}</span>' for p_, c_ in zip(parts, cells)) + "</span>"
+                    lines[-1] = ("c", colhtml, " ".join(f"{p_} {c_}" for p_, c_ in zip(parts, cells)), 0)
+                else:
+                    lines.append(("c", html.escape(" ".join(c_ for c_ in cells if c_), quote=False), " ".join(cells), 0))
+                continue
+            raw = next(("".join(tt.itertext()) for tt in dp.iter(HP + "t") if "".join(tt.itertext()).strip()), "")
+            lead = len(raw) - len(raw.lstrip(" \u3000"))
+            lines.append((bl[0]["al"] if bl else "j", "".join(b["html"] for b in bl), " ".join(b["plain"] for b in bl), lead))
+        return lines
 
     def _container_figure(self, cont):
         """그림과 글상자(범례, 치수, "그림 1. ..." 설명)가 같이 든 그림 묶음 -> (HTML, 평문). 글상자 위치를 원문대로 배치해, 설명이 그림 옆·아래의
@@ -424,12 +469,7 @@ class _Ctx:
                 dt = ch.find(HP + "drawText")
                 if dt is None:
                     continue
-                lines = []
-                for dp in (dt.find(HP + "subList") if dt.find(HP + "subList") is not None else dt).findall(HP + "p"):
-                    bl = [b for b in self.para(dp) if b["k"] == "p"]
-                    raw = next(("".join(tt.itertext()) for tt in dp.iter(HP + "t") if "".join(tt.itertext()).strip()), "")
-                    lead = len(raw) - len(raw.lstrip(" \u3000"))
-                    lines.append((bl[0]["al"] if bl else "j", "".join(b["html"] for b in bl), " ".join(b["plain"] for b in bl), lead))
+                lines = self._textbox_lines(dt)
                 if any(t[2].strip() for t in lines):
                     items.append(("box", x, y, w, h, lines))
                     els.add(ch)
@@ -591,11 +631,26 @@ class _Ctx:
         cs = pic.find(HP + "curSz")
         w = int(cs.get("width")) if cs is not None and cs.get("width") else 0
         if w <= 0:  # 현재 크기(curSz)가 0 으로 적힌 그림(화학구조식 등): 문서에 지정한 크기(sz) → 원래 크기(orgSz) 순으로 쓴다
+            used = ""
             for tag in ("sz", "orgSz"):
                 el = pic.find(HP + tag)
                 if el is not None and (el.get("width") or "0").isdigit() and int(el.get("width")) > 0:
                     w = int(el.get("width"))
+                    used = tag
                     break
+            if used == "orgSz":
+                # 그림 묶음(container) 안의 그림은 현재 크기·지정 크기가 없고 원래 크기(orgSz)는 묶음에 맞추기 전의 크기다(분말 X선 회절측정법 그림 1: 원래 274800, 묶음 폭 23576).
+                # 묶음 안에서 줄인 비율이 마지막 배율(scaMatrix e1)에 있으므로 곱한다
+                ri = pic.find(HP + "renderingInfo")
+                scas = ri.findall(HC + "scaMatrix") if ri is not None else []
+                try:
+                    e1 = float(scas[-1].get("e1")) if scas else 1.0
+                except (TypeError, ValueError):
+                    e1 = 1.0
+                if 0 < e1 < 0.98:
+                    w = int(w * e1)
+            if 0 < w < 100:  # 크기가 0 이고 원래 크기도 10x10 정도인 더미 그림(미분화에토돌락의 빈 그림 파일): 보이지 않는 그림이라 넣지 않는다. 넣으면 "그림을 표시하지 못했습니다"가 뜨고, 원문 PDF 의 그림 개수와 어긋나 구조식을 다시 그리지 못한다
+                return
         crop = ""
         clip, dim = pic.find(HP + "imgClip"), pic.find(HP + "imgDim")
         if clip is not None and dim is not None:
@@ -641,9 +696,15 @@ class _Ctx:
         if tag == "ole":
             return  # 수식 개체(OLE): 같은 자리에 수식(<hp:equation>)이 따로 있다
         found = False
-        for pic in shp.iter(HP + "pic"):
+        pics = list(shp.iter(HP + "pic"))
+        stacked = tag == "container" and len(pics) >= 2 and self._pics_stacked(pics)
+        if stacked:
+            cur["html"].append('<span class="kp-imgstack">')  # 위아래로 이어 붙인 그림들(분말 X선 회절측정법 그림 1): 화면 폭이 넓어도 한 줄에 나란히 놓이지 않고 위아래로 붙는다
+        for pic in pics:
             self._pic(pic, cur)
             found = True
+        if stacked:
+            cur["html"].append("</span>")
         for eq in shp.iter(HP + "equation"):
             sc = eq.find(HP + "script")
             if sc is not None and sc.text:
@@ -713,7 +774,9 @@ class _Ctx:
         if not hdr_rows and len(rows) >= 2 and len(rows[0]) >= 2:
             first = rows[0]
             # 칸의 절반 이상에 글이 있으면 머리 행으로 본다(왼쪽 위 귀퉁이 칸이 비어 있는 표가 많다). 테두리 없는 표(처방 배치 등)는 제외된다.
-            if any(sum(c[5]) > 0 for c in first) and sum(1 for c in first if c[8].strip()) * 2 >= len(first):
+            # 다만 2열 표에서 첫 칸이 아래로 합쳐져(rowspan) 묶음 이름 구실을 하는 표("고체-고체 전이 | 동소체-결정다형 / 탈용매화 / 무정형-결정형", 열분석법 표 1)는 머리 행이 없는 표다
+            group_label = len(first) == 2 and first[0][2] > 1 and first[0][8].strip() and any(len(r_) == 2 and r_[0][2] > 1 for r_ in rows[first[0][2]:])
+            if not group_label and any(sum(c[5]) > 0 for c in first) and sum(1 for c in first if c[8].strip()) * 2 >= len(first):
                 hdr_rows = {0}
         # 맨 윗줄이 표 제목 칸 하나(표 전체 폭으로 합친 칸, "표 1. ...", "완충액의 조성 (g)")인 표: 제목 줄과 그 아래 열 머리 줄(들)을 머리 행으로 본다.
         # (원문에 머리 칸 표시가 없고 첫 행이 한 칸뿐이라 위의 규칙에서는 머리 행을 못 찾는 표들이다.)
@@ -759,6 +822,7 @@ class _Ctx:
         if widths and total:
             out.append("<colgroup>" + "".join(f'<col style="width:{widths.get(c, 0) * 100.0 / total:.1f}%">' for c in range(max(widths) + 1)) + "</colgroup>")
         img_tbl = any("<img" in c[3] for r_ in rows for c in r_) and any(c[8].strip() for r_ in rows for c in r_)
+        multi_col = any(len(r_) > 1 for r_ in rows)  # 1열 표(장치 그림 + "그림 N" + 범례 줄들)의 글 줄은 원문 줄 그대로 둔다. 줄 잇기는 여러 열인 구조식 표에만
         for ri, cells in enumerate(rows):
             out.append("<tr>")
             for col, cs, rs, inner, va, sides, fill, _hd, _pl in cells:
@@ -790,11 +854,15 @@ class _Ctx:
                 # ("상대/유지시간", "락톤/가수/분해물")을 한 줄로 잇고 줄바꿈하지 않아 열 너비가 글자 폭만큼 늘어나게 한다
                 if img_tbl:
                     if "<img" in inner:
-                        inner = inner.replace('<div class="kp-cp">', '<div class="kp-cp" style="text-align:center">')
-                    elif cs == 1:
+                        # 1열 표(장치 그림 + 범례 줄들 + "그림")는 그림과 "그림"만 가운데에 두고, 사이의 범례 줄들은 한 덩어리로 묶어 덩어리만 가운데에 놓고 줄은 왼쪽 정렬(원문 그대로)
+                        inner = _center_img_cell(inner) if not multi_col else inner.replace('<div class="kp-cp">', '<div class="kp-cp" style="text-align:center">')
+                    elif cs == 1 and multi_col:
                         inner = re.sub(r'(?<=[가-힣])(?:</div><div class="kp-cp"[^>]*>|<br>)(?=[가-힣])', "", inner)
                         inner = re.sub(r'</div><div class="kp-cp"[^>]*>|<br>', " ", inner)
                         st.append("white-space:nowrap")
+                if not multi_col:
+                    # 1열 표 칸의 범례 줄("A : 설명 …")은 줄이 넘어가면 이어지는 줄을 "A : " 뒤 설명이 시작하는 자리에 맞춘다(원문의 내어쓰기)
+                    inner = re.sub(r'<div class="kp-cp">(?=(?:<[^>]+>)*[A-Za-z0-9가-하]{1,3}\)? ?[:：])', '<div class="kp-cp kp-legln">', inner)
                 out.append(f'<td{attrs}{" class=kp-th" if is_head else ""} style="{";".join(st)}">{inner}</td>')
             out.append("</tr>")
         out.append("</table></div>")
@@ -924,16 +992,54 @@ class _Ctx:
             flush_legend()
             return "".join(parts), _WS_RE.sub(" ", " ".join(plains)).strip()
         parts, plains = [], []
+        prev_leg = False  # 바로 앞 줄이 범례 줄("G : 메스실린더 (25 mL, 0.1 mL")이면, 그 뒤에 앞 공백을 두고 이어 쓴 줄("   눈금이 있는 것)")은 앞 줄에 붙여 한 줄로 잇는다
         for p in sub.findall(HP + "p"):
             for b in self.para(p):
                 if b["k"] == "p":
                     al = {"c": "center", "r": "right"}.get(b["al"], "")
-                    parts.append(f'<div class="kp-cp"{f" style=text-align:{al}" if al else ""}>{b["html"]}</div>')
+                    st = f"text-align:{al}" if al else ""
+                    is_leg = bool(_LEG_LINE_RE.match(b["plain"]))
+                    if not al and prev_leg and not is_leg and b.get("lead", 0) >= 2 and parts and parts[-1].endswith("</div>"):
+                        parts[-1] = parts[-1][:-6] + " " + b["html"] + "</div>"
+                        if b["plain"]:
+                            plains.append(b["plain"])
+                        continue
+                    if not al and b.get("lead", 0) >= 2 and b["plain"].startswith("* "):
+                        st = f"padding-left:{b['lead'] * 0.4:.1f}em"  # 그림 아래 "* 숫자는 mm를 표시" 주석은 원문이 앞 공백으로 들여 쓴 만큼 들인다(공백은 HTML 에서 접히므로)
+                    prev_leg = is_leg
+                    parts.append(f'<div class="kp-cp"{f" style={st}" if st else ""}>{b["html"]}</div>')
                 else:
                     parts.append(b["html"])
                 if b["plain"]:
                     plains.append(b["plain"])
         return "".join(parts), " ".join(plains)
+
+
+_LEG_LINE_RE = re.compile(r"^\(?[A-Za-z0-9가-하]{1,3}\)?\s?[:：]")  # 범례 줄("A : …", "H 및 I : …" 는 제외)
+_FLAT_CP_RE = re.compile(r'<div class="kp-cp"([^>]*)>((?:(?!<div).)*?)</div>', re.S)
+
+
+def _center_img_cell(inner):
+    """그림이 든 1열 표 칸의 줄들: 그림 줄과 가운데 정렬로 지정된 줄("그림")은 가운데, 그 사이의 정렬 지정 없는 글 줄들(범례 "A : …")은 한 덩어리(kp-legendblk kp-legctr)로 묶는다.
+    덩어리는 칸 가운데에 놓이고 줄은 덩어리 안에서 왼쪽 정렬이다. 칸이 <div class="kp-cp"> 줄들로만 이루어지지 않았으면(안쪽에 다른 상자가 있으면) 예전처럼 모든 줄을 가운데로 둔다."""
+    segs = list(_FLAT_CP_RE.finditer(inner))
+    if not segs or "".join(m.group(0) for m in segs) != inner:
+        return inner.replace('<div class="kp-cp">', '<div class="kp-cp" style="text-align:center">')
+    out, run = [], []
+
+    def flush():
+        if run:
+            out.append('<div class="kp-legendblk kp-legctr">' + "".join(run) + "</div>")
+            run.clear()
+
+    for m in segs:
+        if (not m.group(1) or "padding-left" in m.group(1)) and "<img" not in m.group(2):  # 정렬 지정 없는 글 줄(들여쓴 이어쓴 줄 포함)
+            run.append(m.group(0))
+            continue
+        flush()
+        out.append(m.group(0) if m.group(1) else m.group(0).replace('<div class="kp-cp">', '<div class="kp-cp" style="text-align:center">', 1))
+    flush()
+    return "".join(out)
 
 
 # ---- 블록 -> HTML --------------------------------------------------------------------------
@@ -984,6 +1090,8 @@ def block_html(b, heading=False):
         style.append("margin-bottom:0.9em")  # 용어 단락 묶음 아래 간격
     if b.get("fm_top") or b.get("gap_top"):
         style.append("margin-top:1.75em")  # 계산식 위, 또는 일반시험법 최상위 항목 위의 빈 줄 한 줄(본문 줄 높이)
+    if b.get("cap_gap"):
+        style.append("margin-top:1.5em")  # 그림 설명 줄 바로 아래 그림과의 간격(용출시험법)
     if b.get("fm_bot"):
         style.append("margin-bottom:1.75em")  # 계산식 아래 빈 줄 한 줄
     if b.get("fs_top") and not b.get("fm_top") and not b.get("gap_top"):
@@ -1001,7 +1109,7 @@ def block_html(b, heading=False):
         cls += " kp-c"
     elif b["al"] == "r":
         cls += " kp-r"
-    if heading:
+    if heading or b.get("cap_b"):
         cls += " kp-h"
     if b.get("h2"):
         cls += " kp-h2"
@@ -1082,6 +1190,8 @@ def _apply_hierarchy(blocks, allow_left=False):
             return len(vis) - 1, width.get(base(top), 1.7), (width.get(base(prev), 0.0) if prev else 0.0)
         return len(vis) - 1, width.get(base(top), 0.0), 0.0
 
+    nest_ind = False
+    nest_sub = False
     stack = []  # 바깥 -> 안쪽 기호 종류 (같은 종류가 두 층에 놓이면 안쪽 층은 "종류#번호", 한 줄에 겹쳐 쓴 둘째 기호의 층은 "종류@")
     lastnum = {}  # 층 -> 그 층에서 마지막으로 나온 번호
     prev_short = None  # 바로 앞 문단이 짧은 제목뿐인 기호 항목이면 그 층
@@ -1093,14 +1203,35 @@ def _apply_hierarchy(blocks, allow_left=False):
             continue
         if b.get("hd") or b.get("top"):  # 소제목, 또는 지정한 상위 항목(_TOP_HEADINGS): 맨 바깥에 놓고 번호 계층을 처음부터 센다
             stack = ["_top"] if b.get("nest") else []
+            nest_ind = bool(b.get("nest_ind"))  # 상위 항목 바로 아래의 번호 없는 항목("검액의 조제" ...)도 한 층 안쪽에 놓는다
+            nest_sub = bool(b.get("nest_sub"))
             head_stack = list(stack)  # nest: 상위 항목 아래 번호 항목들을 한 층 안쪽에 놓는다("1. 확인시험" 아래 "1)" 와 같은 위치)
-            out.append(b)
+            if not (b.get("top_num") and marker_of(b)):
+                out.append(b)
+                continue
+            lastnum.clear()  # 번호가 붙은 최상위 항목("1. 함량균일성시험")은 번호 계층의 맨 바깥 층으로 놓는다(아래 번호 처리로 이어진다)
+            prev_short = None
+        if b.get("sub_head") and stack and stack[0] == "_top":
+            # 상위 항목(nest) 아래의 소제목: 1단계(장치, 시약, 조작법 ...) 또는 2단계(조제법 1 ...) 제목. 그 아래 번호 항목은 한 층 더 안쪽에 놓고 번호를 새로 센다
+            stack = ["_top", "_sub", "_sub2"][: b["sub_head"] + 1]
+            lastnum.clear()
+            prev_short = None
+            g = geom(stack)
+            out.append(dict(b, hi=(g[0], g[1], False, g[2])))
             continue
         if b.get("pop_stack") is not None and stack:
             del stack[b["pop_stack"]:]  # 지정한 줄은 번호 계층을 바깥 단계(앞에서 몇 개만 남김)로 되돌린 위치에 놓는다(0이면 맨 바깥, 들여쓰기 없음)
             out.append(dict(b, hi=(geom(stack)[0], geom(stack)[1], False, geom(stack)[2])) if stack else b)
             continue
         mk = marker_of(b)
+        if b.get("foot") and mk and stack:
+            # 표 아래 각주 번호("1) ...")는 번호 계층(stack)을 바꾸지 않고, 지금 항목의 본문 시작 위치 아래에 한 층 안쪽 번호 줄로 놓는다
+            fw = width[mk[0]]
+            d = sum(1 for x in stack if "@" not in x)
+            nb = dict(b, hi=(d, fw, True, 0.0))
+            nb["html"] = _wrap_marker(b["html"], mk[1], fw)
+            out.append(nb)
+            continue
         if b.get("hh"):
             # 제목 단계를 따로 지정한 항목(굵은 번호 소제목의 단계 hl): 소제목은 그 단계의 층에 놓고, 굵지 않은 목록 번호는 바로 앞 소제목 아래 한 층 더 안쪽에,
             # 기호 없는 일반 문단은 바로 앞 소제목의 본문 위치에 둔다(목록 뒤에 와도 목록 안으로 들어가지 않는다)
@@ -1165,7 +1296,14 @@ def _apply_hierarchy(blocks, allow_left=False):
                     stack.pop()
                 for gone in [s for s in lastnum if s not in stack]:
                     del lastnum[gone]
-            out.append(dict(b, hi=(geom(stack)[0], geom(stack)[1], False, geom(stack)[2])))
+            g = (1, 0.0, 0.0) if (nest_ind and stack == ["_top"]) else geom(stack)
+            if nest_sub and stack and stack[0] == "_top":
+                mb = re.match(r"\s*<b>(.*?)</b>", b["html"], re.S)
+                if mb and 0 < len(re.sub(r"<[^>]+>", "", mb.group(1)).strip()) <= 20:
+                    stack = ["_top"]  # 굵은 소제목: 번호 항목 뒤에 와도 상위 항목 바로 아래 층으로 되돌아가 번호를 새로 센다
+                    lastnum.clear()
+                    g = (1, 0.0, 0.0)
+            out.append(dict(b, hi=(g[0], g[1], False, g[2])))
         else:
             prev_short = None
             if b.get("lab"):
@@ -1462,6 +1600,12 @@ def _merge_formula_lines(blocks):
             # 이미 한 번 합친 줄에는 "= ..." 줄을 또 붙이지 않는다(연산자로 끝난 줄에 이어지는 식만 붙인다)
             eq_first = b_pl.startswith(("=", "＝")) and not a_pl.startswith(("=", "＝")) and (not prev.get("merged") or prev.get("lblm"))  # lblm: 이름 줄과 "(분자식)의 양 (mg)" 줄만 합친 줄에는 "= …" 줄이 이어진다
             eq_tail = a_pl.endswith("=") and "kp-eq" in b["html"] and not b_pl[:1].isalpha() and not prev.get("merged")
+            # 우변이 글자로 시작하는 식("보존제의 양(mg) =" / "표준액의 농도(mg/mL) × 10(mL) × 분수"): 둘 다 가운데 정렬이고 다음 줄에 수식 개체와 × ÷ 가 있으며 문장이 아니면 이어 붙인다
+            eq_tail = eq_tail or (
+                a_pl.endswith(("=", "＝")) and prev.get("al") == "c" and b.get("al") == "c" and not prev.get("merged")
+                and "kp-eq" in b["html"] and re.search(r"[×÷]", b_pl) is not None
+                and not b_pl.endswith(("다.", "다")) and len(b_pl) <= 150
+            )
             centered = prev.get("al") == "c" or (prev.get("sty") or "").lstrip("* ").startswith("대응량")
             # 원문에서 "…의 양 (mg)" 줄이 가운데 정렬이 아니라 양쪽/왼쪽 정렬로 되어 있는 경우도 있다. 다음 줄이 "=" 로 시작하면 그 줄은
             # 앞 줄(식의 왼쪽)에 이어지는 식이므로, 앞 줄이 문장이 아닌 짧은 줄(마침표/"다"/":" 로 끝나지 않음)이면 가운데 정렬로 보고 합친다.
@@ -1667,9 +1811,11 @@ def _space_formula_lines(blocks):
 
 
 # 범례 줄: 계산식 바로 아래의 "W_S : 표준품의 양 (mg)", "C : 1정 중 ... 표시량 (mg)" 처럼 기호 + ":" + 설명인 줄들
-_LEGEND_SYM_RE = re.compile(r"^\s*[A-Za-zΑ-Ωα-ω⍴][A-Za-z0-9Α-Ωα-ω'′ ,·.\-]{0,18}?(?: 및 [A-Za-zΑ-Ωα-ω][A-Za-z0-9.]{0,6})?\s*(?::(?=\s|$)|：)")  # 범례 줄 앞머리(글자 기준): "W_S :", "C :", "A_T, A_S :", "Fr :" (기울임·아래첨자 표시와 상관없이 기호가 영문자/숫자 10자 이내)
+_LEGEND_SYM_RE = re.compile(r"^\s*[A-Za-zΑ-Ωα-ω⍴][A-Za-z0-9Α-Ωα-ω'′ ,·.%\-]{0,18}?(?: 및 [A-Za-zΑ-Ωα-ω][A-Za-z0-9.]{0,6})?\s*(?::(?=\s|$)|：)")  # 범례 줄 앞머리(글자 기준): "W_S :", "C :", "A_T, A_S :", "Fr :" (기울임·아래첨자 표시와 상관없이 기호가 영문자/숫자 10자 이내)
 
 
+_LEGEND_EQ_RE = re.compile(r"^\s*[A-Za-zΑ-Ωα-ω][A-Za-z0-9Α-Ωα-ω'′./]{0,5}(?:\s*,\s*[A-Za-zΑ-Ωα-ω][A-Za-z0-9Α-Ωα-ω'′./]{0,5})*\s*[=＝]\s*(?=\S)")  # 등호로 쓴 범례 줄 앞머리("κ ＝", "C_i =", "λ_i ＝", "h/2 ＝", "W0.05 =", "R_F1, R_F2 =")
+_LEGEND_KOR_RE = re.compile(r"^\s*[가-힣]{0,4}(?:배수|계수|배율|비율|질량|부피|용량|농도|상수|값)\s*:(?=\s)")  # 한글 이름이 기호인 범례 줄 앞머리("희석배수 :"). 양을 나타내는 말로 끝나는 것만(조작조건 줄 "내부표준액 :", "시스템적합성 :", "사용기체 :" 는 제외)
 _LEGEND_NUM_RE = re.compile(r"^\s*\d[\d.,]{0,9}(?:/\d[\d.,]{0,9})?\s*:(?=\s)")  # 수치로 시작하는 범례 줄("654.59 : ...의 분자량", "10 : 희석배수", 분수 "3/200 : 희석배수")
 
 
@@ -1909,10 +2055,27 @@ def _join_open_paren_legend(blocks):
     return out
 
 
+def _split_br_legend(blocks):
+    """도형 상자 안에 쓴 범례("1: …<br>2: …<br>3: …")는 문단 하나에 줄바꿈(<br>)으로 이어져 있다. 범례 줄의 내어쓰기(첫 줄만 바깥으로)가 첫 줄에만 먹어
+    번호 위치가 어긋나므로, 줄마다 범례 문단으로 나눈다(모든 줄이 "번호 : 설명" 모양일 때만)."""
+    out = []
+    for b in blocks:
+        if b["k"] == "p" and b.get("al") != "c" and not b.get("lab") and "<br" in b["html"]:
+            m = re.fullmatch(r'<span class="kp-cap">(.*)</span>', b["html"], re.S)
+            segs = re.split(r"<br\s*/?>", m.group(1) if m else b["html"])
+            plains = [html.unescape(re.sub(r"<[^>]+>", "", s)).strip() for s in segs]
+            if len(segs) >= 2 and all(_LEGEND_NUM_RE.match(p) or _LEGEND_SYM_RE.match(p) for p in plains):
+                for s, p in zip(segs, plains):
+                    out.append(dict(b, html=(f'<span class="kp-cap">{s}</span>' if m else s), plain=p))
+                continue
+        out.append(b)
+    return out
+
+
 def _legend_blocks(blocks):
     """계산식(가운데 정렬 수식줄) 바로 아래에 이어진 범례 줄들을 한 덩어리로 묶는다. 덩어리는 가장 긴 줄의 너비로 가운데에 놓고(가운데 정렬 수식 아래),
     나머지 줄은 가장 긴 줄의 시작 위치에 맞춰 왼쪽 정렬한다(덩어리 안의 줄은 들여쓰기를 쓰지 않는다)."""
-    out = _join_open_paren_legend(blocks)
+    out = _join_open_paren_legend(_split_br_legend(blocks))
     n = len(out)
     i = 1
     while i < n:
@@ -1938,11 +2101,31 @@ def _legend_blocks(blocks):
             m = _LEGEND_NUM_RE.match(b["plain"])
             return m is not None and len(re.findall(r"[가-힣]", b["plain"][m.end() :])) >= 3
 
-        if legend(out[i]):
+        def legend_k(b):  # 영문 기호 범례 줄들 바로 뒤에 이어진, 한글 이름이 기호인 범례 줄("희석배수 : 검체 취한 양에 대한 검액 원액의 부피비"). 굵은 글씨로 시작하는 줄(항목명)은 제외
+            if b["k"] != "p" or b.get("al") == "c" or b.get("lab") or (b.get("hi") is not None and b["hi"][2]) or b["html"].lstrip().startswith("<b>"):
+                return False
+            m = _LEGEND_KOR_RE.match(b["plain"])
+            return m is not None and len(re.findall(r"[가-힣]", b["plain"][m.end() :])) >= 3
+
+        def legend_eq(b):  # 등호로 쓴 범례 줄("κ ＝전도율(S/cm)", "C_i ＝ 화학 이온 i의 농도(mol/L)"): 가운데 정렬 수식 바로 아래에서만 쓴다
+            if b["k"] != "p" or b.get("al") == "c" or b.get("lab") or (b.get("hi") is not None and b["hi"][2]):
+                return False
+            m = _LEGEND_EQ_RE.match(b["plain"])
+            return m is not None and len(re.findall(r"[가-힣]", b["plain"][m.end() :])) >= 3
+
+        def legend_eq_loose(b):  # 설명이 짧아도("tD = t0.5 − 0.5tG (분)") 등호 범례 모양이면 된다: 같은 모양의 줄이 이어지다가 설명이 한글인 줄이 하나라도 있을 때만 쓴다
+            if b["k"] != "p" or b.get("al") == "c" or b.get("lab") or (b.get("hi") is not None and b["hi"][2]):
+                return False
+            return _LEGEND_EQ_RE.match(b["plain"]) is not None
+
+        eq_mode = is_formula and prev["k"] == "p" and prev.get("al") == "c" and not legend(out[i]) and (
+            legend_eq(out[i]) or (legend_eq_loose(out[i]) and any(legend_eq(out[q]) for q in range(i + 1, min(n, i + 6)) if all(legend_eq_loose(out[r]) for r in range(i, q + 1))))
+        )
+        if legend(out[i]) or eq_mode:
             j = i
             cont = set()  # 범례 설명이 괄호로 이어 쓴 줄들("F : 상대보정인자" 아래 "(상대유지시간이 0.73인 유연물질은 0.12," ... "…0.91이다.)")
             while j < n:
-                if legend(out[j]) or (j > i and legend_c(out[j])):
+                if legend(out[j]) or (eq_mode and legend_eq_loose(out[j])) or (j > i and (legend_c(out[j]) or legend_k(out[j]))):
                     j += 1
                     continue
                 k, bal = j, 0
@@ -2080,6 +2263,18 @@ def _aligned_rows_html(rows, recipe=False):
         ok = sum(1 for c in vals if "<" not in c and _NUM_PARSE_RE.match(html.unescape(c).replace(" ", " ").strip()))
         # 제법 표는 "적당량" 같은 글이 섞여도(절반 가까이 되어도) 수치가 하나라도 있으면 수치 열로 본다
         numeric.append(len(vals) >= 1 and ok >= 1 and (ok / len(vals) > 0.6 or (recipe and k == ncol - 1)))
+    # 열마다 소수부가 있는 값이 있는지: 있으면 정수만 있는 값("30", "1000")의 끝자리를 소수부의 끝자리에 맞춘다(제법 표는 소수점 정렬 그대로)
+    has_frac = []
+    for k in range(ncol):
+        found = False
+        if numeric[k] and not recipe:
+            for r in real:
+                if len(r) > k and "<" not in r[k]:
+                    mf = _NUM_PARSE_RE.match(html.unescape(r[k]).replace(" ", " ").strip())
+                    if mf and mf.group("f") and not _RANGE_TAIL_RE.match(mf.group("u") or ""):
+                        found = True
+                        break
+        has_frac.append(found)
     out = []
     span = sum(3 if num else 1 for num in numeric)
     for r in rows:
@@ -2087,7 +2282,14 @@ def _aligned_rows_html(rows, recipe=False):
             out.append(f'<tr class="rule"><td colspan="{span}"></td></tr>')
             continue
         tds = []
+        notes = []
         for k, c in enumerate(r):
+            # "7.2 g <br>(인산염 0.067 mol/L에 상당한다)": 수치·단위는 다른 줄과 같은 열에 놓고, 설명은 그 물질 바로 아래 줄로 내린다
+            if numeric[k] and "<" in c:
+                mb = re.match(r"^([^<]*?)\s*<br\s*/?>\s*(.+)$", c, re.S)
+                if mb and _NUM_PARSE_RE.match(html.unescape(mb.group(1)).replace(" ", " ").strip()):
+                    c = mb.group(1)
+                    notes.append(mb.group(2).strip())
             m = None
             if numeric[k] and "<" not in c:
                 m = _NUM_PARSE_RE.match(html.unescape(c).replace(" ", " ").strip())
@@ -2098,12 +2300,17 @@ def _aligned_rows_html(rows, recipe=False):
                 if mr:
                     ip = f"{ip}{fp} ~ {mr.group('i')}"
                     fp, un = mr.group("f") or "", mr.group("u") or ""
-                tds.append(f'<td class="ni">{ip}</td><td class="nf">{fp}</td><td class="nu">{html.escape(un, quote=False)}</td>')
+                if has_frac[k] and not fp and not mr:
+                    tds.append(f'<td class="ni nint" colspan="2">{ip}</td><td class="nu">{html.escape(un, quote=False)}</td>')  # 정수만 있는 값: 정수부+소수부 두 칸에 걸쳐 오른쪽 끝(끝자리)에 맞춘다
+                else:
+                    tds.append(f'<td class="ni">{ip}</td><td class="nf">{fp}</td><td class="nu">{html.escape(un, quote=False)}</td>')
             elif numeric[k]:
                 tds.append(f'<td colspan="3">{c}</td>')  # 수치 열 안의 글("적당량" 등)은 세 칸에 걸쳐 왼쪽에 놓는다
             else:
                 tds.append(f"<td>{c}</td>")
         out.append("<tr>" + "".join(tds) + "</tr>")
+        for note in notes:
+            out.append(f'<tr class="tnote"><td>{note}</td></tr>')  # 이름 열의 칸 하나: 설명이 이름보다 길면 이름 열이 넓어져 수치·단위 열이 오른쪽으로 밀린다
     return "".join(out)
 
 
@@ -2645,7 +2852,7 @@ def _mark_top_gaps(blocks, explicit=False):
     for b in blocks:
         top = False
         if b["k"] == "p" and b.get("al") != "c" and not b.get("lab"):
-            if b.get("top"):
+            if b.get("top") or b.get("sub_head") == 1:
                 top = True
             elif not explicit:
                 if b.get("hd"):
@@ -3297,12 +3504,38 @@ _TOP_HEADINGS = {
     (6, "면역 블롯 분석법"): ["분석법 선정", "시험법 개발", "절차", "면역 블롯법의 데이터 분석", "시험법 밸리데이션"],
     (6, "등전점 전기영동법"): ["기타 특정 변경", "주의", "시약·시액"],
     (6, "당단백질의 당사슬분석법"): ["서론", "당단백질 생물의약품에서 당사슬분석과 분석법 선택", "당사슬분석법", "자료의 평가와 분석", "표준품", "분석법 개발 시 고려사항", "용어"],
+    (5, "비점측정법 및 증류시험법"): ["제 1 법 규정온도의 범위가 5 ℃ 미만일 때", "제 2 법 규정온도의 범위가 5 ℃ 이상일 때"],  # "제 2 법 ..." 이 앞 "2) 조작법" 문단 아래로 들어가 들여쓰기가 되던 것을 제 1 법처럼 맨 왼쪽에
+    (5, "산소플라스크연소법"): ["장치", "검액 및 공시험액의 조제법", "정량조작법"],  # "정량조작법" 이 앞 "2) 연소법" 아래로 들어가 들여쓰기가 되던 것을 "장치", "검액 및 공시험액의 조제법"처럼 맨 왼쪽에 놓고 그 아래 "1) 염소 또는 브롬 ..." 번호를 새로 센다
+    (5, "수분측정법 (칼피셔법)"): ["용량적정법", "전량적정법"],  # 전량적정법이 "나) 역적정" 아래로 들어가 있던 것을 용량적정법과 같은 최상위로(하위 단계는 _fix_kf_entry)
+    (5, "아미노산시험법"): ["시액"],  # "2. 정량법" 아래 번호 항목 뒤에 나와 안쪽으로 들어가 있던 "시액"을 "1. 확인시험", "2. 정량법"과 같은 최상위로(그 아래 "1) ~ 6)"은 한 층 안쪽)
+    (5, "알코올수측정법"): ["제 1 법 증류법", "제 2 법 기체크로마토그래프법"],  # "제 2 법" 이 "3) 조작법 라) 기타 물질" 아래로 들어가 있던 것을 "제 1 법"과 같은 최상위로(그 아래 "1) ~ 3)", "가. / 나."는 한 층 안쪽)
     (5, "무기질시험법"): ["시액"],  # "1. 확인시험", "2. 정량법"과 같은 맨 바깥 항목(원문은 13) 크롬 아래의 안쪽 여백으로 적혀 있다)
+    (5, "총단백질정량법"): ["자외선 흡광도법", "로리법", "브래드포드법", "비신코닌산법(BCA법)", "뷰렛법"],  # 방법 이름이 "조작법"과 같은 층의 굵은 글씨로 들어가 있던 것을 최상위로(그 아래 조작법·검액·계산법은 한 층 안쪽)
+    (5, "플라스틱제의약품용기시험법"): [
+        "회화시험", "용출물시험", "미립자시험", "투명성시험", "수증기투과성시험", "누설시험", "세포독성시험", "플라스틱제수성주사제용기",
+    ],  # "1) ~ 5)" 번호 항목 뒤에 나온 시험 이름들이 번호 항목 안으로 들어가 있던 것을 최상위로(그 아래 번호·소제목은 한 층 안쪽)
 }
+
+# 최상위 항목을 지정하되 "소제목/굵은 바깥 문단은 모두 최상위" 규칙(_mark_top_gaps 의 기본 규칙)은 그대로 둘 항목(_TOP_HEADINGS 에 넣으면 지정한 항목만 최상위가 된다)
+_TOP_EXTRA = {
+    (5, "점안제의 불용성미립자시험법"): ["장치", "시약", "조작법", "판정"],  # 번호 항목("1) ~ 3)") 뒤의 "시약", "조작법", "판정"이 번호 항목의 하위로 들어가 있던 것을 "장치"와 같은 최상위로
+    (5, "주사제의 불용성미립자시험법"): ["제 2 법 현미경입자계수법"],  # "제 1 법 광차폐입자계수법"과 같은 최상위로
+    (5, "직장 및 질에 적용하는 고형제제의 붕해시험법"): ["판정"],  # "조 작 법" 아래 "1) 2)" 뒤에 나온 "판정"
+}
+# 번호 없는 짧은 굵은 글씨로 시작하는 문단은 모두 최상위로 볼 항목(정성반응: 이온/원소 이름 "과산화물", "나트륨염" ... 아래에 "1) 2) 3)" 시험이 달린다)
+_TOP_BOLD_ALL = {(5, "정성반응")}
+# 상위 항목 아래 번호 항목 뒤에 나오는 번호 없는 굵은 소제목("광산란", "계산법" ...)을 번호 항목의 본문 위치가 아니라 "조작법"과 같은 한 층 안쪽 위치에 놓을 항목
+_NEST_SUB_BOLD = {(5, "총단백질정량법")}
+# 지정한 상위 항목 이름이 문단 전체(뒤에 설명이 이어지지 않는 줄)일 때만 최상위로 볼 항목(같은 이름의 하위 항목 "세포독성시험  세포부유액을 ..."이 따로 있다)
+_TOP_ALONE = {(5, "플라스틱제의약품용기시험법")}
+# 번호가 붙은 최상위 항목("1. 함량균일성시험"): 앞에 나온 "(1) ~ (4)" 때문에 한 층 안쪽으로 들어가던 것을 맨 바깥으로
+_TOP_NUM = {(5, "제제균일성시험법"): ["함량균일성시험", "질량편차시험", "판정기준"]}
 
 
 # 상위 항목 아래의 번호 항목("1)" ...)을 맨 바깥이 아니라 한 층 안쪽에 놓을 항목(다른 최상위 항목 "1. 확인시험" 아래와 같은 모양)
-_NEST_UNDER_TOP = {(5, "무기질시험법")}
+_NEST_UNDER_TOP = {(5, "무기질시험법"), (5, "아미노산시험법"), (5, "알코올수측정법")}
+# 상위 항목 아래의 번호 항목뿐 아니라 번호 없는 항목("검액의 조제", "조작법" ...)도 한 층 안쪽에 놓을 항목(소화력시험법: 전분/단백/지방소화력시험법 아래)
+_NEST_INDENT_UNDER_TOP = {(5, "소화력시험법"), (5, "수분측정법 (칼피셔법)"), (5, "총단백질정량법"), (5, "플라스틱제의약품용기시험법")}
 
 
 _NO_FIRST_INDENT = {(6, "유세포 분석법"), (6, "등전점 전기영동법")}  # 문단 첫 줄 들여쓰기(양수)를 없애는 일반정보 항목(일반시험법은 모두 없앤다)
@@ -3378,6 +3611,108 @@ def _fix_disinfect_entry(entries):
         for n, b in enumerate(e["blocks"]):
             if b["k"] == "p" and re.match(r"^\s*1\.2\s+물리적\s*소독법", b["plain"]):
                 e["blocks"][n] = dict(b, pop_stack=1)
+
+
+def _fix_endotoxin_entry(entries):
+    """일반시험법 45(엔도톡신시험법): 표 2, 표 3 바로 밑의 각주("1) 한도시험을 위한 검액 ... 4) 음성대조")가 본문 번호 항목처럼 번호 계층을 바꿔,
+    그 뒤의 "나) 판정"이 한 층 더 안쪽으로 들어갔다. 표 바로 뒤에 1부터 이어지는 번호 줄은 각주(foot)로 표시해서 계층 계산에서 빼고,
+    지금 항목(가) 조작법) 본문 시작 위치 아래에 놓는다."""
+    for e in entries:
+        if (5, e["ko"]) != (5, "엔도톡신시험법"):
+            continue
+        bl = e["blocks"]
+        after_tbl, expect = False, 1
+        for n, b in enumerate(bl):
+            if b["k"] == "tbl":
+                after_tbl, expect = True, 1
+                continue
+            if b["k"] != "p":
+                continue
+            m = re.match(r"^\s*(\d{1,2})\)", b["plain"])
+            if after_tbl and m and int(m.group(1)) == expect:
+                bl[n] = dict(b, foot=True)
+                expect += 1
+            else:
+                after_tbl = False
+
+
+_DISS_CAP_RE = re.compile(r"^\s*그림\s*\d+[a-z]?\s*[.:]")
+
+
+def _fix_dissolution_entry(entries):
+    """일반시험법 49(용출시험법): 그림 번호와 설명("그림 2. 장치 2, 회전축 및 패들의 교반날개 부분")을 모두 굵게 하고, 설명 줄 바로 아래 그림과의 간격을 둔다.
+    그림 1은 그림과 설명이 한 문단에 있으므로 설명 글만 굵게 한다."""
+    for e in entries:
+        if (5, e["ko"]) != (5, "용출시험법"):
+            continue
+        bl = e["blocks"]
+        for n, b in enumerate(bl):
+            if b["k"] != "p" or not _DISS_CAP_RE.match(b["plain"]) or len(b["plain"]) > 70:
+                continue
+            if "<img" in b["html"]:  # 그림과 설명이 한 문단("그림 1"): 설명 글만 굵게
+                m = re.search(r"(그림\s*\d+[a-z]?\s*[.:][^<]*?)\s*$", b["html"])
+                if m:
+                    bl[n] = dict(b, html=b["html"][: m.start()] + "<b>" + m.group(1).rstrip() + "</b>")
+                continue
+            bl[n] = dict(b, cap_b=True)
+            nx = bl[n + 1] if n + 1 < len(bl) else None
+            if nx is not None and nx["k"] == "p" and "<img" in nx["html"] and not nx["plain"].strip():
+                bl[n + 1] = dict(nx, cap_gap=True)  # 설명 줄 아래 그림(그림만 든 문단)과의 간격
+
+
+_KF_ENTRY = (5, "수분측정법 (칼피셔법)")
+_KF_SUB1_RE = re.compile(r"^(?:장\s*치|시\s*약|시액 및 표준액의 조제법|조\s*작\s*법|수분측정용양극액 및 수분측정용음극액의 조제법)(?:\s|$)")
+
+
+def _fix_kf_entry(entries):
+    """일반시험법 38(수분측정법 (칼피셔법)) 개요 정리. 원문은 들여쓰기가 거의 없는 평평한 구조라 번호/제목의 뜻으로 단계를 정한다:
+    용량적정법·전량적정법(최상위) > 장치, 시약, 시액 및 표준액의 조제법, 조작법 ...(1단계, sub_head=1) > 가)~사), 조제법 N(2단계) > ①, ②.
+    제목과 번호가 한 문단에 붙은 줄("시액 및 표준액의 조제법  가) 수분측정용시액", "조제법 1  ① 수분측정용양극액", "나) ...보존한다.① 조제")은 나눈다."""
+    def pl(h):
+        return _WS_RE.sub(" ", html.unescape(re.sub(r"<[^>]+>", "", h))).strip()
+
+    for e in entries:
+        if (5, e["ko"]) != _KF_ENTRY:
+            continue
+        out = []
+        for b in e["blocks"]:
+            if b["k"] != "p":
+                out.append(b)
+                continue
+            h = b["html"]
+            m = re.match(r"^\s*<b>(시액 및 표준액의 조제법)(?:[\s ]|&nbsp;)*(가\).*)$", h, re.S)
+            if m:
+                out.append(dict(b, html="<b>" + m.group(1) + "</b>", plain=m.group(1)))
+                rest = "<b>" + m.group(2)
+                out.append(dict(b, html=rest, plain=pl(rest)))
+                continue
+            m = re.match(r'^\s*<b>(시\s*약)</b>(?:<span class="kp-tab"></span>|[\s ]|&nbsp;)*(<b>가\).*)$', h, re.S)
+            if m:
+                out.append(dict(b, html="<b>" + m.group(1) + "</b>", plain=pl(m.group(1))))
+                out.append(dict(b, html=m.group(2), plain=pl(m.group(2))))
+                continue
+            m = re.match(r"^\s*<b>(조제법 \d)(?:[\s ]|&nbsp;)+(①.*?)</b>(.*)$", h, re.S)
+            if m:
+                out.append(dict(b, html="<b>" + m.group(1) + "</b>", plain=m.group(1)))
+                rest = "<b>" + m.group(2) + "</b>" + m.group(3)
+                out.append(dict(b, html=rest, plain=pl(rest)))
+                continue
+            m = re.search(r"<b>① 조제</b>", h)
+            if m and b["plain"].lstrip().startswith("나)"):
+                first, second = h[: m.start()], h[m.start():]
+                out.append(dict(b, html=first, plain=pl(first)))
+                out.append(dict(b, html=second, plain=pl(second)))
+                continue
+            out.append(b)
+        for n, b in enumerate(out):
+            if b["k"] != "p" or not b["html"].lstrip().startswith("<b>"):
+                continue
+            p_ = b["plain"].strip()
+            if _KF_SUB1_RE.match(p_):
+                out[n] = dict(b, sub_head=1)
+            elif re.fullmatch(r"조제법 \d", p_):
+                out[n] = dict(b, sub_head=2)
+        e["blocks"] = out
 
 
 _VIRUS_ENTRY = (6, "세포주로부터 생산된 생물의약품의 바이러스 안전성 평가")
@@ -3494,6 +3829,29 @@ def _mark_top_headings(docno, entries):
                         b["blue"] = True
                     if b.get("left", 0) > 0:
                         b["left"] = 0  # 안쪽 여백을 두어 적은 줄도 맨 왼쪽에 놓는다
+        key_ = (docno, e["ko"])
+        extra = {re.sub(r"\s+", "", h) for h in _TOP_EXTRA.get(key_, [])}
+        numtop = {re.sub(r"\s+", "", h) for h in _TOP_NUM.get(key_, [])}
+        if extra or numtop or key_ in _TOP_BOLD_ALL:
+            for b in e["blocks"]:
+                if b["k"] != "p":
+                    continue
+                m = re.match(r"\s*<b>(.*?)</b>", b["html"], re.S)
+                lead = re.sub(r"\s+", "", html.unescape(re.sub(r"<[^>]+>", "", m.group(1)))) if m else ""
+                pl = b["plain"].strip()
+                if lead and lead in extra:
+                    ok = True
+                elif key_ in _TOP_BOLD_ALL and m and 0 < len(lead) <= 14 and not any(rx.match(pl) for _k, rx, _w in _HI_KINDS):
+                    ok = True
+                elif numtop and len(pl) <= 24 and re.match(r"^\d+\.\s*", pl) and re.sub(r"\s+", "", re.sub(r"^\d+\.", "", pl)) in numtop:
+                    ok = True
+                    b["top_num"] = True
+                else:
+                    ok = False
+                if ok:
+                    b["top"] = True
+                    if b.get("left", 0) > 0:
+                        b["left"] = 0
         heads = _TOP_HEADINGS.get((docno, e["ko"]))
         if not heads:
             continue
@@ -3503,10 +3861,14 @@ def _mark_top_headings(docno, entries):
                 continue
             m = re.match(r"\s*<b>(.*?)</b>", b["html"], re.S)  # 문단 맨 앞의 굵은 글씨가 상위 항목 이름이어야 한다(본문 속 같은 말은 제외)
             lead = re.sub(r"\s+", "", html.unescape(re.sub(r"<[^>]+>", "", m.group(1)))) if m else ""
-            if lead in want:
+            if lead in want and ((docno, e["ko"]) not in _TOP_ALONE or re.sub(r"\s+", "", b["plain"]) == lead):
                 b["top"] = True
-                if (docno, e["ko"]) in _NEST_UNDER_TOP:
+                if (docno, e["ko"]) in _NEST_UNDER_TOP or (docno, e["ko"]) in _NEST_INDENT_UNDER_TOP:
                     b["nest"] = True
+                if (docno, e["ko"]) in _NEST_INDENT_UNDER_TOP:
+                    b["nest_ind"] = True
+                if (docno, e["ko"]) in _NEST_SUB_BOLD:
+                    b["nest_sub"] = True
                 if (docno, e["ko"]) in _BLUE_TOP:
                     b["blue"] = True
                 if b.get("left", 0) > 0:
@@ -3630,6 +3992,9 @@ def parse_doc(path, docno):
     _fix_metal_entry(entries)
     _fix_alkyl_entry(entries)
     _fix_disinfect_entry(entries)
+    _fix_kf_entry(entries)
+    _fix_endotoxin_entry(entries)
+    _fix_dissolution_entry(entries)
     _fix_virus_entry(entries)
     _fix_ief_entry(entries)
     _fix_glyco_entry(entries)

@@ -12,6 +12,57 @@ def _color(c):
     return "#%02x%02x%02x" % (c & 0xFF, (c >> 8) & 0xFF, (c >> 16) & 0xFF)
 
 
+def _symbol_table():
+    """Symbol 글꼴(문자집합 2)의 한 바이트 글자 -> 유니코드. 수식의 곱하기 "×"(0xB4), 그리스 문자, 화살표 등."""
+    t = {}
+    g_up = "ΑΒΧΔΕΦΓΗΙϑΚΛΜΝΟΠΘΡΣΤΥςΩΞΨΖ"
+    g_lo = "αβχδεφγηιϕκλμνοπθρστυϖωξψζ"
+    for i, c in enumerate(g_up):
+        t[0x41 + i] = c
+    for i, c in enumerate(g_lo):
+        t[0x61 + i] = c
+    t.update({0x22: "∀", 0x24: "∃", 0x27: "∋", 0x2A: "∗", 0x2D: "−", 0x40: "≅", 0x5C: "∴", 0x5E: "⊥", 0x60: "‾", 0x7E: "∼"})
+    hi = "€ϒ′≤⁄∞ƒ♣♦♥♠↔←↑→↓°±″≥×∝∂•÷≠≡≈…⏐⎯↵ℵℑℜ℘⊗⊕∅∩∪⊃⊇⊄⊂⊆∈∉∠∇®©™∏√⋅¬∧∨⇔⇐⇑⇒⇓◊〈®©™∑"
+    for i, c in enumerate(hi):
+        t[0xA0 + i] = c
+    t[0xF1] = "〉"
+    t[0xF2] = "∫"
+    return t
+
+
+_SYMBOL = _symbol_table()
+
+
+_CHARSET_CODEC = {0: "cp1252", 161: "cp1253", 162: "cp1254", 177: "cp1255", 178: "cp1256", 186: "cp1257", 204: "cp1251", 238: "cp1250"}  # 글꼴 문자집합 -> 한 바이트 코드 페이지(한글 129 와 기본 1 은 cp949)
+
+
+def _decode_bytes(raw, font):
+    """WMF 글자 바이트를 글꼴의 문자집합에 맞게 읽는다: Symbol 은 latin-1 로 읽고 나중에 Symbol 표로 바꾸며, 그리스어 β·글머리표 • 같은 한 바이트 글자는 그 코드 페이지로 읽는다."""
+    if font.get("sym"):
+        return raw.decode("latin-1")
+    codec = _CHARSET_CODEC.get(font.get("cs"))
+    if codec and font.get("cs") == 0:
+        # 문자집합 0(서양)으로 지정된 글꼴에도 한글("·"=A1A4, 한글 글자)이 들어 있다: 한글로 온전히 읽히면 한글, 아니면(글머리표 0x95 같은 한 바이트 글자) 서양 코드 페이지로 읽는다
+        try:
+            return raw.decode("cp949")
+        except UnicodeDecodeError:
+            return raw.decode(codec, "replace")
+    if codec:
+        return raw.decode(codec, "replace")
+    return raw.decode("cp949", "replace")
+
+
+def _symbol_text(s):
+    """Symbol 글꼴로 쓴 글자를 유니코드로 바꾼다(표에 없는 글자는 그대로). EMF 는 U+F0xx 영역 코드로 오기도 한다."""
+    out = []
+    for c in s:
+        o = ord(c)
+        if 0xF020 <= o <= 0xF0FF:
+            o -= 0xF000
+        out.append(_SYMBOL.get(o, chr(o)) if o < 0x100 else c)
+    return "".join(out)
+
+
 class _Canvas:
     """그리기 상태(펜/붓/글꼴/글자 정렬)와 SVG 조각 모음."""
 
@@ -103,6 +154,9 @@ class _Canvas:
         self.touch(x, y)
         font = dict(self.font)
         font["h"] = font["h"] * self.xscale()
+        if font.get("sym"):
+            s = _symbol_text(s)
+            font["name"] = "Times New Roman"  # 바뀐 글자는 유니코드이므로 Symbol 글꼴 대신 일반 글꼴로 그린다(브라우저의 Symbol 글꼴은 유니코드 글자를 못 그리는 경우가 있다)
         self.parts.append(("text", x, y, s, font, self.text_color, self.text_align))
 
     def svg(self, org, ext):
@@ -204,7 +258,8 @@ def _wmf(data):
                 h, w_, _esc, _ori, weight = struct.unpack_from("<hhhhh", data, p0)
                 italic = data[p0 + 10] != 0
                 name = data[p0 + 18 : p0 + 50].split(b"\0")[0].decode("cp949", "replace")
-                add_obj(("font", {"h": h, "w": weight, "i": italic, "name": name}))
+                sym = data[p0 + 13] == 2 or name.lower().startswith("symbol")
+                add_obj(("font", {"h": h, "w": weight, "i": italic, "name": name, "sym": sym, "cs": data[p0 + 13]}))
             elif fn == 0x012D:  # SelectObject
                 o = objs[u16(pos, 0)] if u16(pos, 0) < len(objs) else None
                 if o:
@@ -246,14 +301,14 @@ def _wmf(data):
                 cv.ellipse(i16(pos, 3), i16(pos, 2), i16(pos, 1), i16(pos, 0))
             elif fn == 0x0521:  # TextOut(len, string, y, x)
                 ln = u16(pos, 0)
-                s = data[pos + 8 : pos + 8 + ln].decode("cp949", "replace")
+                s = _decode_bytes(data[pos + 8 : pos + 8 + ln], cv.font)
                 p2 = pos + 8 + ln + (ln & 1)
                 y, x = struct.unpack_from("<hh", data, p2)
                 cv.text(x, y, s)
             elif fn == 0x0A32:  # ExtTextOut(y, x, count, options, [rect], string, [dx])
                 y, x, ln, opts = i16(pos, 0), i16(pos, 1), u16(pos, 2), u16(pos, 3)
                 p2 = pos + 6 + 8 + (8 if opts & 0x6 else 0)
-                s = data[p2 : p2 + ln].decode("cp949", "replace")
+                s = _decode_bytes(data[p2 : p2 + ln], cv.font)
                 cv.text(x, y, s)
         except (struct.error, IndexError):
             pass
@@ -302,7 +357,7 @@ def _emf(data):
                 h, _w, _e, _o, weight = struct.unpack_from("<iiiii", data, b + 4)
                 italic = data[b + 4 + 20] != 0
                 name = data[b + 4 + 28 : b + 4 + 28 + 64].decode("utf-16le", "ignore").split("\0")[0]
-                objs[ih] = ("font", {"h": h, "w": weight, "i": italic, "name": name})
+                objs[ih] = ("font", {"h": h, "w": weight, "i": italic, "name": name, "sym": data[b + 4 + 23] == 2 or name.lower().startswith("symbol")})
             elif typ == 37:  # SELECTOBJECT
                 ih = struct.unpack_from("<I", data, b)[0]
                 if ih & 0x80000000:
