@@ -1294,6 +1294,48 @@ def api_orig(entry_id):
     return respond(data)
 
 
+@kp.route("/api/orig_status")
+def api_orig_status():
+    """'원문' 버튼이 왜 안 보이는지 확인하는 진단: 문서(별표)마다 PDF 파일이 있는지, 쪽수가 위치표와 같은지, 위치표의 항목이 몇 개나 맞는지."""
+    import json
+
+    out = {"folder": str(KP_DIR.name), "folder_exists": KP_DIR.is_dir(), "pdf_files": sorted(p.name for p in KP_DIR.glob("*.pdf")) if KP_DIR.is_dir() else []}
+    try:
+        import pymupdf
+
+        out["pymupdf"] = getattr(pymupdf, "__version__", "ok")
+    except Exception as exc:  # noqa: BLE001
+        out["pymupdf"] = f"불러오기 실패: {exc}"
+    try:
+        data = json.loads(ORIG_POS_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        out["pos_file"] = f"읽지 못함: {exc}"
+        return jsonify(out)
+    d = get_data()
+    docs = {}
+    for docno_s, info in data.get("docs", {}).items():
+        docno = int(docno_s)
+        pdf = KP_DIR / info["pdf"]
+        row = {"pdf": info["pdf"], "exists": pdf.is_file(), "expected_pages": info["pages"]}
+        if row["exists"]:
+            try:
+                import pymupdf
+
+                with pymupdf.open(str(pdf)) as doc:
+                    row["actual_pages"] = len(doc)
+            except Exception as exc:  # noqa: BLE001
+                row["open_error"] = str(exc)
+        ents = [e for e in d.entries if e["doc"] == docno]
+        keys = set(entry_keys(ents))
+        row["entries"] = len(ents)
+        row["pos_entries"] = len(info["entries"])
+        row["matched"] = sum(1 for k, _p, _y in info["entries"] if k in keys)
+        docs[docno_s] = row
+    out["docs"] = docs
+    out["in_use"] = {str(k): len(v["start"]) for k, v in _orig_index(d).items()}
+    return jsonify(out)
+
+
 @kp.route("/img/<int:doc>/<name>")
 def api_image(doc, name):
     if doc not in parse_kp.DOCS or not re.fullmatch(r"[A-Za-z0-9_\-]{1,40}", name):
