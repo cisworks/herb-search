@@ -27,7 +27,7 @@ BASE_DIR = Path(__file__).resolve().parent
 KP_DIR = BASE_DIR / "약전검색"  # 약전 검색에 쓰는 원본 파일([별표 1] ~ [별표 6] 의 hwpx 와 같은 이름의 PDF 12개)을 두는 폴더
 CACHE_DIR = BASE_DIR / ".parse_cache"
 IMG_CACHE_DIR = CACHE_DIR / "kp_img"
-IMG_PIPE_VER = 6# 그림 변환 방식을 바꾸면 올린다(저장된 변환 그림이 새로 만들어진다)
+IMG_PIPE_VER = 7# 그림 변환 방식을 바꾸면 올린다(저장된 변환 그림이 새로 만들어진다)
 
 kp = Blueprint("kp", __name__, url_prefix="/kp")
 
@@ -1026,16 +1026,35 @@ def api_entry(entry_id):
 
 
 # ---- 그림 ---------------------------------------------------------------------------------
+def _white_bg_rgb(im):
+    """네 모서리가 흰색(이미 투명한 그림이면 투명하지 않은 흰색)인 그림이면 흰 바탕에 얹은 RGB 그림을, 아니면 None 을 돌려준다."""
+    from PIL import Image
+
+    w, h = im.size
+    pts = ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1))
+    if im.mode in ("RGBA", "LA"):  # 이미 투명한 부분이 있는 그림: 네 모서리가 투명이면 손댈 것이 없다
+        a_band = im.getchannel("A")
+        if any(a_band.getpixel(p) < 250 for p in pts):
+            return None
+        base = Image.new("RGB", im.size, (255, 255, 255))
+        base.paste(im.convert("RGBA"), mask=a_band)
+        rgb = base
+    else:
+        rgb = im.convert("RGB")
+    if any(min(rgb.getpixel(p)) < 240 for p in pts):
+        return None
+    return rgb
+
+
 def _white_to_alpha(im):
     """흰 배경 그림(BMP 구조식)의 흰색을 투명하게 한다. 가장자리 네 모서리가 흰색일 때만 바꾼다(사진 등은 그대로).
     각 점을 "흰 바탕 위에 색을 얹은 것"으로 보고 투명도(=255-가장 어두운 채널)와 원래 색을 되살려, 선 가장자리의 회색이 상자 색과 어우러지게 한다."""
     from PIL import Image
 
-    rgb = im.convert("RGB")
-    w, h = rgb.size
-    corners = [rgb.getpixel(p) for p in ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1))]
-    if any(min(c) < 240 for c in corners):
+    rgb = _white_bg_rgb(im)
+    if rgb is None:
         return im
+    w, h = rgb.size
     px = list(rgb.getdata())
     out = []
     append = out.append
@@ -1076,23 +1095,26 @@ def _convert_image(data, ext, crop):
         return (svg.encode("utf-8"), "image/svg+xml") if svg else None
     if ext not in ("png", "jpg", "jpeg", "gif", "bmp"):
         return None
-    if ext in ("png", "jpg", "jpeg", "gif") and not crop:
-        return data, {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "gif": "image/gif"}[ext]
     from PIL import Image
 
     im = Image.open(io.BytesIO(data))
     im.load()
+    if not crop and ext in ("png", "jpg", "jpeg", "gif"):
+        # 흰 바탕 그림(구조식·그래프)은 BMP 와 같이 바탕을 투명하게 한다(상자 안 구조식이 흰 사각형으로 보이지 않게). 흰 바탕이 아니면 원본 그대로.
+        if im.mode not in ("RGB", "RGBA", "L", "LA"):
+            im = im.convert("RGBA" if "transparency" in im.info else "RGB")
+        if _white_bg_rgb(im) is None:
+            return data, {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "gif": "image/gif"}[ext]
     if crop:
         l, t, r, b = crop
         w, h = im.size
         box = (int(l * w), int(t * h), max(int(l * w) + 1, int(r * w)), max(int(t * h) + 1, int(b * h)))
         im = im.crop(box)
-    if im.mode not in ("RGB", "RGBA", "L"):
+    if im.mode not in ("RGB", "RGBA", "L", "LA"):
         im = im.convert("RGBA" if "transparency" in im.info else "RGB")
-    if ext == "bmp":
-        im = _white_to_alpha(im)
     if im.width > 1600:
         im.thumbnail((1600, 4000))
+    im = _white_to_alpha(im)  # 크기를 줄인 다음에 바꾼다(큰 그림은 점 수가 많아 느리다)
     buf = io.BytesIO()
     im.save(buf, "PNG", optimize=True)
     return buf.getvalue(), "image/png"
