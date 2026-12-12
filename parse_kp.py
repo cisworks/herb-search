@@ -1201,6 +1201,18 @@ def _apply_hierarchy(blocks, allow_left=False):
         if not eligible(b):
             out.append(b)
             continue
+        if b.get("lv") is not None:
+            # 단계를 직접 지정한 줄(주사제용고무마개시험법): 번호 계층(stack)은 바꾸지 않고 지정한 단계(깊이)에 놓는다. 기호 줄이면 기호 칸 폭만큼 내어쓴다
+            depth, marked = b["lv"]
+            mk = marker_of(b) if marked else None
+            if mk:
+                fw = width[mk[0]]
+                nb = dict(b, hi=(depth, fw, True, 0.0))
+                nb["html"] = _wrap_marker(b["html"], mk[1], fw)
+                out.append(nb)
+            else:
+                out.append(dict(b, hi=(depth, 0.0, False, 0.0)))
+            continue
         if b.get("hd") or b.get("top"):  # 소제목, 또는 지정한 상위 항목(_TOP_HEADINGS): 맨 바깥에 놓고 번호 계층을 처음부터 센다
             stack = ["_top"] if b.get("nest") else []
             nest_ind = bool(b.get("nest_ind"))  # 상위 항목 바로 아래의 번호 없는 항목("검액의 조제" ...)도 한 층 안쪽에 놓는다
@@ -2823,7 +2835,7 @@ def _split_heading_marker(blocks):
 
     out = []
     for b in blocks:
-        if b["k"] != "p" or b.get("lab") or b.get("al") == "c":
+        if b["k"] != "p" or b.get("lab") or b.get("al") == "c" or b.get("nosplit"):
             out.append(b)
             continue
         m = re.match(r'^\s*(<b>(.*?)</b>)((?:<span class="kp-tab"></span>|[\s\u00a0]|&nbsp;)*)(.*)$', b["html"], re.S)
@@ -3636,6 +3648,75 @@ def _fix_endotoxin_entry(entries):
                 after_tbl = False
 
 
+_RUBBER_L2 = {"시험법", "시험대조재료", "세포배양액의조제", "추출용매", "장치", "장치의준비", "검체", "공시험액", "음성대조"}
+_RUBBER_MARK_RE = re.compile(r"^\s*(?:\(\d+\)|\d+\))")
+_RUBBER_XREF_RE = re.compile(r"^\s*[가-하]\)\s*(?:의\s|생체 내 시험의 조작법에 따른다)")
+
+
+def _fix_rubber_stopper_entry(entries):
+    """일반시험법 68(주사제용고무마개시험법) "2) 생물학적반응시험"의 개요. 원문은 들여쓰기 없이 굵은 소제목을 줄줄이 이어 쓴 평평한 구조라, 번호 계층 계산에 맡기면
+    "(2)" 뒤의 소제목들이 "(2)" 본문 위치로 밀려 들어가고, 줄 중간의 "가)의 ..."·"나) 생체 내 시험의 조작법에 따른다."가 번호 항목으로 읽혀 계층이 어긋났다.
+    - "고압증기멸균기" + "가)의 고압증기멸균기를 쓴다.", "추출용 검체의 조제" + "나) 생체 내 시험의 조작법에 따른다."는 원문처럼 한 문단으로 합친다.
+    - 가)/나) 아래 소제목은 뜻으로 단계(lv)를 정한다: 시험법·시험대조재료·장치·조작법(제 N 법 앞)·제 N 법 = 2단계(가) 본문 위치), 그 아래(고압증기멸균기, 추출액의 조제,
+      검체 조제, 결과의 판정, 시험동물 ...) = 3단계. 소제목 아래 본문·번호 줄·표 아래 각주는 바로 앞 소제목의 단계를 따른다."""
+    for e in entries:
+        if (5, e["ko"]) != (5, "주사제용고무마개시험법"):
+            continue
+        bl = e["blocks"]
+        # 1) 줄 중간의 번호처럼 보이는 상호참조 줄을 앞 소제목 문단에 합친다
+        merged = []
+        for b in bl:
+            prev = merged[-1] if merged else None
+            if (prev is not None and prev["k"] == "p" and b["k"] == "p" and _RUBBER_XREF_RE.match(b["plain"])
+                    and prev["html"].lstrip().startswith("<b>") and len(prev["plain"].strip()) <= 30 and not _RUBBER_MARK_RE.match(prev["plain"])):
+                merged[-1] = dict(prev, html=prev["html"].rstrip() + " " + b["html"].lstrip(), plain=prev["plain"].rstrip() + " " + b["plain"].lstrip())
+                continue
+            merged.append(b)
+        # 소제목과 첫 번호 항목이 한 줄에 붙은 문단("시험대조재료  (1) 음성대조재료  고밀도 ...")은 소제목 / 번호 항목으로 나눈다
+        split = []
+        for b in merged:
+            m = re.match(r"^(\s*)<b>([^<]{1,25}?)(?:\s|&nbsp;){2,}(\(\d+\)[^<]*)</b>(.*)$", b["html"], re.S) if b["k"] == "p" else None
+            if m:
+                head, item = m.group(2).strip(), m.group(3).strip()
+                split.append(dict(b, html="<b>%s</b>" % head, plain=head))
+                split.append(dict(b, html="<b>%s</b>%s" % (item, m.group(4)), plain=_WS_RE.sub(" ", item + " " + html.unescape(re.sub(r"<[^>]+>", "", m.group(4)))).strip()))
+                continue
+            split.append(b)
+        bl[:] = split
+        # 2) "2) 생물학적반응시험" ~ "3) 기능시험" 사이의 단계 지정
+        inside, cur, in_method = False, 2, False
+        for n, b in enumerate(bl):
+            if b["k"] != "p":
+                continue
+            pl = b["plain"].strip()
+            if re.match(r"^2\)\s*생물학적반응시험", pl):
+                inside = True
+                continue
+            if inside and re.match(r"^3\)\s*기능시험", pl):
+                break
+            if not inside or b.get("al") == "c":
+                continue
+            if re.match(r"^[가-하]\)\s*(?:시험관 내 시험|생체 내 시험)", pl):  # 가) 시험관 내 시험 / 나) 생체 내 시험: 번호 계층에 맡긴다
+                cur, in_method = 2, False
+                continue
+            if _RUBBER_MARK_RE.match(pl):  # "(1) 음성대조재료", 표 아래 각주 "1) ...": 바로 앞 소제목의 단계에 놓는다
+                bl[n] = dict(b, lv=(cur, True), left=0)
+                continue
+            m = re.match(r"\s*<b>(.*?)</b>", b["html"], re.S)
+            lead = _WS_RE.sub("", html.unescape(re.sub(r"<[^>]+>", "", m.group(1)))) if m else ""
+            if lead:
+                if re.match(r"\s*<b>[^<]*</b>(?:\s|&nbsp;)*[가-하]\)\s*의\s", b["html"]):
+                    b = dict(b, nosplit=True)  # "고압증기멸균기  가)의 고압증기멸균기를 쓴다.": "가)"는 번호 항목이 아니라 앞 절(가)을 가리키는 말이다
+                if re.match(r"제[123]법", lead):
+                    depth, in_method = 2, True
+                elif lead in _RUBBER_L2 or (lead == "조작법" and not in_method):
+                    depth = 2
+                else:
+                    depth = 3
+                cur = depth
+            bl[n] = dict(b, lv=(cur, False), left=0)
+
+
 _DISS_CAP_RE = re.compile(r"^\s*그림\s*\d+[a-z]?\s*[.:]")
 
 
@@ -3995,6 +4076,7 @@ def parse_doc(path, docno):
     _fix_kf_entry(entries)
     _fix_endotoxin_entry(entries)
     _fix_dissolution_entry(entries)
+    _fix_rubber_stopper_entry(entries)
     _fix_virus_entry(entries)
     _fix_ief_entry(entries)
     _fix_glyco_entry(entries)
