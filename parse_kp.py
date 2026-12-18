@@ -1155,6 +1155,8 @@ def _apply_hierarchy(blocks, allow_left=False):
 
     def marker_of(b):
         """(종류, 기호 글자) 또는 None"""
+        if b.get("no_marker"):
+            return None  # 줄머리의 "가)"가 번호 항목이 아니라 다른 절을 가리키는 말인 줄("가)(2)(나)②㉮의 시험균이식용한천배지에 ...")
         plain = b["plain"].strip()
         if b.get("lab") and plain.startswith(b["lab"]):
             plain = plain[len(b["lab"]):].strip()
@@ -1203,7 +1205,7 @@ def _apply_hierarchy(blocks, allow_left=False):
             continue
         if b.get("lv") is not None:
             # 단계를 직접 지정한 줄(주사제용고무마개시험법): 번호 계층(stack)은 바꾸지 않고 지정한 단계(깊이)에 놓는다. 기호 줄이면 기호 칸 폭만큼 내어쓴다
-            depth, marked = b["lv"]
+            depth, marked, *lv_more = b["lv"]
             mk = marker_of(b) if marked else None
             if mk:
                 fw = width[mk[0]]
@@ -1211,7 +1213,7 @@ def _apply_hierarchy(blocks, allow_left=False):
                 nb["html"] = _wrap_marker(b["html"], mk[1], fw)
                 out.append(nb)
             else:
-                out.append(dict(b, hi=(depth, 0.0, False, 0.0)))
+                out.append(dict(b, hi=(depth, lv_more[0] if lv_more else 0.0, False, 0.0)))  # lv_more[0]: 기호 없는 줄을 더 들일 폭(em)
             continue
         if b.get("hd") or b.get("top"):  # 소제목, 또는 지정한 상위 항목(_TOP_HEADINGS): 맨 바깥에 놓고 번호 계층을 처음부터 센다
             stack = ["_top"] if b.get("nest") else []
@@ -2707,7 +2709,6 @@ def _indent_condition_items(blocks):
     out = []
     parent = None
     just = False  # 방금 소제목이 나왔다(바로 아래 첫 줄이 인용 문장이면 조건 줄처럼 들여 쓴다)
-    cond = None  # 가장 가까운 "조작조건" 소제목의 (깊이, 들여쓰기 폭): 그 뒤에 나오는 "시스템적합성"은 조작조건의 하위 항목으로 한 층 안쪽에 놓는다
     for b in blocks:
         if b["k"] == "p" and b.get("al") != "c":
             plain = b["plain"]
@@ -2716,19 +2717,10 @@ def _indent_condition_items(blocks):
             key = _WS_RE.sub("", plain)
             if key in _COND_PARENTS:
                 hi = b.get("hi")
-                parent = (hi[0], hi[1]) if hi else (None, 0.0)
-                if key == "조작조건":
-                    cond = parent
-                elif cond is not None:  # 시스템적합성: 조작조건의 조건 줄("검출기 : …")과 같은 층, 그 아래 조건 줄은 한 층 더 안쪽
-                    d, w = cond
-                    child = (0, _COND_STEP, False) if d is None else (d, w + _COND_STEP, False)
-                    b = dict(b, hi=child)
-                    parent = (child[0], child[1])
+                parent = (hi[0], hi[1]) if hi else (None, 0.0)  # 시스템적합성도 조작조건과 같은 층(소제목 모두 같은 위치), 그 아래 조건 줄만 한 층 안쪽
                 just = True
                 out.append(b)
                 continue
-            if cond is not None and b.get("hi") and b["hi"][2] and b["hi"][0] <= (cond[0] or 0):
-                cond = None  # 같거나 바깥 층의 새 번호 항목: 새 시험이 시작되어 앞 조작조건과는 이어지지 않는다
             txt_ = _WS_RE.sub(" ", plain).strip()
             if parent is not None and not b.get("lab") and (_COND_ITEM_RE.match(txt_) or (just and not (b.get("hi") and b["hi"][2]))):  # 소제목 바로 아래 첫 줄은 번호 항목이 아니면 조건 줄이다("검출기, 칼럼 … 은 정량법의 조작조건에 따른다.", "X-선관 : …")
                 just = False
@@ -3717,6 +3709,31 @@ def _fix_rubber_stopper_entry(entries):
             bl[n] = dict(b, lv=(cur, False), left=0)
 
 
+def _fix_antibiotic_entry(entries):
+    """일반시험법 84(항생물질의 미생물학적 역가시험법): "(마) 시험포자액의 조제" 아래 문단이 "가)(2)(나)②㉮의 시험균이식용한천배지에 ..."로 시작한다.
+    이 "가)(2)(나)②㉮"는 앞에서 정한 배지(가) 원통평판법 (2) (나) ② ㉮)를 가리키는 말인데, 번호 항목 "가)"로 읽혀 한 층 바깥에 놓였다. 번호 항목에서 뺀다."""
+    for e in entries:
+        if (5, e["ko"]) != (5, "항생물질의 미생물학적 역가시험법"):
+            continue
+        for n, b in enumerate(e["blocks"]):
+            if b["k"] == "p" and re.match(r"^\s*[가-하]\)\s*\(\d+\)", b["plain"]):
+                e["blocks"][n] = dict(b, no_marker=True)
+
+
+def _fix_page_entry(entries):
+    """일반시험법 81(폴리아크릴아미드겔 전기영동법): 원문은 "1.", "1.1.", "2.1", "4.2.1" ... 소제목이 모두 같은 위치(들여쓰기 없음)인데, 끝에 점이 있는 "1.1."만 번호 항목으로 읽혀
+    "1." 아래 한 층 안쪽에 놓였다. 다른 소제목("2.1 환원 조건" 등)과 같은 위치(번호 항목 "2." 본문 시작 위치)에 맞춘다."""
+    # 89(흡입제 공기역학적 입자크기측정법)도 같다: "1.1", "2.1" 은 같은 위치인데 "1.4.", "2.3." 만 안쪽으로 들어갔다
+    heads = {"폴리아크릴아미드겔 전기영동법": r"^\s*1\.1\.\s", "흡입제 공기역학적 입자크기측정법": r"^\s*(?:1\.4|2\.3)\.\s"}
+    for e in entries:
+        rx = heads.get(e["ko"]) if e.get("doc", 5) == 5 else None
+        if not rx:
+            continue
+        for n, b in enumerate(e["blocks"]):
+            if b["k"] == "p" and re.match(rx, b["plain"]):
+                e["blocks"][n] = dict(b, lv=(0, False, 1.73), left=0)
+
+
 _DISS_CAP_RE = re.compile(r"^\s*그림\s*\d+[a-z]?\s*[.:]")
 
 
@@ -4077,6 +4094,8 @@ def parse_doc(path, docno):
     _fix_endotoxin_entry(entries)
     _fix_dissolution_entry(entries)
     _fix_rubber_stopper_entry(entries)
+    _fix_page_entry(entries)
+    _fix_antibiotic_entry(entries)
     _fix_virus_entry(entries)
     _fix_ief_entry(entries)
     _fix_glyco_entry(entries)

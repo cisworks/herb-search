@@ -1243,7 +1243,6 @@ def _split_bullet_sections(lines, bullet_positions):
             if inner_head_positions:
                 inner_lead = "\n".join(body_lines[: inner_head_positions[0]]).strip("\n")
                 children = []
-                current_opcond = None
                 for jdx, jpos in enumerate(inner_head_positions):
                     jend = (
                         inner_head_positions[jdx + 1]
@@ -1258,13 +1257,7 @@ def _split_bullet_sections(lines, bullet_positions):
                         "bold": jlabel,
                         "rest": "",
                     }
-                    if jlabel == "조작조건":
-                        children.append(jnode)
-                        current_opcond = jnode
-                    elif current_opcond is not None:
-                        current_opcond["children"].append(jnode)
-                    else:
-                        children.append(jnode)
+                    children.append(jnode)  # "시스템적합성"도 "조작조건"과 같은 층(하위 항목으로 넣지 않는다)
                 if inner_lead:
                     rest = f"{rest} {inner_lead}".strip() if rest else inner_lead
             else:
@@ -1289,8 +1282,7 @@ def _split_opcond_sections(text: str):
     """텍스트 하나(성분 하나 분량)를 "조작조건"/"시스템적합성"(및 "○"
     글머리표가 있으면 그것) 기준으로 (그 앞의 절차 설명, [하위 항목
     리스트]) 로 나눈다. 표시가 전혀 없으면 (text, []) 를 그대로 돌려준다.
-    "시스템적합성"은 "조작조건"과 같은 층이 아니라 그 바로 아래 하위
-    항목으로 들어간다."""
+    "시스템적합성"은 "조작조건"과 같은 층에 놓인다."""
     lines = text.split("\n")
     bullet_positions = [i for i, ln in enumerate(lines) if _BULLET_MARK_RE.match(ln.strip())]
     if bullet_positions:
@@ -1302,7 +1294,6 @@ def _split_opcond_sections(text: str):
 
     lead = "\n".join(lines[: head_positions[0]]).strip("\n")
     sub_items = []
-    current_opcond = None
     for idx, pos in enumerate(head_positions):
         label = lines[pos].strip()
         end = head_positions[idx + 1] if idx + 1 < len(head_positions) else len(lines)
@@ -1313,15 +1304,7 @@ def _split_opcond_sections(text: str):
             "bold": label,
             "rest": "",
         }
-        if label == "조작조건":
-            sub_items.append(node)
-            current_opcond = node
-        elif current_opcond is not None:
-            # "시스템적합성" 은 조작조건의 하위 항목이다.
-            current_opcond["children"].append(node)
-        else:
-            # 조작조건 없이 시스템적합성만 있는 예외적인 경우 대비.
-            sub_items.append(node)
+        sub_items.append(node)  # "시스템적합성"은 "조작조건"과 같은 층
     return lead, sub_items
 
 
@@ -2191,7 +2174,6 @@ def _split_procedure_block(lines):
     cut = marks[0] if marks else len(lines)
     lead = "\n".join(lines[:cut]).strip("\n")
     children = []
-    current_opcond = None
     for k, pos in enumerate(marks):
         end = marks[k + 1] if k + 1 < len(marks) else len(lines)  # 각 항목은 다음 구분 줄 앞까지
         if pos in head_pos:
@@ -2203,11 +2185,7 @@ def _split_procedure_block(lines):
                 "bold": hlabel,
                 "rest": "",
             }
-            if hlabel == "조작조건" or current_opcond is None:
-                children.append(node)
-                current_opcond = node
-            else:  # "시스템적합성"은 조작조건 바로 아래
-                current_opcond["children"].append(node)
+            children.append(node)  # "시스템적합성"도 "조작조건"과 같은 층
         else:
             label, rest = _split_bullet_label(_BULLET_MARK_RE.sub("", lines[pos].strip()))
             extra = "\n".join(lines[pos + 1 : end]).strip()
