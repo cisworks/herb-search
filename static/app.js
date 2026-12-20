@@ -2993,8 +2993,8 @@ function renderResults(data, q) {
     resultsBox.innerHTML = `<div class="empty-msg">"${escapeHtml(q)}"에 대한 검색 결과가 없습니다.</div>`;
     return;
   }
-  if (/^\s*(식약\s*공용|독성\s*주의)\s*$/.test(q) && official.length) {  // 식약공용·독성주의를 입력하면 그 표시가 붙은 공정서 생약만 모아 보인다
-    resultsBox.innerHTML = `<div class="result-group origin-group flag-group"><div class="group-label">공정서 ·${escapeHtml(q.replace(/\s+/g, ''))} (${official.length})</div>${official.map(resultRowHtml).join('')}</div>`;  // (origin-group: 기원·본문 카드처럼 창 아래끝까지 늘어난다)
+  if ((/^\s*(식약\s*공용|독성\s*주의)\s*$/.test(q) || data.group_label) && official.length) {  // 식약공용·독성주의를 입력하면 그 표시가 붙은 공정서 생약만 모아 보인다('수급조절'은 수급조절대상한약재 품목)
+    resultsBox.innerHTML = `<div class="result-group origin-group flag-group"><div class="group-label">공정서 ·${escapeHtml(data.group_label || q.replace(/\s+/g, ''))} (${official.length})</div>${official.map(resultRowHtml).join('')}</div>`;  // (origin-group: 기원·본문 카드처럼 창 아래끝까지 늘어난다)
     resultsBox.querySelectorAll('.result-item').forEach(el => el.addEventListener('click', () => showDetail(el.dataset.id)));
     applyShownHighlight();
     fitNameResultsHeight();

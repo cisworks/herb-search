@@ -1581,6 +1581,12 @@ def api_body_search():
     return jsonify({"q": raw, "total": len(items), "items": items})
 
 
+# 고시예규 '한약재 수급관리 규정(복지부 고시, 2021.09.07)' [별표] 수급조절대상한약재 ○ 품목 (11종):
+# 구기자, 당귀, 맥문동, 산수유, 오미자, 일당귀, 작약, 지황(생·건), 천궁, 천마, 황기. 공정서 생약 이름으로 옮기면 지황(생·건)은 생지황(생)과 지황(건)이다.
+SUPPLY_CONTROL_HERBS = ("구기자", "당귀", "맥문동", "산수유", "오미자", "일당귀", "작약", "지황", "생지황", "천궁", "천마", "황기")
+SUPPLY_CONTROL_KEYWORDS = ("수급조절", "수급조절대상", "수급조절대상한약재")
+
+
 @app.route("/api/search")
 def api_search():
     q = _normalize(request.args.get("q", ""))
@@ -1589,6 +1595,9 @@ def api_search():
 
     if q in ("식약공용", "독성주의"):  # 구분 이름을 입력하면 그 표시가 붙은 공정서 생약 전체(식약공용독성주의 표시 기준: herb_flags.json)
         return jsonify({"official": [summary(e) for e in sorted((e for e in ENTRIES if herb_flag(e) == q), key=herb_sort_key)], "sensory": [], "case": []})
+    if q in SUPPLY_CONTROL_KEYWORDS:  # '수급조절'을 입력하면 한약재 수급관리 규정 [별표] 수급조절대상한약재 품목의 공정서 생약을 모아 보인다
+        herbs = sorted((e for e in ENTRIES if e["name_only"] in SUPPLY_CONTROL_HERBS), key=herb_sort_key)
+        return jsonify({"official": [summary(e) for e in herbs], "sensory": [], "case": [], "group_label": "수급조절대상한약재"})
     official = _search(ENTRIES, q)[:50]
     sensory = _search(SENSORY_ENTRIES, q)[:50]
     case = _search_case_entries(q)
