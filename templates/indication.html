@@ -10,15 +10,19 @@
   .card { background: #fff; border-radius: 8px; box-shadow: 0 1px 6px rgba(0,0,0,.12); padding: 14px 18px 8px; margin-bottom: 18px; }
   .card h2 { font-size: 1rem; margin: 0 0 8px; padding-bottom: 6px; border-bottom: 2px solid #2f5a3b; color: #2f5a3b; }
   .sec { margin: 0 0 14px; }
-  .sec h3 { display: inline-block; margin: 0 0 4px; padding: 1px 10px; font-size: 0.85rem; color: #fff; background: #2f5a3b; border-radius: 10px; }
+  .sec h3 { display: inline-block; margin: 0 0 6px; padding: 5px 10px; font-size: 0.85rem; font-weight: 600; line-height: 18px; color: #fff; background: #2f6f4f; border-radius: 6px; }  /* 생약 검색 설명창의 항목 버튼(app.css .section .label)과 같은 모양·크기 */
+  @media (pointer: coarse) { .sec h3 { padding: 6.3px 12px; } }  /* 손가락 화면도 설명창 버튼과 같게 */
   .sec ul { margin: 0; padding-left: 1.2em; }
   .sec li { margin: 2px 0; font-size: 1rem; }  /* 본문 16px: 생약 설명창 본문과 같은 크기 */
+  .sec li.sub { list-style: none; padding-left: 1em; }  /* 개요의 하위 항목: 점 없이 들여 쓴다 */
+  .sec li.num .ln { display: flex; gap: .35em; }  /* "(1) …", "1. …": 둘째 줄부터 번호 뒤 글자에 맞춘다 */
+  .sec li.num .mk { flex: none; }
   .ref { font-size: 0.75rem; color: #888; margin-left: 4px; white-space: nowrap; cursor: help; }
   .none { color: #999; font-size: 0.9rem; }
 </style></head><body>
 <div class="wrap">
   <h1>적응증 · {{ title }}</h1>
-  <div class="src">출처: 국가생약정보(nifds.go.kr) 공정서 생약 &gt; 채취 및 가공 · 적응증(효능/효과) · 용법용량 · 저장</div>
+  <div class="src">출처: 국가생약정보(nifds.go.kr) 공정서 생약 &gt; 채취 및 가공 · 적응증(효능/효과) · 용법용량 · 주의사항 · 저장</div>
   {% for g in groups %}
   <div class="card">
     {% if groups|length > 1 or g.origins %}<h2>{{ g.origins|join(', ') }}</h2>{% endif %}
@@ -27,7 +31,7 @@
       <h3>{{ sec.label }}</h3>
       {% if sec.entries %}
       <ul>
-        {% for it in sec.entries %}<li>{{ it.t }}{% if it.r %}<span class="ref" title="{{ it.rt }}">{{ it.r }}</span>{% endif %}</li>{% endfor %}
+        {% for it in sec.entries %}<li{% if it.sub %} class="sub{% if it.num %} num{% endif %}"{% endif %}><div class="ln">{% if it.num %}<span class="mk"{% if it.ghost %} style="visibility:hidden"{% endif %}>{{ it.num }}</span>{% endif %}<span>{{ it.body }}{% if it.r %}<span class="ref" title="{{ it.rt }}">{{ it.r }}</span>{% endif %}</span></div></li>{% endfor %}
       </ul>
       {% else %}<div class="none">자료 없음</div>{% endif %}
     </div>

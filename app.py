@@ -2661,11 +2661,11 @@ def photo_info():
 
 # ---- 적응증 -------------------------------------------------------------------------
 # 국가생약정보 공정서 생약 상세 페이지(hbdc/ofcmhbdc/view.do)의 "채취 및 가공 / 적응증(효능/효과) /
-# 용법용량 / 저장" 항목. 같은 생약이라도 기원종마다 내용이 달라서 기원종("선택번호_기원번호")별로
+# 용법용량 / 주의사항 / 저장" 항목. 같은 생약이라도 기원종마다 내용이 달라서 기원종("선택번호_기원번호")별로
 # nifds_indication.json 에 [{t: 내용, r: "Ref. ChP 2015.", rt: 문헌 이름}, ...] 목록으로 정리해 두었다
 # (브라우저로 사이트를 열어 읽은 값).
 NIFDS_INDICATION = _load_json_map("nifds_indication.json")
-INDICATION_SECTIONS = [("h", "채취 및 가공"), ("i", "적응증(효능/효과)"), ("d", "용법용량"), ("s", "저장")]
+INDICATION_SECTIONS = [("h", "채취 및 가공"), ("i", "적응증(효능/효과)"), ("d", "용법용량"), ("w", "주의사항"), ("s", "저장")]
 
 
 def _indication_keys(name_only, hanja):
@@ -2682,6 +2682,36 @@ def indication_links(name_only, hanja=""):
     if not keys:
         return []
     return [{"origin": "", "url": "/indication?" + urlencode({"k": ",".join(k for _, k in keys), "t": name_only})}]
+
+
+_INDICATION_NUM_RE = re.compile(r"^(\(\d{1,2}\)|\d{1,2}\.(?!\d)|\d{1,2}\)|[①-⑳]|[가-하]\))\s*(.+)$", re.S)
+
+
+def _indication_lines(entries):
+    """줄마다 개요 단계를 정한다. "Ref. ..." 가 달린 줄에서 한 문헌의 글이 끝난다. 한 문헌의 글이 여러 줄이면 번호 줄("(1)", "1.")은 하위 항목이고,
+    번호 줄로 시작하는 글에서 그 뒤에 오는 번호 없는 줄은 앞 번호 줄에 딸린 줄(ghost: 번호 칸만큼 더 들임)이다. 하위 항목(sub)은 점 없이 들여 쓴다."""
+    blocks, cur = [], []
+    for it in entries:
+        cur.append(it)
+        if it.get("r"):
+            blocks.append(cur)
+            cur = []
+    if cur:
+        blocks.append(cur)
+    lines = []
+    for block in blocks:
+        matches = [_INDICATION_NUM_RE.match(it["t"]) for it in block]
+        parent = None  # 번호 줄로 시작하는 글에서 바로 앞 번호
+        for it, m in zip(block, matches):
+            line = {**it, "sub": False, "num": "", "body": it["t"], "ghost": False}
+            if m and len(block) > 1:
+                line.update(sub=True, num=m.group(1), body=m.group(2))
+                if matches[0]:
+                    parent = m.group(1)
+            elif parent:
+                line.update(sub=True, num=parent, ghost=True)
+            lines.append(line)
+    return lines
 
 
 @app.route("/indication")
@@ -2704,7 +2734,7 @@ def indication():
             groups.append({"data": data, "origins": [names.get(k, "")]})
     for g in groups:
         g["origins"] = [o for o in g["origins"] if o]
-        g["sections"] = [{"label": label, "entries": g["data"].get(key, [])} for key, label in INDICATION_SECTIONS]
+        g["sections"] = [{"label": label, "entries": _indication_lines(g["data"].get(key, []))} for key, label in INDICATION_SECTIONS]
     return render_template("indication.html", groups=groups, title=request.args.get("t", "")[:40])
 
 
