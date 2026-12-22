@@ -1536,6 +1536,16 @@ def _origin_names(definition: str):
     return names
 
 
+def _heading_names(definition: str):
+    """성상 머리글로 쓰일 수 있는 기원 이름. "이름(한자)" 꼴에 더해, 한자 없이 학명 앞에만 적힌 이름("또는 털질경이 Plantago ...")도 뽑는다."""
+    names = _origin_names(definition)
+    plain = _strip_markup_with_map(definition or "")[0]
+    for m in re.finditer(r"([가-힣]{2,12})\s+(?=[A-Z][a-z]+\s+(?:[×x]\s*)?[a-z])", plain):
+        if m.group(1) not in names:
+            names.append(m.group(1))
+    return names
+
+
 def _origin_label_re(origin_names):
     """줄 맨 앞이 기원 이름(+공백)으로 시작하는지 보는 정규식. 이름이 없으면 None."""
     names = sorted((n for n in origin_names if n), key=len, reverse=True)
@@ -1577,7 +1587,7 @@ def _parse_origin_blocks(text: str, origin_names):
     return items
 
 
-def _parse_seongsang_blocks(text: str, origin_names=()):
+def _parse_seongsang_blocks(text: str, origin_names=(), heading_names=()):
     """
     성상 본문을 "이 약은/이것은/이 약의" 문장 단위로 쪼갠다. 그 문장 앞에
     생약명·식물명(이명/변종명)이 붙어 있으면 그 이름을 표시로 삼아
@@ -1595,6 +1605,19 @@ def _parse_seongsang_blocks(text: str, origin_names=()):
     # 둘 이상 그렇게 나올 때만 새 항목의 표시로 인정한다(안 그러면 앞 항목에 이어 붙는다).
     origin_re = _origin_label_re(origin_names)
     use_origin_labels = len(_origin_labels_in_lines([ln for ln, _ in raw_lines], origin_re)) >= 2
+    # 음양곽 "유모음양곽(柔毛淫羊藿) 1회3출 ~", 차전초 "털질경이  주뿌리는 ~"처럼 이름 뒤에 (한자)가 붙거나 기원문에 한자 없이 적힌
+    # 이름도 머리글이다. 마찬가지로 기원 이름으로 시작하는 줄이 둘 이상의 이름으로 나올 때만 인정한다.
+    heading_re = None
+    if heading_names:
+        alt = "|".join(re.escape(n) for n in sorted(heading_names, key=len, reverse=True))
+        heading_re = re.compile(rf"^(?P<name>(?P<base>{alt})(?:\s?\([{_HANJA_RANGE}]{{1,12}}\))?)\s+(?=\S)")
+        bases = set()
+        for ln, _ in raw_lines:
+            hm = heading_re.match(_strip_markup_with_map(ln.strip())[0])
+            if hm:
+                bases.add(hm.group("base"))
+        if len(bases) < 2:
+            heading_re = None
 
     blocks = []
     for raw_line, force_new_block in raw_lines:
@@ -1623,6 +1646,12 @@ def _parse_seongsang_blocks(text: str, origin_names=()):
             if om:
                 rest_start = idx_map[om.end()]
                 blocks.append({"marker": om.group("name"), "text": line[rest_start:].strip(), "children": []})
+                continue
+        if heading_re:
+            hm = heading_re.match(stripped)
+            if hm:
+                rest_start = idx_map[hm.end()]
+                blocks.append({"marker": hm.group("name"), "text": line[rest_start:].strip(), "children": []})
                 continue
         if _ORIGIN_SENTENCE_RE.match(stripped) or stripped.startswith(_MICROSCOPE_TRIGGERS):
             blocks.append({"marker": "", "text": line, "children": []})
@@ -2457,7 +2486,7 @@ def _official_fix_label_sentence(items):
         _official_fix_label_sentence(it.get("children"))
 
 
-def _build_section_items(label, text, origin_names=(), prep=False):
+def _build_section_items(label, text, origin_names=(), prep=False, heading_names=()):
     """라벨(순도시험/정량법/확인시험/성상)에 맞는 계층 파서로 items를
     만든다. 못 찾으면 빈 리스트."""
     if prep and label in ("확인시험", "정량법"):
@@ -2493,7 +2522,7 @@ def _build_section_items(label, text, origin_names=(), prep=False):
             return _restructure_opcond_items(items)
         return _parse_origin_blocks(text, origin_names)
     if label == "성상":
-        items = _parse_seongsang_blocks(text, origin_names)
+        items = _parse_seongsang_blocks(text, origin_names, heading_names)
         return items if len(items) >= 2 else []
     if label == "제법":
         return _parse_process_blocks(text)
@@ -2553,7 +2582,7 @@ def _prep_promote_purity_tests(sections):
     return out
 
 
-def _finalize_sections(sections, origin_names=(), prep=False):
+def _finalize_sections(sections, origin_names=(), prep=False, heading_names=()):
     """항목(entry)의 섹션 리스트를 마무리한다.
 
     사향처럼 정량법 안에서 시약의 순도 규격을 설명하려고 "순도시험"이라는
@@ -2585,7 +2614,7 @@ def _finalize_sections(sections, origin_names=(), prep=False):
         if label == "정량법":
             text = section["text"] = _plain_peak_area_a(text)
         section["html"] = _render_rich_html(text)
-        items = _build_section_items(label, text, origin_names, prep=prep)
+        items = _build_section_items(label, text, origin_names, prep=prep, heading_names=heading_names)
         if items and not prep and label in ("확인시험", "순도시험", "정량법"):
             _official_fix_label_sentence(items)
         if items:
@@ -2989,7 +3018,7 @@ def parse_hwpx_bytes_sections(
         if entry is not None:
             _finalize_title(entry, title_lines, prep)
             entry["definition"] = entry["definition"].strip()
-            entry["sections"] = _finalize_sections(entry["sections"], _origin_names(entry["definition"]), prep)
+            entry["sections"] = _finalize_sections(entry["sections"], _origin_names(entry["definition"]), prep, _heading_names(entry["definition"]))
             if entry["korean_name"] or entry["sections"]:
                 entries.append(entry)
         entry = None
