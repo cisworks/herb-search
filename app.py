@@ -2734,7 +2734,8 @@ def indication():
             groups.append({"data": data, "origins": [names.get(k, "")]})
     for g in groups:
         g["origins"] = [o for o in g["origins"] if o]
-        g["sections"] = [{"label": label, "entries": _indication_lines(g["data"].get(key, []))} for key, label in INDICATION_SECTIONS]
+        g["sections"] = [{"label": label, "entries": _indication_lines(g["data"].get(key, []))} for key, label in INDICATION_SECTIONS
+                         if key != "w" or g["data"].get(key)]  # 주의사항은 내용이 있을 때만 보인다
     return render_template("indication.html", groups=groups, title=request.args.get("t", "")[:40])
 
 
