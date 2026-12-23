@@ -1256,11 +1256,25 @@ FAMILY_CARD_MAX = 20  # 과명 검색 결과로 카드를 그릴 최대 과 수(
 
 @app.route("/api/family_search")
 def api_family_search():
-    """과명 검색: 검색어가 이름에 들어 있는 과(예: "콩" -> 콩과, "국화" -> 국화과)와 그 과의 생약 수. 검색어가 없으면 전체 과 목록.
+    """과명 검색: 검색어가 한글 이름이나 영문(라틴) 이름에 들어 있는 과(예: "콩" -> 콩과, "국화" -> 국화과, "rosa" -> 장미과)와 그 과의 생약 수.
+    영문은 대소문자를 가리지 않고, 앞글자부터 맞는 과를 먼저 보여 준다("ara" -> Araliaceae 가 Amaranthaceae 보다 앞). 검색어가 없으면 전체 과 목록.
     herbs=1 이면 각 과에 속한 생약 목록(herbs)도 붙인다(검색 결과 카드용, 과가 많으면 앞의 FAMILY_CARD_MAX 개 과만)."""
     raw = (request.args.get("q") or "").strip()
     q = _normalize(raw)
-    items = [{"name": f, "count": n, "latin": FAMILY_LATIN.get(f, "")} for f, n in FAMILY_LIST if not q or q in _normalize(f)]
+    ranked = []  # (영문 앞글자가 안 맞으면 True, 항목)
+    for f, n in FAMILY_LIST:
+        latins = [x.lower() for x in _FAMILY_LATIN_COUNT[f]]
+        if q and q not in _normalize(f) and not any(q in x for x in latins):
+            continue
+        it = {"name": f, "count": n, "latin": FAMILY_LATIN.get(f, "")}
+        # 한 과명에 영문 이름이 둘인 경우(백합과: Liliaceae, 조개 문합의 Veneridae) 둘째 이름으로 찾았으면 그 생약을 연다(hit)
+        if q and q not in _normalize(f) and q not in it["latin"].lower():
+            it["hit"] = next((e["id"] for e in FAMILY_INDEX[f]
+                              if any(k == f and q in x.lower() for k, x in FAMILY_RE.findall(e.get("definition", "")))), None)
+        ranked.append((not any(x.startswith(q) for x in latins), it))
+    if q:
+        ranked.sort(key=lambda r: r[0])  # 안정 정렬이라 같은 묶음 안에서는 가나다순 그대로
+    items = [it for _rank, it in ranked]
     total = len(items)
     if request.args.get("herbs") == "1":
         items = items[:FAMILY_CARD_MAX]

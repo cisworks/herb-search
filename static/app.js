@@ -2504,18 +2504,18 @@ searchInput.addEventListener('input', () => {
 async function famOrHerbSearch(q) {
   const data = await fetchFamilies(q);
   if (searchInput.value.trim() !== q || !isFamilyOnly()) return;  // 그새 검색어나 범위가 바뀌었다
-  if (data && data.items.length) { await showFamilyForName(q, data.items[0].name); return; }
+  if (data && data.items.length) { await showFamilyForName(q, data.items[0].name, data.items[0].hit); return; }
   let hd = null;
   try { hd = await (await fetch('/api/family_herbs?q=' + encodeURIComponent(q))).json(); } catch (e) { hd = null; }
   if (searchInput.value.trim() !== q || !isFamilyOnly()) return;
   showFamilyForHerb(q, hd ? hd.groups : []);
 }
-// 과명을 입력했을 때: 그 말이 이름에 든 첫 과를 펼쳐 목록 맨 위에 두고, 그 과의 첫 생약을 선택해 설명창에 보여 준다
-async function showFamilyForName(q, fam) {
+// 과명을 입력했을 때: 그 말이 이름에 든 첫 과를 펼쳐 목록 맨 위에 두고, 그 과의 첫 생약(hit 가 있으면 그 생약)을 선택해 설명창에 보여 준다
+async function showFamilyForName(q, fam, hit) {
   await loadFamHerbs(fam);
   if (searchInput.value.trim() !== q || !isFamilyOnly()) return;
-  const first = (famHerbs[fam] || [])[0];
-  await showFamilyForHerb(q, [{ name: fam, matched: first ? [first.id] : [] }]);
+  const id = hit != null ? hit : ((famHerbs[fam] || [])[0] || {}).id;
+  await showFamilyForHerb(q, [{ name: fam, matched: id != null ? [id] : [] }]);
 }
 async function showFamilyForHerb(q, groups) {
   requestSeq++;  // (늦게 도착한 옛 목록이 이 목록을 덮어쓰지 않게)
@@ -2900,7 +2900,7 @@ async function doSearch(q) {
     if (isFamilyOnly()) {  // 과명만 선택했을 때: 과명이 아니면 생약명으로 찾는다
       const fd = await fetchFamilies(q);
       if (token !== searchToken) return data;
-      if (fd && fd.items.length) { await showFamilyForName(q, fd.items[0].name); return data; }  // 과명이면 그 과를 목록 맨 위에 두고 첫 생약을 설명창에 연다
+      if (fd && fd.items.length) { await showFamilyForName(q, fd.items[0].name, fd.items[0].hit); return data; }  // 과명이면 그 과를 목록 맨 위에 두고 첫 생약을 설명창에 연다
       if (!(fd && fd.items.length)) {  // 과명이 아니면 생약명으로 찾아 목록 카드에 그 과의 전체 생약명을 보여 주고 해당 생약을 설명창에 연다(입력 중 검색과 같다)
         let hd = null;
         try { hd = await (await fetch('/api/family_herbs?q=' + encodeURIComponent(q))).json(); } catch (e) { hd = null; }
